@@ -17,7 +17,8 @@ public sealed record CustomBattleUnitSpec(
     InternalArtDef InternalArt,
     PassiveRuleDef PassiveRule,
     double ActiveSkillPowerMult = 1.0,
-    IReadOnlyList<PassiveRuleDef>? ExtraPassiveRules = null);
+    IReadOnlyList<PassiveRuleDef>? ExtraPassiveRules = null,
+    TacticCondition Tactic = TacticCondition.Default);
 
 public sealed class BattleSetup
 {

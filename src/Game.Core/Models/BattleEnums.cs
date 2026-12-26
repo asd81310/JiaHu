@@ -15,7 +15,21 @@ public enum CombatTag
     Guard,
     Counter,
     Sustain,
-    Burst
+    Burst,
+    Poison,
+    Stun,
+    InternalInjury,
+    Shield
+}
+
+public enum TacticCondition
+{
+    Default,
+    PreferBackline,
+    PreferLowestHp,
+    HoldActiveUntilBroken,
+    HoldActiveUntilStatus,
+    ProtectSelfBelowHalf
 }
 
 public enum RoleTemplate
@@ -58,7 +72,10 @@ public enum ConditionType
     TargetIsGuardBroken,
     SelfHpBelowPercent,
     SameColumnFrontlineAlive,
-    ProbabilityPercent
+    ProbabilityPercent,
+    TargetPoisonAtLeast,
+    TargetIsStunned,
+    SelfHasShield
 }
 
 public enum TargetRule
@@ -85,5 +102,10 @@ public enum EffectType
     Heal,
     BonusAttack,
     InterceptAndCounter,
-    BuffDamagePercent
+    BuffDamagePercent,
+    ApplyPoison,
+    ApplyStun,
+    ApplyInternalInjury,
+    GrantShield,
+    DetonatePoison
 }

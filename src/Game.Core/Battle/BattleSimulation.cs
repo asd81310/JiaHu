@@ -186,6 +186,11 @@ public sealed class BattleSimulation
                 }
             }
 
+            if (unit.StunRemaining > 0.0)
+            {
+                unit.StunRemaining = Math.Max(0.0, unit.StunRemaining - TickDelta);
+            }
+
             if (unit.GuardBrokenRemaining > 0.0)
             {
                 unit.GuardBrokenRemaining = Math.Max(0.0, unit.GuardBrokenRemaining - TickDelta);
@@ -230,6 +235,36 @@ public sealed class BattleSimulation
                     unit.BleedStacks = Math.Max(0, unit.BleedStacks - 1);
                 }
 
+                if (unit.PoisonStacks > 0 && unit.IsAlive)
+                {
+                    var applier = unit.LastPoisonApplier;
+                    var applierTeam = applier?.Team ?? GetOpponentSide(unit.Team);
+                    var formBonus = GetFormation(applierTeam).PoisonDamageBonus;
+                    var poisonDmg = unit.PoisonStacks * 11.0 * (1.0 + formBonus) * GetSuddenDeathMultiplier();
+                    GetOrCreateSkillStat(applierTeam, "dot_poison", "毒煞", "毒煞").TriggerCount++;
+                    ApplyDirectDamage(
+                        attacker: applier,
+                        target: unit,
+                        rawDamage: poisonDmg,
+                        isTrueDamage: true,
+                        isAoE: false,
+                        isCounter: false,
+                        guardDamage: 0.0,
+                        sourceTeam: applierTeam,
+                        sourceId: "dot_poison",
+                        sourceName: "毒煞",
+                        sourceCategory: "毒煞",
+                        tagLabel: "毒煞",
+                        allowIntercept: false,
+                        triggerDepth: 2,
+                        events: events);
+
+                    if (_tickCount % 20 == 0)
+                    {
+                        unit.PoisonStacks = Math.Max(0, unit.PoisonStacks - 1);
+                    }
+                }
+
                 if (unit.IsAlive)
                 {
                     EvaluateRules(unit, TriggerType.OnTickSecond, null, triggerDepth: 1, events);
@@ -246,9 +281,10 @@ public sealed class BattleSimulation
         var readyUnits = new List<BattleUnit>();
         foreach (var unit in AllUnits())
         {
-            if (!unit.IsAlive) continue;
+            if (!unit.IsAlive || unit.StunRemaining > 0.0) continue;
             var stanceSpeedMult = GetStance(unit.Team) == StanceType.Spread ? 1.10 : 1.0;
-            unit.ActionGauge += unit.Speed * stanceSpeedMult * TickDelta;
+            var formSpeedMult = 1.0 + GetFormation(unit.Team).TeamSpeedBonus;
+            unit.ActionGauge += unit.Speed * stanceSpeedMult * formSpeedMult * TickDelta;
             if (unit.ActionGauge >= 100.0)
             {
                 readyUnits.Add(unit);
@@ -321,7 +357,8 @@ public sealed class BattleSimulation
                 EquippedInternal = s.InternalArt,
                 EquippedPassive = s.PassiveRule,
                 ActiveSkillPowerMult = Math.Max(0.5, s.ActiveSkillPowerMult),
-                ExtraPassiveRules = s.ExtraPassiveRules is null ? [] : [.. s.ExtraPassiveRules]
+                ExtraPassiveRules = s.ExtraPassiveRules is null ? [] : [.. s.ExtraPassiveRules],
+                Tactic = s.Tactic
             });
         }
     }
@@ -364,7 +401,8 @@ public sealed class BattleSimulation
                 Qi = 20.0, // start with slight momentum so skills come online crisply
                 EquippedActive = active,
                 EquippedInternal = internalArt,
-                EquippedPassive = passive
+                EquippedPassive = passive,
+                Tactic = slot.Tactic
             });
         }
     }
@@ -376,16 +414,62 @@ public sealed class BattleSimulation
         var formation = GetFormation(actor.Team);
 
         var canCastActive = actor.Qi >= actor.EquippedActive.QiCost && actor.ActiveCooldown <= 0.0;
+        if (canCastActive && actor.Qi < actor.MaxQi)
+        {
+            if (actor.Tactic == TacticCondition.HoldActiveUntilBroken && !enemies.Any(e => e.IsAlive && e.IsGuardBroken))
+            {
+                canCastActive = false;
+            }
+            else if (actor.Tactic == TacticCondition.HoldActiveUntilStatus && !enemies.Any(e => e.IsAlive && (e.BleedStacks >= 2 || e.PoisonStacks >= 2)))
+            {
+                canCastActive = false;
+            }
+        }
+
         if (canCastActive)
         {
             var skill = actor.EquippedActive;
-            var targets = TargetSelector.SelectTargets(actor, skill.TargetRule, allies, enemies);
+            var effectiveRule = actor.Tactic switch
+            {
+                TacticCondition.PreferBackline => TargetRule.BacklineFirst,
+                TacticCondition.PreferLowestHp => TargetRule.LowestHp,
+                _ => skill.TargetRule
+            };
+            var targets = TargetSelector.SelectTargets(actor, effectiveRule, allies, enemies);
             if (targets.Count == 0) return;
 
             actor.Qi -= skill.QiCost;
             actor.ActiveCooldown = skill.CooldownSeconds;
             AddMomentum(actor.Team, 4.0);
             GetOrCreateSkillStat(actor.Team, skill.Id, skill.Name, "外功").TriggerCount++;
+
+            // Internal Injury backlash on casting active skill
+            if (actor.InternalInjuryStacks > 0 && actor.IsAlive)
+            {
+                var stacks = actor.InternalInjuryStacks;
+                var applier = actor.LastInternalInjuryApplier;
+                var applierTeam = applier?.Team ?? GetOpponentSide(actor.Team);
+                actor.InternalInjuryStacks = Math.Max(0, stacks - 1);
+                GetOrCreateSkillStat(applierTeam, "dot_internal", "內傷反噬", "內傷").TriggerCount++;
+                events.Add(new SynergyEvent(_elapsedSeconds, actor.RuntimeId, actor.Name, actor.RuntimeId, "dot_internal", "內傷反噬", $"內傷反噬 x{stacks}!"));
+                ApplyDirectDamage(
+                    attacker: applier,
+                    target: actor,
+                    rawDamage: stacks * 28.0 * GetSuddenDeathMultiplier(),
+                    isTrueDamage: true,
+                    isAoE: false,
+                    isCounter: false,
+                    guardDamage: 0.0,
+                    sourceTeam: applierTeam,
+                    sourceId: "dot_internal",
+                    sourceName: "內傷反噬",
+                    sourceCategory: "內傷",
+                    tagLabel: "內傷",
+                    allowIntercept: false,
+                    triggerDepth: 2,
+                    events: events);
+                if (!actor.IsAlive) return;
+            }
 
             events.Add(new UnitActedEvent(
                 _elapsedSeconds, actor.RuntimeId, actor.Name, actor.Team,
@@ -487,6 +571,26 @@ public sealed class BattleSimulation
             case EffectType.ApplyBleed:
                 ApplyBleed(source, primaryTarget, (int)Math.Round(effect.Value), triggerDepth, events);
                 break;
+            case EffectType.ApplyPoison:
+                ApplyPoison(source, primaryTarget, (int)Math.Round(effect.Value));
+                break;
+            case EffectType.ApplyStun:
+                ApplyStun(source, primaryTarget, effect.Value, events);
+                break;
+            case EffectType.ApplyInternalInjury:
+                ApplyInternalInjury(source, primaryTarget, (int)Math.Round(effect.Value));
+                break;
+            case EffectType.GrantShield:
+                if (effect.Target == TargetRule.AllAllies)
+                {
+                    foreach (var ally in GetTeamUnits(source.Team).Where(u => u.IsAlive))
+                        GrantShield(ally, effect.Value);
+                }
+                else
+                {
+                    GrantShield(source, effect.Value);
+                }
+                break;
             case EffectType.RestoreGuard:
                 var guardTarget = effect.Target == TargetRule.Self ? source : primaryTarget;
                 RestoreGuard(guardTarget, effect.Value);
@@ -539,6 +643,49 @@ public sealed class BattleSimulation
                 if (contextualTarget is { IsAlive: true })
                 {
                     ApplyBleed(owner, contextualTarget, (int)Math.Round(rule.Effect.Value), triggerDepth + 1, events);
+                }
+                break;
+
+            case EffectType.ApplyPoison:
+                if (contextualTarget is { IsAlive: true }) ApplyPoison(owner, contextualTarget, (int)Math.Round(rule.Effect.Value));
+                break;
+
+            case EffectType.ApplyStun:
+                if (contextualTarget is { IsAlive: true }) ApplyStun(owner, contextualTarget, rule.Effect.Value, events);
+                break;
+
+            case EffectType.ApplyInternalInjury:
+                if (contextualTarget is { IsAlive: true }) ApplyInternalInjury(owner, contextualTarget, (int)Math.Round(rule.Effect.Value));
+                break;
+
+            case EffectType.GrantShield:
+                GrantShield(owner, rule.Effect.Value);
+                break;
+
+            case EffectType.DetonatePoison:
+                if (contextualTarget is { IsAlive: true, PoisonStacks: > 0 })
+                {
+                    var stacks = contextualTarget.PoisonStacks;
+                    contextualTarget.PoisonStacks = 0;
+                    var pBonus = GetFormation(owner.Team).PoisonDamageBonus;
+                    var burstDamage = stacks * rule.Effect.Value * (1.0 + pBonus);
+                    events.Add(new SynergyEvent(_elapsedSeconds, owner.RuntimeId, owner.Name, contextualTarget.RuntimeId, rule.Id, rule.Name, $"萬毒引爆 x{stacks}!"));
+                    ApplyDirectDamage(
+                        attacker: owner,
+                        target: contextualTarget,
+                        rawDamage: burstDamage,
+                        isTrueDamage: true,
+                        isAoE: false,
+                        isCounter: false,
+                        guardDamage: 10.0 * stacks,
+                        sourceTeam: owner.Team,
+                        sourceId: rule.Id,
+                        sourceName: rule.Name,
+                        sourceCategory: category,
+                        tagLabel: "毒爆",
+                        allowIntercept: false,
+                        triggerDepth: triggerDepth + 1,
+                        events: events);
                 }
                 break;
 
@@ -648,6 +795,34 @@ public sealed class BattleSimulation
         EvaluateRules(source, TriggerType.OnTargetBleedApplied, target, triggerDepth, events);
     }
 
+    private static void ApplyPoison(BattleUnit source, BattleUnit target, int stacks)
+    {
+        if (!target.IsAlive || stacks <= 0) return;
+        target.PoisonStacks = Math.Min(12, target.PoisonStacks + stacks);
+        target.LastPoisonApplier = source;
+    }
+
+    private void ApplyStun(BattleUnit source, BattleUnit target, double seconds, List<BattleEvent> events)
+    {
+        if (!target.IsAlive || seconds <= 0.0) return;
+        target.StunRemaining = Math.Max(target.StunRemaining, seconds);
+        events.Add(new SynergyEvent(_elapsedSeconds, source.RuntimeId, source.Name, target.RuntimeId, "status_stun", "點穴", "點穴定身!"));
+    }
+
+    private static void ApplyInternalInjury(BattleUnit source, BattleUnit target, int stacks)
+    {
+        if (!target.IsAlive || stacks <= 0) return;
+        target.InternalInjuryStacks = Math.Min(8, target.InternalInjuryStacks + stacks);
+        target.LastInternalInjuryApplier = source;
+    }
+
+    private void GrantShield(BattleUnit target, double amount)
+    {
+        if (!target.IsAlive || amount <= 0.0) return;
+        var scaled = amount * (1.0 + GetFormation(target.Team).ShieldBonus);
+        target.Shield = Math.Min(target.MaxHp * 0.65, target.Shield + scaled);
+    }
+
     private void ApplyDirectDamage(
         BattleUnit? attacker,
         BattleUnit target,
@@ -712,8 +887,20 @@ public sealed class BattleSimulation
         {
             damage *= GuardBreakVulnerabilityMult;
         }
+        if (target.Tactic == TacticCondition.ProtectSelfBelowHalf && (target.Hp / target.MaxHp) < 0.5)
+        {
+            damage *= 0.88;
+        }
 
         var finalDamage = Math.Max(1.0, Math.Round(damage, 2));
+
+        // Shield absorbs non-true damage before HP
+        if (!isTrueDamage && target.Shield > 0.0)
+        {
+            var absorbed = Math.Min(target.Shield, finalDamage);
+            target.Shield -= absorbed;
+            finalDamage = Math.Max(0.0, Math.Round(finalDamage - absorbed, 2));
+        }
 
         // Check same-column frontline intercept for backline allies
         BattleUnit? interceptor = null;
@@ -986,6 +1173,17 @@ public sealed class BattleSimulation
         RoleTemplate.Striker => "強攻",
         RoleTemplate.Support => "策應",
         _ => role.ToString()
+    };
+
+    public static string GetTacticDisplayName(TacticCondition tactic) => tactic switch
+    {
+        TacticCondition.Default => "常規出招",
+        TacticCondition.PreferBackline => "優先後排",
+        TacticCondition.PreferLowestHp => "斬殺殘血",
+        TacticCondition.HoldActiveUntilBroken => "破韌後發",
+        TacticCondition.HoldActiveUntilStatus => "流毒後發",
+        TacticCondition.ProtectSelfBelowHalf => "半血守禦",
+        _ => tactic.ToString()
     };
 
     private sealed class SkillAccumulator(TeamSide team, string sourceId, string sourceName, string sourceCategory)

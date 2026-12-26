@@ -21,6 +21,9 @@ public sealed class RuleEvaluator
             ConditionType.SelfHpBelowPercent => owner.IsAlive && (owner.Hp / owner.MaxHp * 100.0) <= condition.Threshold,
             ConditionType.SameColumnFrontlineAlive => owner.Row == 0 && owner.IsAlive,
             ConditionType.ProbabilityPercent => rng.Next(0, 100) < condition.Threshold,
+            ConditionType.TargetPoisonAtLeast => target is { IsAlive: true } && target.PoisonStacks >= condition.Threshold,
+            ConditionType.TargetIsStunned => target is { IsAlive: true, StunRemaining: > 0 },
+            ConditionType.SelfHasShield => owner.IsAlive && owner.Shield > 0,
             _ => false
         };
     }

@@ -18,6 +18,8 @@
 | **Slice 6** | [06_world_map.spec.md](06_world_map.spec.md) | Implemented | 互動式九州江湖大地圖（9 節點、分舵旗幟、委託與大劫動態視覺） |
 | **Slice 7** | [07_qiyu_events_and_fusion.spec.md](07_qiyu_events_and_fusion.spec.md) | Implemented | 8 則資料驅動奇遇事件、特質檢定彈窗與滿層自創融會 UI |
 | **Slice 8** | [08_battle_polish.spec.md](08_battle_polish.spec.md) | Implemented | 戰役實戰布陣換位、行動條、三軌防重疊飄字、劍氣閃線與流血計次修正 |
+| **Slice 9** | [09_six_archetypes_and_tactics.spec.md](09_six_archetypes_and_tactics.spec.md) | Implemented | 六大武學流派擴充（毒煞/點穴/內傷/護盾）、戰術條件、真・融會自創與自由點將 |
+| **Slice 12** | [12_affix_crafting_and_legendaries.spec.md](12_affix_crafting_and_legendaries.spec.md) | Implemented | 10 種隨機詞條鍛造、強化/洗煉與 5 件唯一傳世神兵 |
 
 ## 建議規格檔模板
 

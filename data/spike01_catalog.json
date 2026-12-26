@@ -84,6 +84,187 @@
       "guardDamage": 32,
       "isAoE": true,
       "effects": []
+    },
+    {
+      "id": "act_tang_venom",
+      "name": "唐門追魂鏢",
+      "description": "狙擊後排造成 100% 傷害，並附加 2 層毒煞。",
+      "tags": ["poison"],
+      "qiCost": 45,
+      "cooldownSeconds": 2.6,
+      "targetRule": "backlineFirst",
+      "damageMultiplier": 1.0,
+      "guardDamage": 10,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyPoison", "value": 2, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_toxic_palm",
+      "name": "五毒腐心掌",
+      "description": "重掌拍擊前排造成 120% 傷害，附加 3 層毒煞。",
+      "tags": ["poison", "burst"],
+      "qiCost": 52,
+      "cooldownSeconds": 3.0,
+      "targetRule": "frontlineFirst",
+      "damageMultiplier": 1.2,
+      "guardDamage": 16,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyPoison", "value": 3, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_plague_rain",
+      "name": "暴雨梨花毒針",
+      "description": "橫掃敵方整排造成 90% 傷害，全排各附加 2 層毒煞。",
+      "tags": ["poison"],
+      "qiCost": 58,
+      "cooldownSeconds": 3.6,
+      "targetRule": "enemyRow",
+      "damageMultiplier": 0.9,
+      "guardDamage": 12,
+      "isAoE": true,
+      "effects": [
+        { "type": "applyPoison", "value": 2, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_finger_seal",
+      "name": "一陽封脈指",
+      "description": "直取前排造成 125% 傷害，點穴定身 1.4 秒。",
+      "tags": ["stun", "guardBreak"],
+      "qiCost": 52,
+      "cooldownSeconds": 3.2,
+      "targetRule": "frontlineFirst",
+      "damageMultiplier": 1.25,
+      "guardDamage": 24,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyStun", "value": 1.4, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_orchid_hand",
+      "name": "蘭花拂穴手",
+      "description": "點向後排要穴造成 105% 傷害，並點穴定身 1.2 秒。",
+      "tags": ["stun"],
+      "qiCost": 48,
+      "cooldownSeconds": 3.0,
+      "targetRule": "backlineFirst",
+      "damageMultiplier": 1.05,
+      "guardDamage": 14,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyStun", "value": 1.2, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_thunder_bell",
+      "name": "獅子吼震脈",
+      "description": "震懾敵方整排造成 90% 傷害，造成 24 削韌並短暫點穴 0.9 秒。",
+      "tags": ["stun", "guardBreak"],
+      "qiCost": 60,
+      "cooldownSeconds": 4.0,
+      "targetRule": "enemyRow",
+      "damageMultiplier": 0.9,
+      "guardDamage": 24,
+      "isAoE": true,
+      "effects": [
+        { "type": "applyStun", "value": 0.9, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_cold_palm",
+      "name": "玄冥神掌",
+      "description": "陰寒真氣侵體，造成 122% 傷害並附加 2 層內傷。",
+      "tags": ["internalInjury"],
+      "qiCost": 50,
+      "cooldownSeconds": 2.9,
+      "targetRule": "frontlineFirst",
+      "damageMultiplier": 1.22,
+      "guardDamage": 16,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyInternalInjury", "value": 2, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_soul_finger",
+      "name": "幻陰摧心指",
+      "description": "鎖定氣血最低目標造成 118% 傷害並附加 2 層內傷。",
+      "tags": ["internalInjury", "burst"],
+      "qiCost": 48,
+      "cooldownSeconds": 2.8,
+      "targetRule": "lowestHp",
+      "damageMultiplier": 1.18,
+      "guardDamage": 12,
+      "isAoE": false,
+      "effects": [
+        { "type": "applyInternalInjury", "value": 2, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_wave_roar",
+      "name": "碧海潮生曲",
+      "description": "音波席捲敵方整排造成 88% 傷害，並附加 1 層內傷。",
+      "tags": ["internalInjury"],
+      "qiCost": 56,
+      "cooldownSeconds": 3.5,
+      "targetRule": "enemyRow",
+      "damageMultiplier": 0.88,
+      "guardDamage": 14,
+      "isAoE": true,
+      "effects": [
+        { "type": "applyInternalInjury", "value": 1, "target": "attacker" }
+      ]
+    },
+    {
+      "id": "act_golden_bell",
+      "name": "金鐘護體功",
+      "description": "擊退前排造成 95% 傷害，自身凝聚 135 點護盾。",
+      "tags": ["shield", "guard"],
+      "qiCost": 48,
+      "cooldownSeconds": 3.2,
+      "targetRule": "frontlineFirst",
+      "damageMultiplier": 0.95,
+      "guardDamage": 14,
+      "isAoE": false,
+      "effects": [
+        { "type": "grantShield", "value": 135, "target": "self" }
+      ]
+    },
+    {
+      "id": "act_taiji_sword",
+      "name": "太極無量劍",
+      "description": "連環禦敵造成 120% 傷害，自身獲得 95 點護盾並回 18 韌性。",
+      "tags": ["shield", "counter"],
+      "qiCost": 52,
+      "cooldownSeconds": 3.3,
+      "targetRule": "frontlineFirst",
+      "damageMultiplier": 1.2,
+      "guardDamage": 18,
+      "isAoE": false,
+      "effects": [
+        { "type": "grantShield", "value": 95, "target": "self" },
+        { "type": "restoreGuard", "value": 18, "target": "self" }
+      ]
+    },
+    {
+      "id": "act_heaven_shield",
+      "name": "北冥玄罡盾",
+      "description": "橫掃敵方前排造成 82% 傷害，全隊獲得 75 點護盾。",
+      "tags": ["shield", "sustain"],
+      "qiCost": 60,
+      "cooldownSeconds": 4.2,
+      "targetRule": "enemyRow",
+      "damageMultiplier": 0.82,
+      "guardDamage": 12,
+      "isAoE": true,
+      "effects": [
+        { "type": "grantShield", "value": 75, "target": "allAllies" }
+      ]
     }
   ],
   "internalArts": [
@@ -193,6 +374,150 @@
           "maxTriggersPerBattle": 0
         }
       ]
+    },
+    {
+      "id": "int_venom_classic",
+      "name": "五毒真經",
+      "description": "陰毒綿延；普攻附加 1 層毒煞，回氣較快。",
+      "tags": ["poison"],
+      "hpBonus": 35,
+      "atkBonus": 8,
+      "defBonus": 0,
+      "speedBonus": 6,
+      "qiPerSecond": 9.5,
+      "rules": [
+        {
+          "id": "int_venom_r1",
+          "name": "五毒·滲毒",
+          "description": "普攻命中附加 1 層毒煞。",
+          "tags": ["poison"],
+          "trigger": "onBasicAttack",
+          "condition": { "type": "none", "threshold": 0 },
+          "effect": { "type": "applyPoison", "value": 1, "target": "attacker" },
+          "cooldownSeconds": 0.0,
+          "maxTriggersPerBattle": 0
+        }
+      ]
+    },
+    {
+      "id": "int_yiyang_classic",
+      "name": "一陽先天功",
+      "description": "專精點穴；身法與攻擊兼優，普攻有 30% 機率點穴 0.7 秒。",
+      "tags": ["stun"],
+      "hpBonus": 60,
+      "atkBonus": 8,
+      "defBonus": 4,
+      "speedBonus": 8,
+      "qiPerSecond": 9.5,
+      "rules": [
+        {
+          "id": "int_yiyang_r1",
+          "name": "一陽·截脈",
+          "description": "普攻命中 30% 機率點穴 0.7 秒。",
+          "tags": ["stun"],
+          "trigger": "onBasicAttack",
+          "condition": { "type": "probabilityPercent", "threshold": 30 },
+          "effect": { "type": "applyStun", "value": 0.7, "target": "attacker" },
+          "cooldownSeconds": 2.6,
+          "maxTriggersPerBattle": 0
+        }
+      ]
+    },
+    {
+      "id": "int_xuanming_sutra",
+      "name": "玄冥真氣",
+      "description": "陰寒刺骨；外功命中附加 1 層內傷。",
+      "tags": ["internalInjury"],
+      "hpBonus": 50,
+      "atkBonus": 9,
+      "defBonus": 4,
+      "speedBonus": 4,
+      "qiPerSecond": 9.5,
+      "rules": [
+        {
+          "id": "int_xuanming_r1",
+          "name": "玄冥·寒侵",
+          "description": "外功命中附加 1 層內傷。",
+          "tags": ["internalInjury"],
+          "trigger": "onActiveSkillHit",
+          "condition": { "type": "none", "threshold": 0 },
+          "effect": { "type": "applyInternalInjury", "value": 1, "target": "attacker" },
+          "cooldownSeconds": 1.6,
+          "maxTriggersPerBattle": 0
+        }
+      ]
+    },
+    {
+      "id": "int_diamond_sutra",
+      "name": "金剛不壞神功",
+      "description": "厚重護體；大幅提升防禦，每秒自動凝結 16 點護盾。",
+      "tags": ["shield", "guard"],
+      "hpBonus": 120,
+      "atkBonus": 0,
+      "defBonus": 18,
+      "speedBonus": -2,
+      "qiPerSecond": 8.0,
+      "rules": [
+        {
+          "id": "int_diamond_r1",
+          "name": "金剛·護罡",
+          "description": "每秒獲得 16 點護盾。",
+          "tags": ["shield"],
+          "trigger": "onTickSecond",
+          "condition": { "type": "none", "threshold": 0 },
+          "effect": { "type": "grantShield", "value": 16, "target": "self" },
+          "cooldownSeconds": 0.0,
+          "maxTriggersPerBattle": 0
+        }
+      ]
+    },
+    {
+      "id": "int_jiuyang_sutra",
+      "name": "九陽神功",
+      "description": "陽剛綿長；提升高額氣血攻擊，受擊回復 10 真氣。",
+      "tags": ["sustain", "burst"],
+      "hpBonus": 110,
+      "atkBonus": 10,
+      "defBonus": 8,
+      "speedBonus": 2,
+      "qiPerSecond": 10.0,
+      "rules": [
+        {
+          "id": "int_jiuyang_r1",
+          "name": "九陽·回氣",
+          "description": "受擊時回復 10 點真氣。",
+          "tags": ["sustain"],
+          "trigger": "onTakingDamage",
+          "condition": { "type": "none", "threshold": 0 },
+          "effect": { "type": "gainQi", "value": 10, "target": "self" },
+          "cooldownSeconds": 1.0,
+          "maxTriggersPerBattle": 0
+        }
+      ]
+    },
+    {
+      "id": "int_beiming_sutra",
+      "name": "北冥神功",
+      "description": "生生不息；身法靈動且每秒自聚 12 護盾與 4 真氣。",
+      "tags": ["shield", "combo"],
+      "hpBonus": 60,
+      "atkBonus": 6,
+      "defBonus": 6,
+      "speedBonus": 8,
+      "qiPerSecond": 11.5,
+      "rules": [
+        {
+          "id": "int_beiming_r1",
+          "name": "北冥·聚氣盾",
+          "description": "每秒獲得 12 點護盾。",
+          "tags": ["shield"],
+          "trigger": "onTickSecond",
+          "condition": { "type": "none", "threshold": 0 },
+          "effect": { "type": "grantShield", "value": 12, "target": "self" },
+          "cooldownSeconds": 0.0,
+          "maxTriggersPerBattle": 0
+        }
+      ]
     }
   ],
   "passiveRules": [
@@ -261,6 +586,116 @@
       "effect": { "type": "bonusAttack", "value": 1.1, "target": "attacker" },
       "cooldownSeconds": 1.8,
       "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_venom_burst",
+      "name": "萬毒蝕骨訣",
+      "description": "目標毒煞達 4 層時引爆全部毒層，每層造成 46 點真實傷害。",
+      "tags": ["poison", "detonate"],
+      "trigger": "onActiveSkillHit",
+      "condition": { "type": "targetPoisonAtLeast", "threshold": 4 },
+      "effect": { "type": "detonatePoison", "value": 46, "target": "attacker" },
+      "cooldownSeconds": 2.0,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_venom_spread",
+      "name": "蛇行毒心訣",
+      "description": "外功命中中毒目標（>=2層）時，額外再疊 1 層毒煞並回 12 真氣。",
+      "tags": ["poison"],
+      "trigger": "onActiveSkillHit",
+      "condition": { "type": "targetPoisonAtLeast", "threshold": 2 },
+      "effect": { "type": "applyPoison", "value": 1, "target": "attacker" },
+      "cooldownSeconds": 2.2,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_stun_execute",
+      "name": "點穴奪命訣",
+      "description": "攻擊處於點穴定身之敵時，追加一次 130% 攻擊力追擊。",
+      "tags": ["stun", "combo"],
+      "trigger": "onAnyHitDealt",
+      "condition": { "type": "targetIsStunned", "threshold": 0 },
+      "effect": { "type": "bonusAttack", "value": 1.3, "target": "attacker" },
+      "cooldownSeconds": 1.6,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_seal_breaker",
+      "name": "截脈破氣訣",
+      "description": "破韌時順勢點穴 1.0 秒。",
+      "tags": ["stun", "guardBreak"],
+      "trigger": "onTargetGuardBroken",
+      "condition": { "type": "none", "threshold": 0 },
+      "effect": { "type": "applyStun", "value": 1.0, "target": "attacker" },
+      "cooldownSeconds": 2.0,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_internal_burst",
+      "name": "寒髓催發訣",
+      "description": "普攻命中時 45% 機率附加 1 層內傷。",
+      "tags": ["internalInjury"],
+      "trigger": "onBasicAttack",
+      "condition": { "type": "probabilityPercent", "threshold": 45 },
+      "effect": { "type": "applyInternalInjury", "value": 1, "target": "attacker" },
+      "cooldownSeconds": 2.0,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_qi_burn",
+      "name": "化功散氣訣",
+      "description": "外功命中時附加 1 層內傷。",
+      "tags": ["internalInjury"],
+      "trigger": "onActiveSkillHit",
+      "condition": { "type": "none", "threshold": 0 },
+      "effect": { "type": "applyInternalInjury", "value": 1, "target": "attacker" },
+      "cooldownSeconds": 2.4,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_shield_slam",
+      "name": "罡氣反衝訣",
+      "description": "自身持有護盾並受擊時，以 70% 攻擊力反震敵人。",
+      "tags": ["shield", "counter"],
+      "trigger": "onTakingDamage",
+      "condition": { "type": "selfHasShield", "threshold": 0 },
+      "effect": { "type": "dealDamage", "value": 0.7, "target": "attacker" },
+      "cooldownSeconds": 1.5,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_bulwark_vow",
+      "name": "不動明王訣",
+      "description": "氣血低於 60% 受擊時凝聚 100 點護盾。",
+      "tags": ["shield", "sustain"],
+      "trigger": "onTakingDamage",
+      "condition": { "type": "selfHpBelowPercent", "threshold": 60 },
+      "effect": { "type": "grantShield", "value": 100, "target": "self" },
+      "cooldownSeconds": 3.5,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_swift_combo",
+      "name": "無影連環訣",
+      "description": "普攻時 35% 機率追加一次 85% 攻擊力連擊。",
+      "tags": ["combo"],
+      "trigger": "onBasicAttack",
+      "condition": { "type": "probabilityPercent", "threshold": 35 },
+      "effect": { "type": "bonusAttack", "value": 0.85, "target": "attacker" },
+      "cooldownSeconds": 1.8,
+      "maxTriggersPerBattle": 0
+    },
+    {
+      "id": "pas_battle_trance",
+      "name": "越戰越勇訣",
+      "description": "氣血低於 55% 時每次受擊回復 32 點氣血。",
+      "tags": ["sustain"],
+      "trigger": "onTakingDamage",
+      "condition": { "type": "selfHpBelowPercent", "threshold": 55 },
+      "effect": { "type": "heal", "value": 32, "target": "self" },
+      "cooldownSeconds": 1.8,
+      "maxTriggersPerBattle": 0
     }
   ],
   "formations": [
@@ -299,6 +734,30 @@
       "bleedDamageBonus": 0.0,
       "counterDamageBonus": 0.4,
       "onDetonateTeamQiGain": 0
+    },
+    {
+      "id": "frm_venom_mist",
+      "name": "五毒迷霧陣",
+      "description": "毒煞持續與引爆傷害 +35%；後排傷害 +10%。",
+      "tags": ["poison", "detonate"],
+      "backRowDamageBonus": 0.1,
+      "poisonDamageBonus": 0.35
+    },
+    {
+      "id": "frm_seal_array",
+      "name": "天罡點穴陣",
+      "description": "全隊行動速度 +12%；前排削韌 +20%。",
+      "tags": ["stun", "combo"],
+      "frontRowGuardDamageBonus": 0.2,
+      "teamSpeedBonus": 0.12
+    },
+    {
+      "id": "frm_diamond_lotus",
+      "name": "金剛蓮華陣",
+      "description": "全隊護盾效果 +40%；前排承受傷害 -12%。",
+      "tags": ["shield", "guard"],
+      "frontRowDamageReduction": 0.12,
+      "shieldBonus": 0.4
     }
   ],
   "disciples": [
@@ -491,6 +950,45 @@
         { "discipleId": "ply_5", "row": 0, "col": 2, "role": "vanguard", "activeSkillId": "act_iron_sweep", "internalArtId": "int_pure_yang", "passiveRuleId": "pas_thorn_counter" },
         { "discipleId": "ply_3", "row": 1, "col": 0, "role": "striker", "activeSkillId": "act_rapid_sword", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_breaker_frenzy" },
         { "discipleId": "ply_2", "row": 1, "col": 1, "role": "assassin", "activeSkillId": "act_blood_mist", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" }
+      ]
+    },
+    {
+      "id": "pre_poison",
+      "name": "五毒消耗隊",
+      "description": "疊加毒煞磨血並配合萬毒蝕骨訣引爆真傷。",
+      "formationId": "frm_venom_mist",
+      "slots": [
+        { "discipleId": "ply_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_toxic_palm", "internalArtId": "int_diamond_sutra", "passiveRuleId": "pas_bulwark_vow" },
+        { "discipleId": "ply_4", "row": 0, "col": 1, "role": "vanguard", "activeSkillId": "act_toxic_palm", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_spread" },
+        { "discipleId": "ply_2", "row": 1, "col": 0, "role": "assassin", "activeSkillId": "act_tang_venom", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_burst" },
+        { "discipleId": "ply_3", "row": 1, "col": 1, "role": "striker", "activeSkillId": "act_plague_rain", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_burst" },
+        { "discipleId": "ply_5", "row": 1, "col": 2, "role": "support", "activeSkillId": "act_heaven_shield", "internalArtId": "int_beiming_sutra", "passiveRuleId": "pas_venom_spread" }
+      ]
+    },
+    {
+      "id": "pre_stun",
+      "name": "點穴封脈隊",
+      "description": "高速點穴定身敵人，配合點穴奪命訣連續追擊。",
+      "formationId": "frm_seal_array",
+      "slots": [
+        { "discipleId": "ply_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_finger_seal", "internalArtId": "int_yiyang_classic", "passiveRuleId": "pas_seal_breaker" },
+        { "discipleId": "ply_4", "row": 0, "col": 1, "role": "vanguard", "activeSkillId": "act_thunder_bell", "internalArtId": "int_yiyang_classic", "passiveRuleId": "pas_stun_execute" },
+        { "discipleId": "ply_2", "row": 1, "col": 0, "role": "assassin", "activeSkillId": "act_orchid_hand", "internalArtId": "int_yiyang_classic", "passiveRuleId": "pas_stun_execute" },
+        { "discipleId": "ply_3", "row": 1, "col": 1, "role": "striker", "activeSkillId": "act_finger_seal", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_swift_combo" },
+        { "discipleId": "ply_5", "row": 1, "col": 2, "role": "support", "activeSkillId": "act_orchid_hand", "internalArtId": "int_pure_yang", "passiveRuleId": "pas_stun_execute" }
+      ]
+    },
+    {
+      "id": "pre_internal",
+      "name": "玄冥內傷隊",
+      "description": "逼迫敵人每次施放外功都遭受高額內傷反噬。",
+      "formationId": "frm_diamond_lotus",
+      "slots": [
+        { "discipleId": "ply_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_golden_bell", "internalArtId": "int_diamond_sutra", "passiveRuleId": "pas_shield_slam" },
+        { "discipleId": "ply_4", "row": 0, "col": 1, "role": "vanguard", "activeSkillId": "act_cold_palm", "internalArtId": "int_xuanming_sutra", "passiveRuleId": "pas_internal_burst" },
+        { "discipleId": "ply_2", "row": 1, "col": 0, "role": "assassin", "activeSkillId": "act_soul_finger", "internalArtId": "int_xuanming_sutra", "passiveRuleId": "pas_qi_burn" },
+        { "discipleId": "ply_3", "row": 1, "col": 1, "role": "striker", "activeSkillId": "act_wave_roar", "internalArtId": "int_xuanming_sutra", "passiveRuleId": "pas_internal_burst" },
+        { "discipleId": "ply_5", "row": 1, "col": 2, "role": "support", "activeSkillId": "act_heaven_shield", "internalArtId": "int_beiming_sutra", "passiveRuleId": "pas_bulwark_vow" }
       ]
     }
   ],

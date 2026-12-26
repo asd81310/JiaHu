@@ -193,12 +193,18 @@ public partial class UnitCardView : PanelContainer
         _actionBar.Value = Math.Clamp(unit.ActionGauge, 0, 100);
 
         var tags = new List<string>();
+        if (unit.Shield > 0) tags.Add($"盾{(int)Math.Ceiling(unit.Shield)}");
+        if (unit.StunRemaining > 0) tags.Add("點穴!");
         if (unit.IsGuardBroken) tags.Add("破韌!");
-        if (unit.BleedStacks > 0) tags.Add($"流血x{unit.BleedStacks}");
+        if (unit.BleedStacks > 0) tags.Add($"血x{unit.BleedStacks}");
+        if (unit.PoisonStacks > 0) tags.Add($"毒x{unit.PoisonStacks}");
+        if (unit.InternalInjuryStacks > 0) tags.Add($"內傷x{unit.InternalInjuryStacks}");
         _statusLabel.Text = tags.Count > 0 ? string.Join(" ", tags) : (unit.IsAlive ? "穩健" : "敗陣");
         _statusLabel.AddThemeColorOverride("font_color",
-            unit.IsGuardBroken ? ThemeHelper.GoldAccent :
-            unit.BleedStacks > 0 ? ThemeHelper.BleedRed :
+            unit.StunRemaining > 0 || unit.IsGuardBroken ? ThemeHelper.GoldAccent :
+            unit.PoisonStacks > 0 ? Color.FromHtml("#9AE6B4") :
+            unit.BleedStacks > 0 || unit.InternalInjuryStacks > 0 ? ThemeHelper.BleedRed :
+            unit.Shield > 0 ? ThemeHelper.QiCyan :
             ThemeHelper.TextMuted);
 
         _skillSummaryLabel.Text = $"{unit.EquippedActive.Name} / {unit.EquippedPassive.Name}";

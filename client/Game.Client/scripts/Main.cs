@@ -14,6 +14,7 @@ public partial class Main : Control
     private ProgressionCatalog _progCatalog = null!;
     private WorldCatalog _worldCatalog = null!;
     private NarrativeCatalog _narrativeCatalog = null!;
+    private EquipmentExpansionCatalog _equipmentExpansion = null!;
     private DiscipleProgressionService _progService = null!;
     private BattleAdapter _battleAdapter = null!;
     private CampaignEngine _campaignEngine = null!;
@@ -84,15 +85,18 @@ public partial class Main : Control
         _progCatalog = LoadProgressionCatalog(_catalog);
         _worldCatalog = LoadWorldCatalog(_catalog, _progCatalog);
         _narrativeCatalog = LoadNarrativeCatalog(_catalog, _progCatalog, _worldCatalog);
+        _equipmentExpansion = LoadEquipmentExpansion();
         _progService = new DiscipleProgressionService(_catalog, _progCatalog);
         _battleAdapter = new BattleAdapter(_catalog, _progCatalog, _progService);
         _campaignEngine = new CampaignEngine(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter);
+        _campaignEngine.AttachEquipmentExpansion(_equipmentExpansion);
         _gameState = _campaignEngine.CreateNewCampaign();
 
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
         GD.Print($"JiaHu Slice01 progression loaded: {_progCatalog.Realms.Count} realms, {_progCatalog.Traits.Count} traits, {_progCatalog.EquipmentDefs.Count} equipment.");
         GD.Print($"JiaHu Slices02-04 world loaded: {_worldCatalog.Halls.Count} halls, {_worldCatalog.Factions.Count} factions, {_worldCatalog.MissionTemplates.Count} missions, {_worldCatalog.EndgameCrisis.Waves.Count} crisis waves.");
         GD.Print($"JiaHu Slices05-07 narrative loaded: {_narrativeCatalog.Origins.Count} origins, {_narrativeCatalog.MapNodes.Count} map nodes, {_narrativeCatalog.QiyuEvents.Count} qiyu events.");
+        GD.Print($"JiaHu Slice12 equipment loaded: {_equipmentExpansion.Affixes.Count} affixes, {_equipmentExpansion.LegendaryEquipment.Count} legendaries.");
 
         BuildLayout();
         LoadPreset(_catalog.PlayerPresets[0]);
@@ -261,6 +265,15 @@ public partial class Main : Control
 
         var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice05_07_events.json");
         return NarrativeCatalogLoader.LoadFromFile(candidate2, battleCatalog, progCatalog, worldCatalog);
+    }
+
+    private static EquipmentExpansionCatalog LoadEquipmentExpansion()
+    {
+        var candidate1 = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "data", "slice12_equipment.json"));
+        if (File.Exists(candidate1)) return EquipmentAffixCatalogLoader.LoadFromFile(candidate1);
+
+        var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice12_equipment.json");
+        return EquipmentAffixCatalogLoader.LoadFromFile(candidate2);
     }
 
     private static string GetSavePath() =>
@@ -512,7 +525,31 @@ public partial class Main : Control
         mainSplit.AddChild(sidebar);
 
         _inspector = new PrepInspectorPanel();
-        _inspector.AssignmentChanged += RefreshPrepView;
+        _inspector.AssignmentChanged += () =>
+        {
+            if (_isCampaignPrepMode && _selectedSlot is { Team: TeamSide.Player } sel)
+            {
+                var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
+                var disc = slot is null ? null : _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
+                if (slot is not null && disc is not null) disc.Loadout.Tactic = slot.Tactic;
+            }
+            RefreshPrepView();
+        };
+        _inspector.CampaignSwapRequested += newDiscipleId =>
+        {
+            if (!_isCampaignPrepMode || _selectedSlot is not { Team: TeamSide.Player } sel) return;
+            var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
+            var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == newDiscipleId);
+            if (slot is null || disc is null) return;
+            slot.DiscipleId = disc.Id;
+            slot.Role = disc.Loadout.Role;
+            slot.Tactic = disc.Loadout.Tactic;
+            slot.ActiveSkillId = disc.Loadout.ActiveSkillId;
+            slot.InternalArtId = disc.Loadout.InternalArtId;
+            slot.PassiveRuleId = disc.Loadout.PassiveRuleId;
+            RefreshPrepView();
+            _inspector.InspectSlot(slot, readOnly: true);
+        };
         sidebar.AddChild(_inspector);
         _inspector.SetCatalog(_catalog);
 
@@ -930,6 +967,19 @@ public partial class Main : Control
         var slot = activeSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
         _selectedSlot = (TeamSide.Player, row, col);
         _inspector.InspectSlot(slot, readOnly: _isCampaignPrepMode);
+        if (_isCampaignPrepMode && slot is not null)
+        {
+            var deployedIds = _campaignPrepSlots.Select(s => s.DiscipleId).ToHashSet(StringComparer.Ordinal);
+            var bench = _gameState.Disciples
+                .Where(d => d.InjuryStatus != InjuryStatus.Dead && !deployedIds.Contains(d.Id))
+                .Select(d => (d.Id, $"{d.Name} (戰力 {_progService.ComputeEffectiveStats(d).CombatPowerScore})"))
+                .ToList();
+            _inspector.SetSwapCandidates(bench);
+        }
+        else
+        {
+            _inspector.SetSwapCandidates([]);
+        }
         RefreshCardSelections();
     }
 

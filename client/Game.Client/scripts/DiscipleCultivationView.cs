@@ -381,10 +381,10 @@ public partial class DiscipleCultivationView : Control
         // Equipment dropdowns
         _weaponCurLabel.Text = disc.WeaponInstance is null
             ? "兵器：未裝備"
-            : $"兵器：{ _progCatalog.GetEquipment(disc.WeaponInstance.EquipmentDefId).Name }";
+            : $"兵器：{_service.GetItemDisplayName(disc.WeaponInstance)} [{_service.GetItemRarity(disc.WeaponInstance)}]";
         _armorCurLabel.Text = disc.ArmorInstance is null
             ? "護甲：未裝備"
-            : $"護甲：{ _progCatalog.GetEquipment(disc.ArmorInstance.EquipmentDefId).Name }";
+            : $"護甲：{_service.GetItemDisplayName(disc.ArmorInstance)} [{_service.GetItemRarity(disc.ArmorInstance)}]";
 
         _weaponOption.Clear();
         _weaponInstanceIds.Clear();
@@ -393,14 +393,15 @@ public partial class DiscipleCultivationView : Control
         foreach (var item in _state.Sect.InventoryItems)
         {
             var def = _progCatalog.GetEquipment(item.EquipmentDefId);
+            var itemName = _service.GetItemDisplayName(item);
             if (def.Slot == EquipmentSlot.Weapon)
             {
-                _weaponOption.AddItem($"{def.Name} ({def.AtkBonus:+0;-#}攻)");
+                _weaponOption.AddItem($"{itemName} ({def.AtkBonus:+0;-#}攻)");
                 _weaponInstanceIds.Add(item.InstanceId);
             }
             else
             {
-                _armorOption.AddItem($"{def.Name} ({def.HpBonus:+0;-#}血/{def.DefBonus:+0;-#}防)");
+                _armorOption.AddItem($"{itemName} ({def.HpBonus:+0;-#}血/{def.DefBonus:+0;-#}防)");
                 _armorInstanceIds.Add(item.InstanceId);
             }
         }

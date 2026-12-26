@@ -4,6 +4,31 @@ namespace JiaHu.Core.Progression;
 
 public sealed class DiscipleProgressionService(GameCatalog battleCatalog, ProgressionCatalog progCatalog)
 {
+    private EquipmentExpansionCatalog? _equipmentExpansion;
+
+    public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
+    {
+        _equipmentExpansion = expansion;
+        foreach (var leg in expansion.LegendaryEquipment)
+        {
+            if (!progCatalog.EquipmentDefs.Any(e => e.Id == leg.Id))
+            {
+                progCatalog.EquipmentDefs.Add(leg);
+            }
+        }
+        progCatalog.RebuildIndexes();
+    }
+
+    public string GetItemDisplayName(EquipmentItemState item)
+    {
+        var def = progCatalog.GetEquipment(item.EquipmentDefId);
+        var baseName = string.IsNullOrWhiteSpace(item.CustomName) ? def.Name : item.CustomName;
+        return item.EnhanceLevel > 0 ? $"{baseName} +{item.EnhanceLevel}" : baseName;
+    }
+
+    public ItemRarity GetItemRarity(EquipmentItemState item) =>
+        item.RolledRarity ?? progCatalog.GetEquipment(item.EquipmentDefId).Rarity;
+
     private static readonly string[] CoreHallIds =
     [
         "MainHall",
@@ -344,12 +369,28 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         {
             if (item is null) continue;
             var def = progCatalog.GetEquipment(item.EquipmentDefId);
-            eqHp += def.HpBonus * (1.0 + artisanBonus);
-            eqAtk += def.AtkBonus * (1.0 + artisanBonus);
-            eqDef += def.DefBonus * (1.0 + artisanBonus);
-            eqSpd += def.SpeedBonus * (1.0 + artisanBonus);
-            eqGuard += def.GuardBonus * (1.0 + artisanBonus);
+            var enhanceMult = 1.0 + item.EnhanceLevel * 0.12;
+            var scale = enhanceMult * (1.0 + artisanBonus);
+            eqHp += def.HpBonus * scale;
+            eqAtk += def.AtkBonus * scale;
+            eqDef += def.DefBonus * scale;
+            eqSpd += def.SpeedBonus * scale;
+            eqGuard += def.GuardBonus * scale;
             if (def.CombatRule is not null) extraRules.Add(def.CombatRule);
+
+            if (_equipmentExpansion is not null)
+            {
+                foreach (var affId in item.AffixIds)
+                {
+                    var aff = _equipmentExpansion.GetAffix(affId);
+                    eqHp += aff.HpBonus * (1.0 + artisanBonus);
+                    eqAtk += aff.AtkBonus * (1.0 + artisanBonus);
+                    eqDef += aff.DefBonus * (1.0 + artisanBonus);
+                    eqSpd += aff.SpeedBonus * (1.0 + artisanBonus);
+                    eqGuard += aff.GuardBonus * (1.0 + artisanBonus);
+                    if (aff.CombatRule is not null) extraRules.Add(aff.CombatRule);
+                }
+            }
         }
 
         var internalArt = battleCatalog.GetInternalArt(disc.Loadout.InternalArtId);

@@ -41,6 +41,10 @@ public sealed class EquipmentItemState
 {
     public string InstanceId { get; set; } = "";
     public string EquipmentDefId { get; set; } = "";
+    public string? CustomName { get; set; }
+    public ItemRarity? RolledRarity { get; set; }
+    public List<string> AffixIds { get; set; } = [];
+    public int EnhanceLevel { get; set; }
 }
 
 public sealed class SectState
@@ -53,6 +57,7 @@ public sealed class SectState
     public List<string> UnlockedManualIds { get; set; } = [];
     public List<EquipmentItemState> InventoryItems { get; set; } = [];
     public List<ActiveSkillDef> CustomActiveSkills { get; set; } = [];
+    public List<string> ForgedLegendaryIds { get; set; } = [];
 }
 
 public sealed class SkillMasteryState
@@ -68,6 +73,7 @@ public sealed class DiscipleLoadout
     public string ActiveSkillId { get; set; } = "";
     public string InternalArtId { get; set; } = "";
     public string PassiveRuleId { get; set; } = "";
+    public TacticCondition Tactic { get; set; } = TacticCondition.Default;
 }
 
 public sealed class DiscipleState

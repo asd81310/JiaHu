@@ -90,7 +90,8 @@ public sealed class BattleAdapter(
                 InternalArt: internalArt,
                 PassiveRule: passiveRule,
                 ActiveSkillPowerMult: eff.ActiveSkillPowerMult,
-                ExtraPassiveRules: eff.ExtraCombatRules));
+                ExtraPassiveRules: eff.ExtraCombatRules,
+                Tactic: disc.Loadout.Tactic));
         }
 
         return new BattleSetup

@@ -26,6 +26,7 @@ public sealed class SlotAssignment
     public string ActiveSkillId { get; set; } = "";
     public string InternalArtId { get; set; } = "";
     public string PassiveRuleId { get; set; } = "";
+    public TacticCondition Tactic { get; set; } = TacticCondition.Default;
 
     public SlotAssignment Clone() => new()
     {
@@ -35,7 +36,8 @@ public sealed class SlotAssignment
         Role = Role,
         ActiveSkillId = ActiveSkillId,
         InternalArtId = InternalArtId,
-        PassiveRuleId = PassiveRuleId
+        PassiveRuleId = PassiveRuleId,
+        Tactic = Tactic
     };
 }
 

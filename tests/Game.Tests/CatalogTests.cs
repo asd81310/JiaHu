@@ -23,9 +23,9 @@ public class CatalogTests
         catalog.ActiveSkills.Should().HaveCountGreaterThanOrEqualTo(6);
         catalog.InternalArts.Should().HaveCountGreaterThanOrEqualTo(4);
         catalog.PassiveRules.Should().HaveCountGreaterThanOrEqualTo(6);
-        catalog.Formations.Should().HaveCount(3);
-        catalog.PlayerPresets.Should().HaveCount(3);
-        catalog.Stages.Should().HaveCount(3);
+        catalog.Formations.Should().HaveCountGreaterThanOrEqualTo(3);
+        catalog.PlayerPresets.Should().HaveCountGreaterThanOrEqualTo(3);
+        catalog.Stages.Should().HaveCountGreaterThanOrEqualTo(3);
     }
 
     [Fact]

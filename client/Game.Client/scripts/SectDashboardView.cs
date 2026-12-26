@@ -21,8 +21,11 @@ public partial class SectDashboardView : Control
     private VBoxContainer _recruitList = null!;
     private RichTextLabel _chronicleLog = null!;
     private OptionButton _craftOption = null!;
+    private OptionButton _legendaryOption = null!;
     private OptionButton _fusionDiscOption = null!;
     private LineEdit _fusionNameInput = null!;
+    private readonly List<string> _craftDefIds = [];
+    private readonly List<string> _legendaryDefIds = [];
     private Label _statusBanner = null!;
     private Button _advanceBtn = null!;
 
@@ -41,10 +44,22 @@ public partial class SectDashboardView : Control
         _state = state;
 
         _craftOption.Clear();
+        _craftDefIds.Clear();
+        _legendaryOption.Clear();
+        _legendaryDefIds.Clear();
         foreach (var eq in progCatalog.EquipmentDefs)
         {
             var slotLabel = eq.Slot == EquipmentSlot.Weapon ? "兵器" : "護甲";
-            _craftOption.AddItem($"{eq.Name} ({slotLabel})");
+            if (eq.Rarity == ItemRarity.Legendary)
+            {
+                _legendaryOption.AddItem($"{eq.Name} ({slotLabel})");
+                _legendaryDefIds.Add(eq.Id);
+            }
+            else
+            {
+                _craftOption.AddItem($"{eq.Name} ({slotLabel})");
+                _craftDefIds.Add(eq.Id);
+            }
         }
 
         RefreshAll();
@@ -159,13 +174,25 @@ public partial class SectDashboardView : Control
         var craftBtn = new Button { Text = "打造" };
         craftBtn.Pressed += () =>
         {
-            if (_craftOption.Selected >= 0)
+            if (_craftOption.Selected >= 0 && _craftOption.Selected < _craftDefIds.Count)
             {
-                var def = _progCatalog.EquipmentDefs[_craftOption.Selected];
-                Notify(_engine.CraftEquipment(_state, def.Id));
+                Notify(_engine.CraftEquipment(_state, _craftDefIds[_craftOption.Selected]));
             }
         };
         craftRow.AddChild(craftBtn);
+
+        var legRow = new HBoxContainer();
+        legRow.AddThemeConstantOverride("separation", 6);
+        rVBox.AddChild(legRow);
+        _legendaryOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        legRow.AddChild(_legendaryOption);
+        var legBtn = ThemeHelper.CreateAccentButton("鍛造傳世", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 13);
+        legBtn.Pressed += () =>
+        {
+            if (_legendaryOption.Selected >= 0 && _legendaryOption.Selected < _legendaryDefIds.Count)
+                Notify(_engine.ForgeLegendaryEquipment(_state, _legendaryDefIds[_legendaryOption.Selected]));
+        };
+        legRow.AddChild(legBtn);
 
         var utilRow = new HBoxContainer();
         utilRow.AddThemeConstantOverride("separation", 6);

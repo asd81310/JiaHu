@@ -26,6 +26,13 @@ public sealed class CampaignEngine(
     BattleAdapter battleAdapter)
 {
     private const int MaxChronicleEntries = 80;
+    private EquipmentExpansionCatalog? _equipmentExpansion;
+
+    public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
+    {
+        _equipmentExpansion = expansion;
+        progService.AttachEquipmentExpansion(expansion);
+    }
 
     public GameState CreateNewCampaign(int? seedOverride = null)
     {
@@ -370,10 +377,11 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
-    public CampaignActionResult CraftEquipment(GameState state, string equipDefId)
+    public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null)
     {
         var def = progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == equipDefId);
         if (def is null) return CampaignActionResult.Fail("找不到指定裝備配方。");
+        if (def.Rarity == ItemRarity.Legendary) return CampaignActionResult.Fail("傳世神兵請使用「鍛造傳世」功能。");
 
         var silverCost = def.Rarity switch { ItemRarity.Common => 90, ItemRarity.Fine => 160, _ => 260 };
         var oreCost = def.Rarity switch { ItemRarity.Common => 6, ItemRarity.Fine => 12, _ => 18 };
@@ -385,11 +393,102 @@ public sealed class CampaignEngine(
         var instance = new EquipmentItemState
         {
             InstanceId = $"item_{state.World.NextIdCounter++}_{def.Id}",
-            EquipmentDefId = def.Id
+            EquipmentDefId = def.Id,
+            RolledRarity = def.Rarity
         };
-        state.Sect.InventoryItems.Add(instance);
 
-        var msg = $"工坊成功打造【{def.Name}】（已收入倉庫）！";
+        if (_equipmentExpansion is not null && _equipmentExpansion.Affixes.Count > 0)
+        {
+            var rng = new Random(seedOverride ?? (state.CampaignSeed + state.World.NextIdCounter * 17));
+            var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 1;
+            var hasArtisan = HasHallHeadWithTrait(state, "WorkshopHall", "trt_artisan");
+            var affixCount = (workLv >= 2 || hasArtisan || rng.Next(100) < 40) ? 2 : 1;
+            if (affixCount >= 2 && instance.RolledRarity < ItemRarity.Rare) instance.RolledRarity = ItemRarity.Rare;
+
+            var rolled = _equipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(affixCount).ToList();
+            instance.AffixIds.AddRange(rolled.Select(a => a.Id));
+            instance.CustomName = $"{string.Join("·", rolled.Select(a => a.Prefix))} {def.Name}";
+        }
+
+        state.Sect.InventoryItems.Add(instance);
+        var displayName = progService.GetItemDisplayName(instance);
+        var msg = $"工坊成功打造【{displayName}】（已收入倉庫）！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId)
+    {
+        var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
+        if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再強化）。");
+        if (item.EnhanceLevel >= 5) return CampaignActionResult.Fail("裝備已達最高強化等級（+5）。");
+
+        const int oreCost = 6;
+        const int silverCost = 90;
+        if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"強化資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
+
+        state.Sect.Resources.Ore -= oreCost;
+        state.Sect.Resources.Silver -= silverCost;
+        item.EnhanceLevel++;
+        var msg = $"工坊強化成功：【{progService.GetItemDisplayName(item)}】！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult ReforgeEquipmentAffixes(GameState state, string itemInstanceId, int? seedOverride = null)
+    {
+        if (_equipmentExpansion is null) return CampaignActionResult.Fail("未載入詞條擴充目錄。");
+        var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
+        if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再洗煉）。");
+
+        const int oreCost = 8;
+        const int silverCost = 110;
+        if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"洗煉資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
+
+        state.Sect.Resources.Ore -= oreCost;
+        state.Sect.Resources.Silver -= silverCost;
+        var def = progCatalog.GetEquipment(item.EquipmentDefId);
+        var rng = new Random(seedOverride ?? (state.CampaignSeed + state.World.NextIdCounter++ * 29));
+        var count = Math.Max(1, item.AffixIds.Count);
+        var rolled = _equipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(count).ToList();
+        item.AffixIds = rolled.Select(a => a.Id).ToList();
+        item.CustomName = $"{string.Join("·", rolled.Select(a => a.Prefix))} {def.Name}";
+
+        var msg = $"工坊洗煉完成：【{progService.GetItemDisplayName(item)}】！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult ForgeLegendaryEquipment(GameState state, string legendaryDefId)
+    {
+        if (_equipmentExpansion is null) return CampaignActionResult.Fail("未載入傳世神兵目錄。");
+        var def = _equipmentExpansion.LegendaryEquipment.FirstOrDefault(l => l.Id == legendaryDefId);
+        if (def is null) return CampaignActionResult.Fail("找不到指定傳世神兵配方。");
+        if (state.Sect.ForgedLegendaryIds.Contains(def.Id))
+            return CampaignActionResult.Fail($"傳世神兵【{def.Name}】已於本局鍛造過，天下僅此一件！");
+
+        var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 1;
+        if (workLv < 2 && state.Sect.Tier < SectTier.SecondRate)
+            return CampaignActionResult.Fail("需將工坊升至 Lv.2 或門派達【二流門派】方可鍛造傳世神兵。");
+
+        const int oreCost = 28;
+        const int silverCost = 420;
+        if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"鍛造傳世神兵資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
+
+        state.Sect.Resources.Ore -= oreCost;
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.ForgedLegendaryIds.Add(def.Id);
+        state.Sect.InventoryItems.Add(new EquipmentItemState
+        {
+            InstanceId = $"leg_{state.World.NextIdCounter++}_{def.Id}",
+            EquipmentDefId = def.Id,
+            RolledRarity = ItemRarity.Legendary
+        });
+
+        var msg = $"【傳世出世】工坊耗盡心力鍛成天下神兵《{def.Name}》！";
         AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }
@@ -484,19 +583,37 @@ public sealed class CampaignEngine(
 
         var customId = $"custom_{state.World.NextIdCounter++}";
         var finalName = string.IsNullOrWhiteSpace(customName) ? $"{disc.Name}·自創{baseActive.Name}" : customName.Trim();
+
+        // Inherit tags & secondary mechanic effect from secondary skill (true fusion!)
+        var mergedTags = new List<CombatTag>(baseActive.Tags);
+        var mergedEffects = new List<EffectDef>(baseActive.Effects);
+        var secTags = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? battleCatalog.InternalArts.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? [];
+        foreach (var t in secTags)
+        {
+            if (!mergedTags.Contains(t)) mergedTags.Add(t);
+        }
+        if (secTags.Contains(CombatTag.Poison)) mergedEffects.Add(new EffectDef(EffectType.ApplyPoison, 1, 0, TargetRule.Attacker));
+        else if (secTags.Contains(CombatTag.Bleed)) mergedEffects.Add(new EffectDef(EffectType.ApplyBleed, 1, 0, TargetRule.Attacker));
+        else if (secTags.Contains(CombatTag.Stun)) mergedEffects.Add(new EffectDef(EffectType.ApplyStun, 0.8, 0, TargetRule.Attacker));
+        else if (secTags.Contains(CombatTag.InternalInjury)) mergedEffects.Add(new EffectDef(EffectType.ApplyInternalInjury, 1, 0, TargetRule.Attacker));
+        else if (secTags.Contains(CombatTag.Shield)) mergedEffects.Add(new EffectDef(EffectType.GrantShield, 65, 0, TargetRule.Self));
+
         var newSkill = new ActiveSkillDef
         {
             Id = customId,
             Name = finalName,
-            Description = $"由【{disc.Name}】以《{baseActive.Name}》為本融會自創之絕學。",
-            Tags = [.. baseActive.Tags],
+            Description = $"由【{disc.Name}】以《{baseActive.Name}》為本融會自創之絕學（繼承副武學特性）。",
+            Tags = mergedTags,
             QiCost = Math.Max(35, baseActive.QiCost - 4),
             CooldownSeconds = Math.Max(1.6, baseActive.CooldownSeconds - 0.3),
             TargetRule = baseActive.TargetRule,
             DamageMultiplier = Math.Round(baseActive.DamageMultiplier * 1.22, 2),
             GuardDamage = Math.Round(baseActive.GuardDamage * 1.18, 1),
             IsAoE = baseActive.IsAoE,
-            Effects = [.. baseActive.Effects]
+            Effects = mergedEffects
         };
 
         state.Sect.CustomActiveSkills.Add(newSkill);

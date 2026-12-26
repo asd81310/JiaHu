@@ -7,14 +7,19 @@ namespace JiaHu.Client;
 public partial class PrepInspectorPanel : PanelContainer
 {
     public event Action? AssignmentChanged;
+    public event Action<string>? CampaignSwapRequested;
 
     private Label _titleLabel = null!;
     private Label _subLabel = null!;
     private VBoxContainer _editBox = null!;
     private OptionButton _roleOption = null!;
+    private OptionButton _tacticOption = null!;
     private OptionButton _activeOption = null!;
     private OptionButton _internalOption = null!;
     private OptionButton _passiveOption = null!;
+    private VBoxContainer _swapBox = null!;
+    private OptionButton _swapOption = null!;
+    private readonly List<string> _swapCandidateIds = [];
     private Label _descLabel = null!;
 
     private GameCatalog? _catalog;
@@ -59,6 +64,18 @@ public partial class PrepInspectorPanel : PanelContainer
             _roleOption.AddItem(BattleSimulation.GetRoleDisplayName(r));
         }
 
+        _tacticOption = AddDropdown("戰術指令（出招優先級）", idx =>
+        {
+            if (_isBinding || _currentSlot is null) return;
+            _currentSlot.Tactic = (TacticCondition)idx;
+            UpdateDescription();
+            AssignmentChanged?.Invoke();
+        });
+        foreach (TacticCondition t in Enum.GetValues<TacticCondition>())
+        {
+            _tacticOption.AddItem(BattleSimulation.GetTacticDisplayName(t));
+        }
+
         _activeOption = AddDropdown("外功（主動招式）", idx =>
         {
             if (_isBinding || _currentSlot is null || _catalog is null) return;
@@ -91,6 +108,38 @@ public partial class PrepInspectorPanel : PanelContainer
         };
         _descLabel.AddThemeFontSizeOverride("font_size", 13);
         root.AddChild(_descLabel);
+
+        _swapBox = new VBoxContainer { Visible = false };
+        _swapBox.AddThemeConstantOverride("separation", 6);
+        root.AddChild(_swapBox);
+        var swapLbl = new Label { Text = "替換出戰弟子（實戰自由點將）" };
+        swapLbl.AddThemeFontSizeOverride("font_size", 13);
+        swapLbl.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        _swapBox.AddChild(swapLbl);
+        var swapRow = new HBoxContainer();
+        swapRow.AddThemeConstantOverride("separation", 6);
+        _swapBox.AddChild(swapRow);
+        _swapOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        swapRow.AddChild(_swapOption);
+        var swapBtn = new Button { Text = "替換" };
+        swapBtn.Pressed += () =>
+        {
+            if (_swapOption.Selected >= 0 && _swapOption.Selected < _swapCandidateIds.Count)
+                CampaignSwapRequested?.Invoke(_swapCandidateIds[_swapOption.Selected]);
+        };
+        swapRow.AddChild(swapBtn);
+    }
+
+    public void SetSwapCandidates(IReadOnlyList<(string Id, string Label)> candidates)
+    {
+        _swapOption.Clear();
+        _swapCandidateIds.Clear();
+        foreach (var (id, lbl) in candidates)
+        {
+            _swapOption.AddItem(lbl);
+            _swapCandidateIds.Add(id);
+        }
+        _swapBox.Visible = candidates.Count > 0;
     }
 
     public void SetCatalog(GameCatalog catalog)
@@ -131,11 +180,13 @@ public partial class PrepInspectorPanel : PanelContainer
         _isBinding = true;
 
         _roleOption.Selected = (int)slot.Role;
+        _tacticOption.Selected = (int)slot.Tactic;
         _activeOption.Selected = _catalog.ActiveSkills.FindIndex(x => x.Id == slot.ActiveSkillId);
         _internalOption.Selected = _catalog.InternalArts.FindIndex(x => x.Id == slot.InternalArtId);
         _passiveOption.Selected = _catalog.PassiveRules.FindIndex(x => x.Id == slot.PassiveRuleId);
 
         _roleOption.Disabled = readOnly;
+        _tacticOption.Disabled = false;
         _activeOption.Disabled = readOnly;
         _internalOption.Disabled = readOnly;
         _passiveOption.Disabled = readOnly;

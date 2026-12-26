@@ -62,4 +62,7 @@ public sealed class FormationDef
     public double BleedDamageBonus { get; init; }
     public double CounterDamageBonus { get; init; }
     public double OnDetonateTeamQiGain { get; init; }
+    public double PoisonDamageBonus { get; init; }
+    public double TeamSpeedBonus { get; init; }
+    public double ShieldBonus { get; init; }
 }

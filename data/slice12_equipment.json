@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 1,
+  "affixes": [
+    {
+      "id": "aff_bleed",
+      "prefix": "嗜血",
+      "description": "攻擊 +5；普攻 25% 機率附加 1 層流血。",
+      "atkBonus": 5,
+      "combatRule": {
+        "id": "aff_rule_bleed",
+        "name": "詞條·嗜血",
+        "description": "普攻 25% 機率附加 1 層流血。",
+        "tags": ["bleed"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "probabilityPercent", "threshold": 25 },
+        "effect": { "type": "applyBleed", "value": 1, "target": "attacker" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "aff_poison",
+      "prefix": "淬毒",
+      "description": "攻擊 +4；普攻 28% 機率附加 1 層毒煞。",
+      "atkBonus": 4,
+      "combatRule": {
+        "id": "aff_rule_poison",
+        "name": "詞條·淬毒",
+        "description": "普攻 28% 機率附加 1 層毒煞。",
+        "tags": ["poison"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "probabilityPercent", "threshold": 28 },
+        "effect": { "type": "applyPoison", "value": 1, "target": "attacker" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "aff_break",
+      "prefix": "破嶽",
+      "description": "攻擊 +8、韌性 +8。",
+      "atkBonus": 8,
+      "guardBonus": 8
+    },
+    {
+      "id": "aff_swift",
+      "prefix": "疾風",
+      "description": "身法 +6、攻擊 +3。",
+      "speedBonus": 6,
+      "atkBonus": 3
+    },
+    {
+      "id": "aff_bulwark",
+      "prefix": "玄甲",
+      "description": "氣血 +55、防禦 +6。",
+      "hpBonus": 55,
+      "defBonus": 6
+    },
+    {
+      "id": "aff_iron",
+      "prefix": "鎮脈",
+      "description": "韌性 +18、防禦 +4。",
+      "guardBonus": 18,
+      "defBonus": 4
+    },
+    {
+      "id": "aff_focus",
+      "prefix": "聚氣",
+      "description": "受擊時 35% 機率回復 6 真氣。",
+      "hpBonus": 25,
+      "combatRule": {
+        "id": "aff_rule_focus",
+        "name": "詞條·聚氣",
+        "description": "受擊回復 6 真氣。",
+        "tags": ["sustain"],
+        "trigger": "onTakingDamage",
+        "condition": { "type": "probabilityPercent", "threshold": 35 },
+        "effect": { "type": "gainQi", "value": 6, "target": "self" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "aff_thorn",
+      "prefix": "反震",
+      "description": "防禦 +4；受擊反震 25% 攻擊力。",
+      "defBonus": 4,
+      "combatRule": {
+        "id": "aff_rule_thorn",
+        "name": "詞條·反震",
+        "description": "受擊反震 25% 攻擊力。",
+        "tags": ["counter"],
+        "trigger": "onTakingDamage",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "dealDamage", "value": 0.25, "target": "attacker" },
+        "cooldownSeconds": 2.6,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "aff_seal",
+      "prefix": "封穴",
+      "description": "身法 +3；外功命中 20% 機率點穴 0.8s。",
+      "speedBonus": 3,
+      "combatRule": {
+        "id": "aff_rule_seal",
+        "name": "詞條·封穴",
+        "description": "外功命中 20% 機率點穴。",
+        "tags": ["stun"],
+        "trigger": "onActiveSkillHit",
+        "condition": { "type": "probabilityPercent", "threshold": 20 },
+        "effect": { "type": "applyStun", "value": 0.8, "target": "attacker" },
+        "cooldownSeconds": 3.5,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "aff_chill",
+      "prefix": "寒煞",
+      "description": "攻擊 +4；外功命中附加 1 層內傷。",
+      "atkBonus": 4,
+      "combatRule": {
+        "id": "aff_rule_chill",
+        "name": "詞條·寒煞",
+        "description": "外功命中附加 1 層內傷。",
+        "tags": ["internalInjury"],
+        "trigger": "onActiveSkillHit",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "applyInternalInjury", "value": 1, "target": "attacker" },
+        "cooldownSeconds": 3.0,
+        "maxTriggersPerBattle": 0
+      }
+    }
+  ],
+  "legendaryEquipment": [
+    {
+      "id": "eq_leg_yitian",
+      "name": "倚天斷鋒",
+      "description": "傳世劍鋒：攻擊 +34、身法 +6；外功命中破韌目標時追加 95% 追擊。",
+      "slot": "weapon",
+      "rarity": "legendary",
+      "atkBonus": 34,
+      "speedBonus": 6,
+      "guardBonus": 12,
+      "combatRule": {
+        "id": "leg_rule_yitian",
+        "name": "倚天斷鋒·斬龍",
+        "description": "外功命中破韌目標時追加 95% 攻擊力追擊。",
+        "tags": ["combo", "burst"],
+        "trigger": "onActiveSkillHit",
+        "condition": { "type": "targetIsGuardBroken", "threshold": 0 },
+        "effect": { "type": "bonusAttack", "value": 0.95, "target": "attacker" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_leg_peacock",
+      "name": "孔雀翎",
+      "description": "傳世暗器：攻擊 +30、身法 +10；普攻附加 2 層毒煞。",
+      "slot": "weapon",
+      "rarity": "legendary",
+      "atkBonus": 30,
+      "speedBonus": 10,
+      "combatRule": {
+        "id": "leg_rule_peacock",
+        "name": "孔雀翎·劇毒",
+        "description": "普攻命中附加 2 層毒煞。",
+        "tags": ["poison"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "applyPoison", "value": 2, "target": "attacker" },
+        "cooldownSeconds": 2.2,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_leg_blood_saber",
+      "name": "血河飲魔刀",
+      "description": "傳世魔刀：攻擊 +36、氣血 +40；普攻附加 2 層流血。",
+      "slot": "weapon",
+      "rarity": "legendary",
+      "atkBonus": 36,
+      "hpBonus": 40,
+      "combatRule": {
+        "id": "leg_rule_blood_saber",
+        "name": "血河·嗜血",
+        "description": "普攻命中附加 2 層流血。",
+        "tags": ["bleed"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "applyBleed", "value": 2, "target": "attacker" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_leg_xuanming_mirror",
+      "name": "玄冥護心鏡",
+      "description": "傳世重寶：氣血 +200、防禦 +22；每秒獲得 18 點護盾。",
+      "slot": "armor",
+      "rarity": "legendary",
+      "hpBonus": 200,
+      "defBonus": 22,
+      "guardBonus": 25,
+      "combatRule": {
+        "id": "leg_rule_mirror",
+        "name": "玄冥鏡·凝盾",
+        "description": "每秒獲得 18 點護盾。",
+        "tags": ["shield"],
+        "trigger": "onTickSecond",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "grantShield", "value": 18, "target": "self" },
+        "cooldownSeconds": 0.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_leg_golden_robe",
+      "name": "金絲軟蝟甲",
+      "description": "傳世甲胄：氣血 +175、防禦 +20、身法 +5；受擊反震 50% 攻擊力。",
+      "slot": "armor",
+      "rarity": "legendary",
+      "hpBonus": 175,
+      "defBonus": 20,
+      "speedBonus": 5,
+      "guardBonus": 30,
+      "combatRule": {
+        "id": "leg_rule_golden_robe",
+        "name": "軟蝟甲·反震",
+        "description": "受擊反震 50% 攻擊力。",
+        "tags": ["counter"],
+        "trigger": "onTakingDamage",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "dealDamage", "value": 0.5, "target": "attacker" },
+        "cooldownSeconds": 1.6,
+        "maxTriggersPerBattle": 0
+      }
+    }
+  ]
+}

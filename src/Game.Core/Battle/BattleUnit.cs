@@ -25,6 +25,13 @@ public sealed class BattleUnit
 
     public int BleedStacks { get; set; }
     public BattleUnit? LastBleedApplier { get; set; }
+    public int PoisonStacks { get; set; }
+    public BattleUnit? LastPoisonApplier { get; set; }
+    public double StunRemaining { get; set; }
+    public int InternalInjuryStacks { get; set; }
+    public BattleUnit? LastInternalInjuryApplier { get; set; }
+    public double Shield { get; set; }
+    public TacticCondition Tactic { get; init; } = TacticCondition.Default;
     public double GuardBrokenRemaining { get; set; }
     public double ActionGauge { get; set; }
     public double ActiveCooldown { get; set; }
