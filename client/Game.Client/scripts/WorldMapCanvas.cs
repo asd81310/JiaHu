@@ -113,6 +113,14 @@ public partial class WorldMapCanvas : Control
                 DrawArc(pos, 32f, 0, Mathf.Tau, 32, ThemeHelper.GoldAccent, 2.5f);
             }
 
+            var isDefeated = faction?.Defeated == true;
+            var canExchange = faction is { Defeated: false, Relation: >= 30 };
+
+            if (canExchange)
+            {
+                DrawArc(pos, 26f, 0, Mathf.Tau, 32, Color.FromHtml("#68D391"), 2f);
+            }
+
             if (isSelected)
             {
                 DrawArc(pos, 36f, 0, Mathf.Tau, 32, Colors.White, 2f);
@@ -120,19 +128,22 @@ public partial class WorldMapCanvas : Control
 
             var coreColor = isPlayer
                 ? ThemeHelper.GoldAccent
-                : faction?.Alignment switch
-                {
-                    "正道" => ThemeHelper.PlayerAccent,
-                    "魔道" => ThemeHelper.EnemyAccent,
-                    "邪道" => Color.FromHtml("#D97757"),
-                    "朝廷" => Color.FromHtml("#B794F4"),
-                    _ => Color.FromHtml("#8FA2B7")
-                };
+                : isDefeated
+                    ? Color.FromHtml("#4A5568")
+                    : faction?.Alignment switch
+                    {
+                        "正道" => ThemeHelper.PlayerAccent,
+                        "魔道" => ThemeHelper.EnemyAccent,
+                        "邪道" => Color.FromHtml("#D97757"),
+                        "朝廷" => Color.FromHtml("#B794F4"),
+                        _ => Color.FromHtml("#8FA2B7")
+                    };
 
             DrawCircle(pos, isPlayer ? 22f : 18f, Color.FromHtml("#10141C"));
             DrawCircle(pos, isPlayer ? 17f : 13f, coreColor);
 
             var labelText = isPlayer ? _state.Sect.Name : node.DisplayName;
+            if (isDefeated) labelText += " [已重創]";
             if (hasBranch) labelText = $"★ {labelText}";
             if (hasMission) labelText = $"⚔ {labelText}";
 
@@ -141,11 +152,30 @@ public partial class WorldMapCanvas : Control
             var textPos = new Vector2(pos.X - labelSize.X * 0.5f, pos.Y + 34f);
             DrawRect(new Rect2(textPos.X - 6, textPos.Y - 14, labelSize.X + 12, 20), new Color(0.06f, 0.08f, 0.11f, 0.85f));
             DrawString(textFont, textPos, labelText, HorizontalAlignment.Left, -1, 14,
-                isSelected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+                isDefeated ? ThemeHelper.TextMuted : (isSelected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain));
 
             var regSize = textFont.GetStringSize(node.RegionName, HorizontalAlignment.Center, -1, 11);
             DrawString(textFont, new Vector2(pos.X - regSize.X * 0.5f, pos.Y + 50f), node.RegionName,
                 HorizontalAlignment.Left, -1, 11, ThemeHelper.TextMuted);
+
+            if (faction is not null)
+            {
+                var relText = $"關係 {(faction.Relation > 0 ? $"+{faction.Relation}" : faction.Relation.ToString())}";
+                var relCol = faction.Relation >= 30 ? Color.FromHtml("#68D391")
+                    : faction.Relation <= -20 ? ThemeHelper.BleedRed
+                    : ThemeHelper.TextMuted;
+                var relSize = textFont.GetStringSize(relText, HorizontalAlignment.Center, -1, 10);
+                var relPos = new Vector2(pos.X - relSize.X * 0.5f, pos.Y + 64f);
+                DrawRect(new Rect2(relPos.X - 4, relPos.Y - 10, relSize.X + 8, 14), new Color(0.06f, 0.08f, 0.11f, 0.78f));
+                DrawString(textFont, relPos, relText, HorizontalAlignment.Left, -1, 10, relCol);
+            }
         }
+
+        // Bottom legend inside map canvas
+        const string legend = "●正道  ●魔道  ●邪道  ●朝廷  │  綠圈=可換藝(關係≥30)  金圈=有委託  ⚔委託  ★分舵";
+        var lFont = GetThemeDefaultFont() ?? font;
+        var lSize = lFont.GetStringSize(legend, HorizontalAlignment.Center, -1, 11);
+        DrawRect(new Rect2(14, Size.Y - 34, Size.X - 28, 22), new Color(0.06f, 0.08f, 0.11f, 0.80f));
+        DrawString(lFont, new Vector2((Size.X - lSize.X) * 0.5f, Size.Y - 19), legend, HorizontalAlignment.Left, -1, 11, ThemeHelper.TextMuted);
     }
 }
