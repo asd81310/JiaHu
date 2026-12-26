@@ -37,7 +37,11 @@ public sealed record BattleForecastReport(
     int SimulatedTotal,
     double WinRatePercent,
     string VerdictLabel,
-    IReadOnlyList<string> EnemyThreatHints);
+    IReadOnlyList<string> EnemyThreatHints,
+    double AverageDurationSeconds = 0.0,
+    IReadOnlyList<string>? AtRiskUnitNames = null,
+    IReadOnlyList<string>? SynergyNotes = null,
+    IReadOnlyList<string>? CounterTips = null);
 
 public sealed class BattleAdapter(
     GameCatalog battleCatalog,
@@ -253,12 +257,72 @@ public sealed class BattleAdapter(
         }
 
         var wins = 0;
+        var totalDuration = 0.0;
+        var riskCounts = new Dictionary<int, int>();
+        var orderedPicks = picks.OrderBy(p => p.Row).ThenBy(p => p.Col).ToList();
+
         for (var i = 0; i < totalSamples; i++)
         {
             var setup = CompileSetup(state, picks, playerFormationId, enemyTeam, baseSeed + i * 17);
             var res = new BattleSimulation(battleCatalog, setup).RunToCompletion();
             if (res.Winner == TeamSide.Player) wins++;
+            totalDuration += res.DurationSeconds;
+
+            var pReps = res.UnitReports.Where(u => u.Team == TeamSide.Player).ToList();
+            for (var j = 0; j < Math.Min(orderedPicks.Count, pReps.Count); j++)
+            {
+                var rep = pReps[j];
+                if (!rep.Alive || (rep.MaxHp > 0 && rep.RemainingHp / rep.MaxHp < 0.30))
+                {
+                    riskCounts[j] = riskCounts.GetValueOrDefault(j) + 1;
+                }
+            }
         }
+
+        var avgDuration = Math.Round(totalDuration / totalSamples, 1);
+        var riskThreshold = Math.Max(1, (int)Math.Ceiling(totalSamples * 0.40));
+        var atRiskNames = new List<string>();
+        foreach (var (idx, count) in riskCounts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key))
+        {
+            if (count >= riskThreshold && idx < orderedPicks.Count)
+            {
+                var disc = state.Disciples.FirstOrDefault(d => d.Id == orderedPicks[idx].DiscipleId);
+                if (disc is not null) atRiskNames.Add(disc.Name);
+            }
+        }
+
+        var playerSlots = new List<SlotAssignment>(picks.Count);
+        var nameOverrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pick in picks)
+        {
+            var disc = state.Disciples.FirstOrDefault(d => d.Id == pick.DiscipleId);
+            if (disc is null || disc.InjuryStatus == InjuryStatus.Dead) continue;
+            nameOverrides[disc.Id] = disc.Name;
+            playerSlots.Add(new SlotAssignment
+            {
+                DiscipleId = disc.Id,
+                Row = pick.Row,
+                Col = pick.Col,
+                Role = disc.Loadout.Role,
+                ActiveSkillId = disc.Loadout.ActiveSkillId,
+                InternalArtId = disc.Loadout.InternalArtId,
+                PassiveRuleId = disc.Loadout.PassiveRuleId,
+                Tactic = disc.Loadout.Tactic
+            });
+        }
+
+        var threatHints = hints.Take(4).ToList();
+        var playerFormation = battleCatalog.GetFormation(playerFormationId);
+        var enemyFormation = battleCatalog.GetFormation(enemyTeam.FormationId);
+        var prepInsight = BattleInsightAnalyzer.AnalyzePrep(
+            battleCatalog,
+            playerFormation,
+            playerSlots,
+            enemyFormation,
+            threatHints,
+            avgDuration,
+            atRiskNames,
+            nameOverrides);
 
         var winRate = Math.Round((double)wins / totalSamples * 100.0, 0);
         var verdict = winRate switch
@@ -277,7 +341,11 @@ public sealed class BattleAdapter(
             totalSamples,
             winRate,
             verdict,
-            hints.Take(4).ToList());
+            threatHints,
+            AverageDurationSeconds: avgDuration,
+            AtRiskUnitNames: atRiskNames,
+            SynergyNotes: prepInsight.SynergyNotes,
+            CounterTips: prepInsight.CounterTips);
     }
 
     public BattleCampaignOutcome ApplyOutcome(

@@ -1,4 +1,5 @@
 using Godot;
+using JiaHu.Core.Battle;
 using JiaHu.Core.Models;
 
 namespace JiaHu.Client;
@@ -12,10 +13,22 @@ public partial class ResultBreakdownPanel : ColorRect
     private Label _headlineLabel = null!;
     private Label _metaLabel = null!;
     private Label _campaignSummaryLabel = null!;
+    private PanelContainer _coachingPanel = null!;
+    private Label _mvpLabel = null!;
+    private Label _threatLabel = null!;
+    private Label _coachingTipsLabel = null!;
+    private Button _playerViewBtn = null!;
+    private Button _enemyViewBtn = null!;
+    private Label _leftTitleLabel = null!;
+    private Label _rightTitleLabel = null!;
     private VBoxContainer _unitRows = null!;
     private VBoxContainer _skillRows = null!;
     private Button _nextBtn = null!;
     private Button _returnWorldBtn = null!;
+
+    private BattleResult? _lastResult;
+    private PostBattleInsight? _lastInsight;
+    private TeamSide _viewTeam = TeamSide.Player;
 
     public override void _Ready()
     {
@@ -66,6 +79,44 @@ public partial class ResultBreakdownPanel : ColorRect
         _campaignSummaryLabel.AddThemeColorOverride("font_color", Color.FromHtml("#9AE6B4"));
         root.AddChild(_campaignSummaryLabel);
 
+        _coachingPanel = new PanelContainer();
+        _coachingPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 8, 10));
+        var coachingVBox = new VBoxContainer();
+        coachingVBox.AddThemeConstantOverride("separation", 3);
+        _coachingPanel.AddChild(coachingVBox);
+
+        var insightTopRow = new HBoxContainer();
+        insightTopRow.AddThemeConstantOverride("separation", 16);
+        coachingVBox.AddChild(insightTopRow);
+
+        _mvpLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
+        _mvpLabel.AddThemeFontSizeOverride("font_size", 13);
+        _mvpLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        insightTopRow.AddChild(_mvpLabel);
+
+        _threatLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalAlignment = HorizontalAlignment.Right, ClipText = true };
+        _threatLabel.AddThemeFontSizeOverride("font_size", 13);
+        _threatLabel.AddThemeColorOverride("font_color", ThemeHelper.EnemyAccent);
+        insightTopRow.AddChild(_threatLabel);
+
+        _coachingTipsLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _coachingTipsLabel.AddThemeFontSizeOverride("font_size", 12);
+        _coachingTipsLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        coachingVBox.AddChild(_coachingTipsLabel);
+        root.AddChild(_coachingPanel);
+
+        var toggleBar = new HBoxContainer();
+        toggleBar.AddThemeConstantOverride("separation", 8);
+        root.AddChild(toggleBar);
+
+        _playerViewBtn = ThemeHelper.CreateAccentButton("我方戰績", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        _playerViewBtn.Pressed += () => SwitchBreakdownTeam(TeamSide.Player);
+        toggleBar.AddChild(_playerViewBtn);
+
+        _enemyViewBtn = ThemeHelper.CreateAccentButton("敵方威脅", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 14);
+        _enemyViewBtn.Pressed += () => SwitchBreakdownTeam(TeamSide.Enemy);
+        toggleBar.AddChild(_enemyViewBtn);
+
         var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddThemeConstantOverride("separation", 16);
         root.AddChild(columns);
@@ -75,10 +126,10 @@ public partial class ResultBreakdownPanel : ColorRect
         columns.AddChild(leftPanel);
         var leftVBox = new VBoxContainer();
         leftPanel.AddChild(leftVBox);
-        var leftTitle = new Label { Text = "我方弟子戰績統計" };
-        leftTitle.AddThemeFontSizeOverride("font_size", 18);
-        leftTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
-        leftVBox.AddChild(leftTitle);
+        _leftTitleLabel = new Label { Text = "我方弟子戰績統計" };
+        _leftTitleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _leftTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        leftVBox.AddChild(_leftTitleLabel);
         var leftScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         leftVBox.AddChild(leftScroll);
         _unitRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -90,10 +141,10 @@ public partial class ResultBreakdownPanel : ColorRect
         columns.AddChild(rightPanel);
         var rightVBox = new VBoxContainer();
         rightPanel.AddChild(rightVBox);
-        var rightTitle = new Label { Text = "我方武學／心法觸發與貢獻佔比" };
-        rightTitle.AddThemeFontSizeOverride("font_size", 18);
-        rightTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        rightVBox.AddChild(rightTitle);
+        _rightTitleLabel = new Label { Text = "我方武學／心法觸發與貢獻佔比" };
+        _rightTitleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _rightTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        rightVBox.AddChild(_rightTitleLabel);
         var rightScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         rightVBox.AddChild(rightScroll);
         _skillRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -130,8 +181,18 @@ public partial class ResultBreakdownPanel : ColorRect
         footer.AddChild(_returnWorldBtn);
     }
 
-    public void ShowResult(BattleResult result, bool hasNextStage, IReadOnlyList<string>? campaignSummary = null, bool isCampaignBattle = false)
+    public void ShowResult(
+        BattleResult result,
+        bool hasNextStage,
+        IReadOnlyList<string>? campaignSummary = null,
+        bool isCampaignBattle = false,
+        IReadOnlyList<SlotAssignment>? playerSlots = null,
+        GameCatalog? catalog = null)
     {
+        _lastResult = result;
+        _lastInsight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
+        _viewTeam = TeamSide.Player;
+
         var playerWon = result.Winner == TeamSide.Player;
         _headlineLabel.Text = playerWon ? "演武大勝！" : "惜敗退陣";
         _headlineLabel.AddThemeColorOverride("font_color", playerWon ? ThemeHelper.GoldAccent : ThemeHelper.EnemyAccent);
@@ -148,10 +209,42 @@ public partial class ResultBreakdownPanel : ColorRect
             _campaignSummaryLabel.Visible = false;
         }
 
+        _mvpLabel.Text = _lastInsight.MvpSummary;
+        _threatLabel.Text = _lastInsight.TopEnemyThreat;
+        _coachingTipsLabel.Text = "復盤建議：" + string.Join("  |  ", _lastInsight.CoachingTips);
+
+        RenderTeamBreakdown();
+        Visible = true;
+    }
+
+    private void SwitchBreakdownTeam(TeamSide team)
+    {
+        if (_lastResult is null) return;
+        _viewTeam = team;
+        RenderTeamBreakdown();
+    }
+
+    private void RenderTeamBreakdown()
+    {
+        if (_lastResult is null) return;
+
+        var isPlayer = _viewTeam == TeamSide.Player;
+        _leftTitleLabel.Text = isPlayer ? "我方弟子戰績統計" : "敵方單位威脅統計";
+        _leftTitleLabel.AddThemeColorOverride("font_color", isPlayer ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent);
+        _rightTitleLabel.Text = isPlayer ? "我方武學／心法觸發與貢獻佔比" : "敵方武學／心法觸發與傷害佔比";
+        _rightTitleLabel.AddThemeColorOverride("font_color", isPlayer ? ThemeHelper.GoldAccent : ThemeHelper.EnemyAccent);
+
+        _playerViewBtn.Modulate = isPlayer ? Colors.White : new Color(0.65f, 0.65f, 0.65f, 0.85f);
+        _enemyViewBtn.Modulate = isPlayer ? new Color(0.65f, 0.65f, 0.65f, 0.85f) : Colors.White;
+
         ClearChildren(_unitRows);
         ClearChildren(_skillRows);
 
-        foreach (var u in result.UnitReports.Where(x => x.Team == TeamSide.Player).OrderByDescending(x => x.DamageDealt))
+        var units = isPlayer
+            ? _lastResult.UnitReports.Where(x => x.Team == TeamSide.Player).OrderByDescending(x => x.DamageDealt).ToList()
+            : (_lastInsight?.EnemyUnits ?? _lastResult.UnitReports.Where(x => x.Team == TeamSide.Enemy).OrderByDescending(x => x.DamageDealt).ToList());
+
+        foreach (var u in units)
         {
             var box = new PanelContainer();
             box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
@@ -173,7 +266,11 @@ public partial class ResultBreakdownPanel : ColorRect
             _unitRows.AddChild(box);
         }
 
-        foreach (var s in result.SkillReports.Where(x => x.Team == TeamSide.Player))
+        var skills = isPlayer
+            ? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Player).ToList()
+            : (_lastInsight?.EnemySkills ?? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Enemy).OrderByDescending(x => x.TotalDamage).ToList());
+
+        foreach (var s in skills)
         {
             var box = new PanelContainer();
             box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
@@ -202,7 +299,7 @@ public partial class ResultBreakdownPanel : ColorRect
                 "內功" => ThemeHelper.QiCyan,
                 "流血" => ThemeHelper.BleedRed,
                 "掌門" => Color.FromHtml("#B794F4"),
-                _ => ThemeHelper.PlayerAccent
+                _ => isPlayer ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent
             };
             var bar = ThemeHelper.CreateBar(barColor, 8, 100);
             bar.Value = s.DamageSharePercent;
@@ -218,8 +315,6 @@ public partial class ResultBreakdownPanel : ColorRect
 
             _skillRows.AddChild(box);
         }
-
-        Visible = true;
     }
 
     private static void ClearChildren(Node parent)

@@ -211,7 +211,7 @@ public partial class UnitCardView : PanelContainer
         var injText = disc.InjuryStatus == InjuryStatus.Healthy ? "" : $" [{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}]";
 
         _headerLabel.Text = $"{disc.Name}{injText}";
-        _roleBadge.Text = $"[{realm.Name}]";
+        _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}·{realm.Name}]";
         _hpBar.MaxValue = eff.MaxHp;
         _hpBar.Value = eff.MaxHp;
         _shieldBar.Visible = false;
