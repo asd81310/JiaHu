@@ -28,7 +28,8 @@ public sealed record BattleCampaignOutcome(
     int PillsGained,
     int ReputationGained,
     string? UnlockedManualId,
-    IReadOnlyList<string> InjuredDiscipleSummaries);
+    IReadOnlyList<string> InjuredDiscipleSummaries,
+    IReadOnlyList<SlotAssignment>? PlayerSlots = null);
 
 public sealed record BattleForecastReport(
     int PlayerPower,

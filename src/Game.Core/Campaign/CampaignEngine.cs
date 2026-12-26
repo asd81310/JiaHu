@@ -1412,7 +1412,7 @@ public sealed class CampaignEngine(
         UpdateSectTier(state);
         CheckCrisisTrigger(state);
         AddChronicle(state, $"【快算戰報】{offer.Title}：{(outcome.Victory ? "大勝" : "失利")}（{result.DurationSeconds:F1}s）。");
-        return outcome;
+        return outcome with { PlayerSlots = setup.PlayerSlots };
     }
 
     public BattleCampaignOutcome CompleteLiveMissionBattle(

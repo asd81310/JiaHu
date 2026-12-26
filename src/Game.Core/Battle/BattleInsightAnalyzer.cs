@@ -6,7 +6,8 @@ public sealed record PrepTacticalInsight(
     int FormationMatchedCount,
     int TotalDeployed,
     IReadOnlyList<string> SynergyNotes,
-    IReadOnlyList<string> CounterTips);
+    IReadOnlyList<string> CounterTips,
+    IReadOnlyList<string>? LoadoutWarnings = null);
 
 public sealed record PostBattleInsight(
     string MvpSummary,
@@ -117,7 +118,91 @@ public static class BattleInsightAnalyzer
             counterTips.Add("反擊→宜用流血/毒煞真傷或破韌壓制");
         }
 
-        return new PrepTacticalInsight(matchedCount, playerSlots.Count, synergyNotes, counterTips);
+        // Pre-fight dead-passive & tactic enabler warnings
+        var loadoutWarnings = new List<string>();
+        var seenWarning = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var slot in playerSlots)
+        {
+            var unitName = ResolveUnitName(catalog, slot.DiscipleId, unitNameOverrides);
+            foreach (var warning in AnalyzeSlotWarnings(catalog, slot, playerSlots))
+            {
+                var line = $"{unitName}：{warning}";
+                if (seenWarning.Add(line))
+                {
+                    loadoutWarnings.Add(line);
+                }
+            }
+        }
+
+        foreach (var w in loadoutWarnings.Take(2))
+        {
+            synergyNotes.Add($"⚠ {w}");
+        }
+
+        return new PrepTacticalInsight(matchedCount, playerSlots.Count, synergyNotes, counterTips, loadoutWarnings);
+    }
+
+    public static IReadOnlyList<string> AnalyzeSlotWarnings(
+        GameCatalog catalog,
+        SlotAssignment slot,
+        IReadOnlyList<SlotAssignment> allPlayerSlots)
+    {
+        var warnings = new List<string>();
+        var enablerTags = CollectEnablerTags(catalog, allPlayerSlots);
+
+        if (!string.IsNullOrEmpty(slot.PassiveRuleId) && TryGetPassive(catalog, slot.PassiveRuleId, out var pas))
+        {
+            // 1. Guard intercept placement
+            if (slot.PassiveRuleId == GuardInterceptPassiveId)
+            {
+                var hasBacklineAlly = allPlayerSlots.Any(a => a.Row == 1 && a.Col == slot.Col && !ReferenceEquals(a, slot));
+                if (slot.Row == 1 || !hasBacklineAlly)
+                {
+                    warnings.Add("金剛護體訣無法觸發（需置於前排且同列有後排隊友）");
+                }
+            }
+
+            // 2. Backline reflect / self-hit passive behind a Guard tank
+            if (slot.Row == 1 && pas.Trigger == TriggerType.OnTakingDamage)
+            {
+                var hasFrontGuard = allPlayerSlots.Any(a =>
+                    a.Row == 0 && a.Col == slot.Col && a.PassiveRuleId == GuardInterceptPassiveId);
+                if (hasFrontGuard)
+                {
+                    warnings.Add("受前排援護難以受擊觸發，建議換裝輸出心法或移至無援護列");
+                }
+            }
+
+            // 3. Missing team enabler for conditional passive
+            switch (pas.Condition.Type)
+            {
+                case ConditionType.TargetBleedAtLeast when !enablerTags.Contains(CombatTag.Bleed):
+                    warnings.Add($"【{pas.Name}】缺乏流血隊友（需流血 {pas.Condition.Threshold} 層）");
+                    break;
+                case ConditionType.TargetPoisonAtLeast when !enablerTags.Contains(CombatTag.Poison):
+                    warnings.Add($"【{pas.Name}】缺乏劇毒隊友（需劇毒 {pas.Condition.Threshold} 層）");
+                    break;
+                case ConditionType.TargetIsStunned when !enablerTags.Contains(CombatTag.Stun):
+                    warnings.Add($"【{pas.Name}】全隊缺乏點穴來源，難以觸發");
+                    break;
+                case ConditionType.SelfHasShield when !enablerTags.Contains(CombatTag.Shield):
+                    warnings.Add($"【{pas.Name}】全隊缺乏護盾來源，難以觸發");
+                    break;
+            }
+        }
+
+        // 4. Missing team enabler for Unicorn Overlord TacticCondition
+        switch (slot.Tactic)
+        {
+            case TacticCondition.HoldActiveUntilBroken when !enablerTags.Contains(CombatTag.GuardBreak):
+                warnings.Add("戰術【破韌後發】全隊缺乏破韌招式，真氣未滿時將暫緩出手");
+                break;
+            case TacticCondition.HoldActiveUntilStatus when !enablerTags.Contains(CombatTag.Bleed) && !enablerTags.Contains(CombatTag.Poison):
+                warnings.Add("戰術【流毒後發】全隊缺乏流血／劇毒來源，真氣未滿時將暫緩出手");
+                break;
+        }
+
+        return warnings;
     }
 
     public static PostBattleInsight AnalyzeResult(
@@ -217,6 +302,7 @@ public static class BattleInsightAnalyzer
 
             var reportedZero = new HashSet<string>(StringComparer.Ordinal);
 
+            var totalGuardBreaksCaused = playerUnits.Sum(u => u.GuardBreaksCaused);
             foreach (var slot in playerSlots)
             {
                 if (!string.IsNullOrEmpty(slot.PassiveRuleId) &&
@@ -224,7 +310,8 @@ public static class BattleInsightAnalyzer
                     reportedZero.Add(slot.PassiveRuleId) &&
                     TryGetPassive(catalog, slot.PassiveRuleId, out var pas))
                 {
-                    coaching.Add($"未觸發心法：{pas.Name}（條件未達成或戰局過快）");
+                    var reason = DiagnoseZeroTriggerPassive(pas, slot, playerSlots, catalog, totalGuardBreaksCaused);
+                    coaching.Add($"未觸發心法：{pas.Name}（{reason}）");
                     if (coaching.Count >= 3) break;
                 }
             }
@@ -272,6 +359,88 @@ public static class BattleInsightAnalyzer
             CoachingTips: coaching.Take(3).ToList(),
             EnemyUnits: enemyUnits,
             EnemySkills: enemySkills);
+    }
+
+    private static string DiagnoseZeroTriggerPassive(
+        PassiveRuleDef pas,
+        SlotAssignment slot,
+        IReadOnlyList<SlotAssignment> playerSlots,
+        GameCatalog catalog,
+        int totalGuardBreaksCaused)
+    {
+        var enablerTags = CollectEnablerTags(catalog, playerSlots);
+
+        if (pas.Trigger == TriggerType.OnAllyBacklineAttacked)
+        {
+            if (slot.Row == 1)
+                return "需置於前排方可援護同列後排";
+            var hasBacklineAlly = playerSlots.Any(a => a.Row == 1 && a.Col == slot.Col && !ReferenceEquals(a, slot));
+            if (!hasBacklineAlly)
+                return "同列無後排隊友，援護無法觸發";
+        }
+
+        if (pas.Trigger == TriggerType.OnTakingDamage && slot.Row == 1)
+        {
+            var hasFrontGuard = playerSlots.Any(a =>
+                a.Row == 0 && a.Col == slot.Col && a.PassiveRuleId == GuardInterceptPassiveId);
+            if (hasFrontGuard)
+                return "受前排援護難以受擊觸發，建議換裝輸出心法或移至前排";
+        }
+
+        if (pas.Trigger == TriggerType.OnTargetGuardBroken && totalGuardBreaksCaused == 0)
+        {
+            return "全隊零破韌，建議搭配【破韌】武學";
+        }
+
+        switch (pas.Condition.Type)
+        {
+            case ConditionType.TargetBleedAtLeast:
+                return !enablerTags.Contains(CombatTag.Bleed)
+                    ? "全隊缺乏流血來源"
+                    : $"需流血達 {pas.Condition.Threshold} 層方可觸發";
+            case ConditionType.TargetPoisonAtLeast:
+                return !enablerTags.Contains(CombatTag.Poison)
+                    ? "全隊缺乏劇毒來源"
+                    : $"需劇毒達 {pas.Condition.Threshold} 層方可觸發";
+            case ConditionType.TargetIsStunned:
+                return !enablerTags.Contains(CombatTag.Stun)
+                    ? "全隊缺乏點穴來源"
+                    : "未命中點穴狀態目標";
+            case ConditionType.SelfHasShield:
+                return !enablerTags.Contains(CombatTag.Shield)
+                    ? "全隊缺乏護盾來源"
+                    : "觸發時自身無護盾";
+        }
+
+        return "條件未達成或戰局結束過快（建議觀察敵方陣型或切換低門檻心法）";
+    }
+
+    private static HashSet<CombatTag> CollectEnablerTags(GameCatalog catalog, IReadOnlyList<SlotAssignment> slots)
+    {
+        var tags = new HashSet<CombatTag>();
+        foreach (var s in slots)
+        {
+            if (TryGetActive(catalog, s.ActiveSkillId, out var act))
+            {
+                foreach (var t in act.Tags) tags.Add(t);
+            }
+            if (TryGetInternal(catalog, s.InternalArtId, out var art))
+            {
+                foreach (var t in art.Tags) tags.Add(t);
+            }
+            if (TryGetPassive(catalog, s.PassiveRuleId, out var pas))
+            {
+                switch (pas.Effect.Type)
+                {
+                    case EffectType.ApplyBleed: tags.Add(CombatTag.Bleed); break;
+                    case EffectType.ApplyPoison: tags.Add(CombatTag.Poison); break;
+                    case EffectType.ApplyStun: tags.Add(CombatTag.Stun); break;
+                    case EffectType.GrantShield: tags.Add(CombatTag.Shield); break;
+                    case EffectType.DamageGuard: tags.Add(CombatTag.GuardBreak); break;
+                }
+            }
+        }
+        return tags;
     }
 
     private static IEnumerable<CombatTag> CollectSlotTags(GameCatalog catalog, SlotAssignment slot)

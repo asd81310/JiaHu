@@ -753,7 +753,7 @@ public partial class Main : Control
             slot.InternalArtId = disc.Loadout.InternalArtId;
             slot.PassiveRuleId = disc.Loadout.PassiveRuleId;
             RefreshPrepView();
-            _inspector.InspectCampaignDisciple(disc, slot);
+            _inspector.InspectCampaignDisciple(disc, slot, _campaignPrepSlots);
         };
         sidebar.AddChild(_inspector);
         _inspector.SetCatalog(_catalog);
@@ -848,7 +848,13 @@ public partial class Main : Control
         _worldView.PlayCrisisWaveRequested += OpenCrisisWavePrep;
         _worldView.MissionAutoResolved += outcome =>
         {
-            _resultPanel.ShowResult(outcome.Result, false, outcome.SummaryLines, isCampaignBattle: true);
+            _resultPanel.ShowResult(
+                outcome.Result,
+                false,
+                outcome.SummaryLines,
+                isCampaignBattle: true,
+                playerSlots: outcome.PlayerSlots,
+                catalog: _catalog);
         };
         outer.AddChild(_worldView);
         _worldView.Initialize(_campaignEngine, _narrativeCatalog, _progService, _gameState);
@@ -1379,7 +1385,7 @@ public partial class Main : Control
         if (_isCampaignPrepMode && slot is not null)
         {
             var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
-            if (disc is not null) _inspector.InspectCampaignDisciple(disc, slot);
+            if (disc is not null) _inspector.InspectCampaignDisciple(disc, slot, activeSlots);
             else _inspector.InspectSlot(slot, readOnly: true);
 
             var deployedIds = _campaignPrepSlots.Select(s => s.DiscipleId).ToHashSet(StringComparer.Ordinal);
@@ -1391,7 +1397,7 @@ public partial class Main : Control
         }
         else
         {
-            _inspector.InspectSlot(slot, readOnly: false);
+            _inspector.InspectSlot(slot, readOnly: false, activeSlots);
             _inspector.SetSwapCandidates([]);
         }
         RefreshCardSelections();
@@ -1401,6 +1407,7 @@ public partial class Main : Control
     {
         var enemyTeam = GetCurrentPrepEnemyTeam();
         var activeSlots = GetCurrentPrepPlayerSlots();
+        _inspector.SetTeamSlots(activeSlots);
         UpdateFormationDesc();
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;

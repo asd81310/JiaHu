@@ -22,9 +22,12 @@ public partial class PrepInspectorPanel : PanelContainer
     private OptionButton _swapOption = null!;
     private readonly List<string> _swapCandidateIds = [];
     private Label _descLabel = null!;
+    private Label _warningLabel = null!;
 
     private GameCatalog? _catalog;
     private SlotAssignment? _currentSlot;
+    private IReadOnlyList<SlotAssignment>? _teamSlots;
+    private bool _isReadOnly;
     private readonly List<string> _activeIds = [];
     private readonly List<string> _internalIds = [];
     private readonly List<string> _passiveIds = [];
@@ -107,11 +110,21 @@ public partial class PrepInspectorPanel : PanelContainer
         _descLabel = new Label
         {
             Text = "",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            SizeFlagsVertical = SizeFlags.ExpandFill
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         _descLabel.AddThemeFontSizeOverride("font_size", 13);
         root.AddChild(_descLabel);
+
+        _warningLabel = new Label
+        {
+            Text = "",
+            Visible = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        _warningLabel.AddThemeFontSizeOverride("font_size", 12);
+        _warningLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        root.AddChild(_warningLabel);
 
         _swapBox = new VBoxContainer { Visible = false };
         _swapBox.AddThemeConstantOverride("separation", 6);
@@ -152,6 +165,11 @@ public partial class PrepInspectorPanel : PanelContainer
         BindFullCatalogSkills();
     }
 
+    public void SetTeamSlots(IReadOnlyList<SlotAssignment> slots)
+    {
+        _teamSlots = slots;
+    }
+
     private void BindFullCatalogSkills()
     {
         if (_catalog is null) return;
@@ -184,10 +202,12 @@ public partial class PrepInspectorPanel : PanelContainer
         _isBinding = false;
     }
 
-    public void InspectCampaignDisciple(DiscipleState disc, SlotAssignment slot)
+    public void InspectCampaignDisciple(DiscipleState disc, SlotAssignment slot, IReadOnlyList<SlotAssignment>? teamSlots = null)
     {
         if (_catalog is null) return;
         _currentSlot = slot;
+        _isReadOnly = false;
+        if (teamSlots is not null) _teamSlots = teamSlots;
         _titleLabel.Text = $"【戰前配招】{disc.Name}";
         _subLabel.Text = $"{disc.Title}（僅顯示已習得武學；可自由調整戰術與陣位）";
         _editBox.Visible = true;
@@ -236,20 +256,25 @@ public partial class PrepInspectorPanel : PanelContainer
         UpdateDescription();
     }
 
-    public void InspectSlot(SlotAssignment? slot, bool readOnly)
+    public void InspectSlot(SlotAssignment? slot, bool readOnly, IReadOnlyList<SlotAssignment>? teamSlots = null)
     {
         if (_catalog is null || slot is null)
         {
             _currentSlot = null;
+            _isReadOnly = readOnly;
             _titleLabel.Text = "點選弟子查看／編輯";
             _subLabel.Text = "點選我方任意格子可選取或換位；點選敵方格子可偵查對手配方。";
             _editBox.Visible = false;
             _descLabel.Text = "";
+            _warningLabel.Text = "";
+            _warningLabel.Visible = false;
             return;
         }
 
         BindFullCatalogSkills();
         _currentSlot = slot;
+        _isReadOnly = readOnly;
+        if (teamSlots is not null) _teamSlots = teamSlots;
         var disc = _catalog.GetDisciple(slot.DiscipleId);
         _titleLabel.Text = readOnly ? $"【敵方偵查】{disc.Name}" : $"【我方編輯】{disc.Name}";
         _subLabel.Text = readOnly ? disc.Title : $"{disc.Title}（再次點選他格即可換位）";
@@ -278,16 +303,35 @@ public partial class PrepInspectorPanel : PanelContainer
         if (_catalog is null || _currentSlot is null)
         {
             _descLabel.Text = "";
+            _warningLabel.Text = "";
+            _warningLabel.Visible = false;
             return;
         }
 
         var act = _catalog.GetActiveSkill(_currentSlot.ActiveSkillId);
         var art = _catalog.GetInternalArt(_currentSlot.InternalArtId);
         var pas = _catalog.GetPassiveRule(_currentSlot.PassiveRuleId);
+        var tacticName = BattleSimulation.GetTacticDisplayName(_currentSlot.Tactic);
+        var tacticSummary = BattleSimulation.GetTacticEffectSummary(_currentSlot.Tactic);
         _descLabel.Text =
+            $"• 戰術：{tacticName} — {tacticSummary}\n\n" +
             $"• 外功：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
             $"• 內功：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
             $"• 心法：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
+
+        if (!_isReadOnly && _teamSlots is not null)
+        {
+            var warnings = BattleInsightAnalyzer.AnalyzeSlotWarnings(_catalog, _currentSlot, _teamSlots);
+            if (warnings.Count > 0)
+            {
+                _warningLabel.Text = "⚠ 配招提醒：\n" + string.Join("\n", warnings.Select(w => $"• {w}"));
+                _warningLabel.Visible = true;
+                return;
+            }
+        }
+
+        _warningLabel.Text = "";
+        _warningLabel.Visible = false;
     }
 
     private OptionButton AddDropdown(string label, Action<long> onSelected)

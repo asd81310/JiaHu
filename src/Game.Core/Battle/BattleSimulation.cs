@@ -1201,6 +1201,17 @@ public sealed class BattleSimulation
         _ => tactic.ToString()
     };
 
+    public static string GetTacticEffectSummary(TacticCondition tactic) => tactic switch
+    {
+        TacticCondition.Default => "依外功預設目標與條件即時施放",
+        TacticCondition.PreferBackline => "主動外功優先鎖定敵方後排",
+        TacticCondition.PreferLowestHp => "主動外功優先鎖定氣血最低敵方",
+        TacticCondition.HoldActiveUntilBroken => "真氣未滿時暫緩施放外功，待有敵方破韌再出手",
+        TacticCondition.HoldActiveUntilStatus => "真氣未滿時暫緩施放外功，待有敵方流血或劇毒≥2層再出手",
+        TacticCondition.ProtectSelfBelowHalf => "氣血低於 50% 時受到傷害額外 -12%",
+        _ => string.Empty
+    };
+
     private sealed class SkillAccumulator(TeamSide team, string sourceId, string sourceName, string sourceCategory)
     {
         public TeamSide Team { get; } = team;
