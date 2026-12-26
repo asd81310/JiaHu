@@ -27,6 +27,8 @@ public partial class PrepInspectorPanel : PanelContainer
     private GameCatalog? _catalog;
     private SlotAssignment? _currentSlot;
     private IReadOnlyList<SlotAssignment>? _teamSlots;
+    private IReadOnlyList<SlotAssignment>? _enemySlots;
+    private IReadOnlyDictionary<string, string>? _playerNameOverrides;
     private bool _isReadOnly;
     private readonly List<string> _activeIds = [];
     private readonly List<string> _internalIds = [];
@@ -168,6 +170,20 @@ public partial class PrepInspectorPanel : PanelContainer
     public void SetTeamSlots(IReadOnlyList<SlotAssignment> slots)
     {
         _teamSlots = slots;
+    }
+
+    public void SetPrepContext(
+        IReadOnlyList<SlotAssignment> playerSlots,
+        IReadOnlyList<SlotAssignment> enemySlots,
+        IReadOnlyDictionary<string, string>? playerNameOverrides = null)
+    {
+        _teamSlots = playerSlots;
+        _enemySlots = enemySlots;
+        _playerNameOverrides = playerNameOverrides;
+        if (_currentSlot is not null)
+        {
+            UpdateDescription();
+        }
     }
 
     private void BindFullCatalogSkills()
@@ -313,8 +329,10 @@ public partial class PrepInspectorPanel : PanelContainer
         var pas = _catalog.GetPassiveRule(_currentSlot.PassiveRuleId);
         var tacticName = BattleSimulation.GetTacticDisplayName(_currentSlot.Tactic);
         var tacticSummary = BattleSimulation.GetTacticEffectSummary(_currentSlot.Tactic);
+        var openingLine = BuildOpeningTargetLine(act);
         _descLabel.Text =
-            $"• 戰術：{tacticName} — {tacticSummary}\n\n" +
+            $"• 戰術：{tacticName} — {tacticSummary}\n" +
+            (openingLine.Length > 0 ? $"• {openingLine}\n\n" : "\n") +
             $"• 外功 [{DiscipleProgressionService.GetMartialTierDisplayName(act.Tier)}]：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
             $"• 內功 [{DiscipleProgressionService.GetMartialTierDisplayName(art.Tier)}]：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
             $"• 心法 [{DiscipleProgressionService.GetMartialTierDisplayName(pas.Tier)}]：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
@@ -332,6 +350,30 @@ public partial class PrepInspectorPanel : PanelContainer
 
         _warningLabel.Text = "";
         _warningLabel.Visible = false;
+    }
+
+    private string BuildOpeningTargetLine(ActiveSkillDef act)
+    {
+        if (_catalog is null || _currentSlot is null || _teamSlots is null || _enemySlots is null)
+            return string.Empty;
+
+        var side = _isReadOnly ? TeamSide.Enemy : TeamSide.Player;
+        var attackerKey = TargetSelector.MakeSlotKey(side, _currentSlot.Row, _currentSlot.Col);
+        var previews = TargetSelector.ComputeOpeningTargetPreviews(_catalog, _teamSlots, _enemySlots, _playerNameOverrides);
+        var preview = previews.FirstOrDefault(p => p.AttackerKey == attackerKey);
+        if (preview is null) return string.Empty;
+
+        var tag = preview.IsTargetingBackline
+            ? (preview.IsCoveredByFrontline ? "（後排·有擋護）" : "（後排·無援護!）")
+            : "（前排）";
+        var aoeNote = act.TargetRule switch
+        {
+            TargetRule.AllEnemies => "；外功保留全體群傷",
+            TargetRule.EnemyRow when _currentSlot.Tactic == TacticCondition.PreferBackline => "；整排外功改掃後排",
+            TargetRule.EnemyRow => "；外功保留整排群傷",
+            _ => ""
+        };
+        return $"開戰首攻目標：{preview.PrimaryTargetName}{tag}{aoeNote}";
     }
 
     private OptionButton AddDropdown(string label, Action<long> onSelected)

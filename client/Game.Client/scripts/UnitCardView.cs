@@ -20,6 +20,7 @@ public partial class UnitCardView : PanelContainer
     private Label _rowChipLabel = null!;
     private Label _roleBadge = null!;
     private Label _statusLabel = null!;
+    private Label _prepTargetHintLabel = null!;
     private HFlowContainer _statusPillRow = null!;
     private RoleCrestOverlay _crestOverlay = null!;
     private Label _skillSummaryLabel = null!;
@@ -160,6 +161,29 @@ public partial class UnitCardView : PanelContainer
         };
         root.AddChild(_crestOverlay);
 
+        _prepTargetHintLabel = new Label
+        {
+            Text = "",
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            AnchorLeft = 0f,
+            AnchorRight = 1f,
+            AnchorTop = 0f,
+            AnchorBottom = 0f,
+            OffsetLeft = 8f,
+            OffsetRight = -8f,
+            OffsetTop = 1f,
+            OffsetBottom = 17f
+        };
+        _prepTargetHintLabel.AddThemeFontSizeOverride("font_size", 11);
+        _prepTargetHintLabel.AddThemeColorOverride("font_outline_color", Colors.Black);
+        _prepTargetHintLabel.AddThemeConstantOverride("outline_size", 2);
+        _crestOverlay.AddChild(_prepTargetHintLabel);
+
         _skillSummaryLabel = new Label
         {
             Text = "",
@@ -219,6 +243,11 @@ public partial class UnitCardView : PanelContainer
         UpdateEmptyLabelText();
         _statusLabel.Visible = !isLive;
         _statusPillRow.Visible = isLive;
+        if (isLive)
+        {
+            _prepTargetHintLabel.Visible = false;
+            _prepTargetHintLabel.Text = "";
+        }
         SyncCrestOverlay();
         ApplyCardStyle();
     }
@@ -295,6 +324,8 @@ public partial class UnitCardView : PanelContainer
         Modulate = Colors.White;
         _contentBox.Visible = false;
         _emptyLabel.Visible = true;
+        _prepTargetHintLabel.Visible = false;
+        _prepTargetHintLabel.Text = "";
         UpdateEmptyLabelText();
         UpdateHpBarBucket(0);
         ApplyCardStyle();
@@ -410,6 +441,21 @@ public partial class UnitCardView : PanelContainer
         {
             _statusLabel.AddThemeColorOverride("font_color", color);
         }
+    }
+
+    public void SetPrepTargetHint(string? text, Color color)
+    {
+        if (_isLive || !_occupied || string.IsNullOrWhiteSpace(text))
+        {
+            _prepTargetHintLabel.Text = "";
+            _prepTargetHintLabel.Visible = false;
+            return;
+        }
+
+        _prepTargetHintLabel.Text = text;
+        _prepTargetHintLabel.TooltipText = text;
+        _prepTargetHintLabel.AddThemeColorOverride("font_color", color.A > 0 ? color : ThemeHelper.QiCyan);
+        _prepTargetHintLabel.Visible = true;
     }
 
     public void BindBattleUnit(BattleUnit unit)

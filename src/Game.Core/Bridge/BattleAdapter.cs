@@ -338,7 +338,8 @@ public sealed class BattleAdapter(
             threatHints,
             avgDuration,
             atRiskNames,
-            nameOverrides);
+            nameOverrides,
+            enemyTeam.Slots);
 
         var winRate = Math.Round((double)wins / totalSamples * 100.0, 0);
         var verdict = winRate switch

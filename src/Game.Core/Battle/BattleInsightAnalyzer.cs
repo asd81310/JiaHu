@@ -69,7 +69,8 @@ public static class BattleInsightAnalyzer
         IReadOnlyList<string> enemyThreatHints,
         double avgDurationSeconds,
         IReadOnlyList<string> atRiskUnitNames,
-        IReadOnlyDictionary<string, string>? unitNameOverrides = null)
+        IReadOnlyDictionary<string, string>? unitNameOverrides = null,
+        IReadOnlyList<SlotAssignment>? enemySlots = null)
     {
         var synergyNotes = new List<string>();
         var counterTips = new List<string>();
@@ -182,6 +183,31 @@ public static class BattleInsightAnalyzer
             counterTips.Add("反擊→宜用流血/毒煞真傷或破韌壓制");
         }
 
+        // Detect unprotected backline units directly targeted by enemy attackers on Tick 1
+        if (enemySlots is { Count: > 0 } && playerSlots.Count > 0)
+        {
+            var previews = TargetSelector.ComputeOpeningTargetPreviews(catalog, playerSlots, enemySlots, unitNameOverrides);
+            var snipeWarnings = new List<string>();
+            var seenSnipe = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var p in previews)
+            {
+                if (p.AttackerTeam != TeamSide.Enemy || !p.IsTargetingBackline || p.IsCoveredByFrontline) continue;
+                var enemySlot = enemySlots.FirstOrDefault(e => e.Row == p.AttackerRow && e.Col == p.AttackerCol);
+                if (enemySlot is null) continue;
+                var enemyName = ResolveUnitName(catalog, enemySlot.DiscipleId, null);
+                var posLabel = p.AttackerRow == 1 ? "敵後排" : "敵前排";
+                var note = $"⚠ {p.PrimaryTargetName}遭{posLabel}【{enemyName}】直接鎖定（無援護）";
+                if (seenSnipe.Add(note))
+                {
+                    snipeWarnings.Add(note);
+                }
+            }
+            if (snipeWarnings.Count > 0)
+            {
+                synergyNotes.InsertRange(0, snipeWarnings.Take(2));
+            }
+        }
+
         // Pre-fight dead-passive & tactic enabler warnings
         var loadoutWarnings = new List<string>();
         var seenWarning = new HashSet<string>(StringComparer.Ordinal);
@@ -263,6 +289,14 @@ public static class BattleInsightAnalyzer
                 break;
             case TacticCondition.HoldActiveUntilStatus when !enablerTags.Contains(CombatTag.Bleed) && !enablerTags.Contains(CombatTag.Poison):
                 warnings.Add("戰術【流毒後發】全隊缺乏流血／劇毒來源，真氣未滿時將暫緩出手");
+                break;
+            case TacticCondition.PreferLowestHp when TryGetActive(catalog, slot.ActiveSkillId, out var lowHpAct) &&
+                                                     lowHpAct.TargetRule is TargetRule.EnemyRow or TargetRule.AllEnemies:
+                warnings.Add("戰術【斬殺殘血】僅影響普攻目標，範圍外功將保留完整群傷");
+                break;
+            case TacticCondition.PreferBackline when TryGetActive(catalog, slot.ActiveSkillId, out var backAct) &&
+                                                     backAct.TargetRule == TargetRule.AllEnemies:
+                warnings.Add("戰術【優先後排】僅影響普攻目標，全體外功將保留完整群傷");
                 break;
         }
 

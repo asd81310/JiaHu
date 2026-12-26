@@ -429,13 +429,9 @@ public sealed class BattleSimulation
         if (canCastActive)
         {
             var skill = actor.EquippedActive;
-            var effectiveRule = actor.Tactic switch
-            {
-                TacticCondition.PreferBackline => TargetRule.BacklineFirst,
-                TacticCondition.PreferLowestHp => TargetRule.LowestHp,
-                _ => skill.TargetRule
-            };
-            var targets = TargetSelector.SelectTargets(actor, effectiveRule, allies, enemies);
+            var effectiveRule = TargetSelector.ResolveActiveTargetRule(skill.TargetRule, actor.Tactic);
+            var preferBackRow = effectiveRule == TargetRule.EnemyRow && actor.Tactic == TacticCondition.PreferBackline;
+            var targets = TargetSelector.SelectTargets(actor, effectiveRule, allies, enemies, preferBackRow: preferBackRow);
             if (targets.Count == 0) return;
 
             actor.Qi -= skill.QiCost;
@@ -517,7 +513,7 @@ public sealed class BattleSimulation
         }
         else
         {
-            var targetRule = TargetSelector.GetBasicAttackTargetRule(actor.Role);
+            var targetRule = TargetSelector.GetBasicAttackTargetRule(actor.Role, actor.Tactic);
             var targets = TargetSelector.SelectTargets(actor, targetRule, allies, enemies);
             if (targets.Count == 0) return;
 
@@ -1235,8 +1231,8 @@ public sealed class BattleSimulation
     public static string GetTacticEffectSummary(TacticCondition tactic) => tactic switch
     {
         TacticCondition.Default => "依外功預設目標與條件即時施放",
-        TacticCondition.PreferBackline => "主動外功優先鎖定敵方後排",
-        TacticCondition.PreferLowestHp => "主動外功優先鎖定氣血最低敵方",
+        TacticCondition.PreferBackline => "普攻與單體外功優先鎖定敵方後排；整排外功改掃後排",
+        TacticCondition.PreferLowestHp => "普攻與單體外功優先鎖定殘血敵方；範圍外功保留群傷",
         TacticCondition.HoldActiveUntilBroken => "真氣未滿時暫緩施放外功，待有敵方破韌再出手",
         TacticCondition.HoldActiveUntilStatus => "真氣未滿時暫緩施放外功，待有敵方流血或劇毒≥2層再出手",
         TacticCondition.ProtectSelfBelowHalf => "氣血低於 50% 時受到傷害額外 -12%",

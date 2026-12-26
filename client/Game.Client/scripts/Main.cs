@@ -1453,11 +1453,28 @@ public partial class Main : Control
     {
         var enemyTeam = GetCurrentPrepEnemyTeam();
         var activeSlots = GetCurrentPrepPlayerSlots();
-        _inspector.SetTeamSlots(activeSlots);
+        Dictionary<string, string>? nameOverrides = null;
+        if (_isCampaignPrepMode)
+        {
+            nameOverrides = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var s in activeSlots)
+            {
+                var d = _gameState.Disciples.FirstOrDefault(x => x.Id == s.DiscipleId);
+                if (d is not null) nameOverrides[s.DiscipleId] = d.Name;
+            }
+        }
+
+        _inspector.SetPrepContext(activeSlots, enemyTeam.Slots, nameOverrides);
         UpdateFormationDesc();
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
         if (_smartDeployBtn is not null) _smartDeployBtn.Visible = _isCampaignPrepMode && !_inBattle;
+
+        var previews = TargetSelector.ComputeOpeningTargetPreviews(_catalog, activeSlots, enemyTeam.Slots, nameOverrides);
+        var previewByAttacker = previews.ToDictionary(p => p.AttackerKey, StringComparer.Ordinal);
+        var incomingCountByTarget = previews
+            .GroupBy(p => p.PrimaryTargetKey, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
         foreach (var (key, card) in _cardGrid)
         {
@@ -1467,8 +1484,10 @@ public partial class Main : Control
             if (slot is null)
             {
                 card.BindEmpty();
+                continue;
             }
-            else if (_isCampaignPrepMode && key.Team == TeamSide.Player)
+
+            if (_isCampaignPrepMode && key.Team == TeamSide.Player)
             {
                 var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
                 if (disc is not null) card.BindCampaignPrep(_catalog, _progCatalog, _progService, disc, slot);
@@ -1486,6 +1505,47 @@ public partial class Main : Control
                 {
                     ApplyPrepCoverBadge(card, slot, activeSlots);
                 }
+            }
+
+            var slotKey = TargetSelector.MakeSlotKey(key.Team, key.Row, key.Col);
+            previewByAttacker.TryGetValue(slotKey, out var outgoing);
+            incomingCountByTarget.TryGetValue(slotKey, out var incomingCount);
+
+            if (key.Team == TeamSide.Player)
+            {
+                if (outgoing is not null)
+                {
+                    var text = incomingCount > 0
+                        ? $"→ {outgoing.PrimaryTargetName} · ⚠被鎖定×{incomingCount}"
+                        : $"→ {outgoing.PrimaryTargetName}";
+                    var color = incomingCount > 0 && slot.Row == 1
+                        ? ThemeHelper.BleedRed
+                        : (outgoing.IsTargetingBackline ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan);
+                    card.SetPrepTargetHint(text, color);
+                }
+                else if (incomingCount > 0)
+                {
+                    card.SetPrepTargetHint($"⚠被鎖定×{incomingCount}", ThemeHelper.BleedRed);
+                }
+                else
+                {
+                    card.SetPrepTargetHint(null, Colors.Transparent);
+                }
+            }
+            else if (outgoing is not null)
+            {
+                var isUnprotectedSnipe = outgoing.IsTargetingBackline && !outgoing.IsCoveredByFrontline;
+                var text = isUnprotectedSnipe
+                    ? $"→ {outgoing.PrimaryTargetName}(!)"
+                    : $"→ {outgoing.PrimaryTargetName}";
+                var color = isUnprotectedSnipe
+                    ? ThemeHelper.BleedRed
+                    : (outgoing.IsCoveredByFrontline ? ThemeHelper.GoldAccent : Color.FromHtml("#CBD5E0"));
+                card.SetPrepTargetHint(text, color);
+            }
+            else
+            {
+                card.SetPrepTargetHint(null, Colors.Transparent);
             }
         }
 
