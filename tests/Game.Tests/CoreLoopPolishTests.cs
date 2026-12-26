@@ -268,4 +268,17 @@ public class CoreLoopPolishTests
         ready.Should().StartWith("✓ 可自創");
         ready.Should().Contain("威力");
     }
+
+    [Fact]
+    public void GameStateSerializer_TryReadSummary_ShouldReturnReadableLabelAndHandleInvalidJson()
+    {
+        var (_, _, _, state, _) = CreateFixture();
+        var json = GameStateSerializer.Serialize(state);
+        var summary = GameStateSerializer.TryReadSummary(json);
+        summary.Should().NotBeNullOrWhiteSpace();
+        summary.Should().Contain(state.Sect.Name);
+        summary.Should().Contain("第 1 年 1 月 上旬");
+
+        GameStateSerializer.TryReadSummary("{broken json").Should().BeNull();
+    }
 }

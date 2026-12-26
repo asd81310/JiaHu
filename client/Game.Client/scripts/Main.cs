@@ -87,6 +87,9 @@ public partial class Main : Control
     private DecadeSummaryModal _decadeSummaryModal = null!;
     private CampaignEndingModal _endingModal = null!;
     private bool _endingShown;
+    private PanelContainer _toastPanel = null!;
+    private Label _toastLabel = null!;
+    private Tween? _toastTween;
     private Node2D _fxLayer = null!;
     private Control _battleModeRoot = null!;
     private PanelContainer _battleToolbarPanel = null!;
@@ -762,10 +765,11 @@ public partial class Main : Control
         _sectView.AdvanceDecadeRequested += () =>
         {
             var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
+            if (rep.WasMonthEnd) SaveCampaign(silent: true);
             RefreshCampaignStateAcrossViews();
             _decadeSummaryModal.ShowReport(rep);
         };
-        _sectView.SaveRequested += SaveCampaign;
+        _sectView.SaveRequested += () => SaveCampaign();
         _sectView.LoadRequested += LoadCampaign;
         outer.AddChild(_sectView);
         _sectView.Initialize(_progCatalog, _worldCatalog, _progService, _campaignEngine, _gameState);
@@ -797,6 +801,26 @@ public partial class Main : Control
         // Transient Sword-Qi FX Layer
         _fxLayer = new Node2D { ZIndex = 40 };
         AddChild(_fxLayer);
+
+        // Floating Toast Notification
+        _toastPanel = new PanelContainer
+        {
+            Visible = false,
+            ZIndex = 90,
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0.5f,
+            AnchorRight = 0.5f,
+            OffsetLeft = -220,
+            OffsetRight = 220,
+            OffsetTop = 64,
+            OffsetBottom = 104
+        };
+        _toastPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#18222B"), ThemeHelper.GoldAccent, 2, 8, 10));
+        _toastLabel = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _toastLabel.AddThemeFontSizeOverride("font_size", 15);
+        _toastLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        _toastPanel.AddChild(_toastLabel);
+        AddChild(_toastPanel);
 
         // Slice 7: Qiyu Event Modal
         _qiyuModal = new QiyuEventModal();
@@ -858,7 +882,7 @@ public partial class Main : Control
             SwitchTab(4);
         };
         AddChild(_titleView);
-        _titleView.Initialize(_narrativeCatalog, File.Exists(GetSavePath()));
+        _titleView.Initialize(_narrativeCatalog, File.Exists(GetSavePath()), TryGetSaveSummary());
 
         SetCommanderButtonsEnabled(false);
         RefreshCampaignHeader();
@@ -870,7 +894,7 @@ public partial class Main : Control
         _appRoot.Visible = !show;
         if (show)
         {
-            _titleView.SetHasSaveFile(File.Exists(GetSavePath()));
+            _titleView.SetHasSaveFile(File.Exists(GetSavePath()), TryGetSaveSummary());
             _titleView.ShowTitle();
             if (_inBattle && !_paused)
             {
@@ -975,12 +999,77 @@ public partial class Main : Control
         _guideShowBtn.Visible = _guideDismissed && _currentTabIndex != 4;
     }
 
-    private void SaveCampaign()
+    private static string? TryGetSaveSummary()
+    {
+        var path = GetSavePath();
+        return File.Exists(path) ? GameStateSerializer.TryReadSummary(File.ReadAllText(path)) : null;
+    }
+
+    private void ShowToast(string text, Color? accent = null)
+    {
+        if (!IsInsideTree() || _toastPanel is null) return;
+        var col = accent ?? ThemeHelper.GoldAccent;
+        _toastPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#18222B"), col, 2, 8, 10));
+        _toastLabel.Text = text;
+        _toastLabel.AddThemeColorOverride("font_color", col);
+        _toastPanel.Modulate = Colors.White;
+        _toastPanel.Visible = true;
+        _toastTween?.Kill();
+        _toastTween = CreateTween();
+        _toastTween.TweenInterval(1.8);
+        _toastTween.TweenProperty(_toastPanel, "modulate:a", 0.0f, 0.5);
+        _toastTween.TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(_toastPanel)) _toastPanel.Visible = false;
+        }));
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey k || !k.Pressed || k.Echo) return;
+
+        if (k.Keycode == Key.Escape)
+        {
+            if (_decadeSummaryModal.Visible)
+            {
+                _decadeSummaryModal.Visible = false;
+                TryShowPendingQiyuModal();
+                TryShowEndingModal();
+                return;
+            }
+            if (_endingModal.Visible)
+            {
+                _endingModal.Visible = false;
+                return;
+            }
+        }
+
+        if (!_inBattle || _sim is null || _sim.IsEnded) return;
+        switch (k.Keycode)
+        {
+            case Key.Space:
+                _paused = !_paused;
+                _pauseBtn.Text = _paused ? "繼續" : "暫停";
+                break;
+            case Key.Key1:
+                _speedMultiplier = 1.0;
+                break;
+            case Key.Key2:
+                _speedMultiplier = 2.0;
+                break;
+            case Key.Key3:
+                _speedMultiplier = 4.0;
+                break;
+        }
+    }
+
+    private void SaveCampaign(bool silent = false)
     {
         var path = GetSavePath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, GameStateSerializer.Serialize(_gameState));
         GD.Print($"Campaign saved to {path}");
+        if (!silent) ShowToast("進度已儲存！", Color.FromHtml("#68D391"));
     }
 
     private void LoadCampaign()
@@ -997,6 +1086,7 @@ public partial class Main : Control
         _worldView.BindState(_gameState);
         RefreshCampaignHeader();
         GD.Print($"Campaign loaded from {path}");
+        ShowToast("已讀取存檔！", ThemeHelper.QiCyan);
     }
 
     private void OpenCampaignMissionPrep(MissionOfferState offer)
@@ -1511,6 +1601,7 @@ public partial class Main : Control
                         isCampaignBattle = true;
                         _activeCrisisWave = false;
                         _activeCampaignPicks = null;
+                        SaveCampaign(silent: true);
                         RefreshCampaignStateAcrossViews();
                     }
                     else if (_activeMission is not null && _activeCampaignPicks is not null)
@@ -1520,6 +1611,7 @@ public partial class Main : Control
                         isCampaignBattle = true;
                         _activeMission = null;
                         _activeCampaignPicks = null;
+                        SaveCampaign(silent: true);
                         RefreshCampaignStateAcrossViews();
                     }
                     _resultPanel.ShowResult(ended.Result, _stageIndex + 1 < _catalog.Stages.Count, campaignLines, isCampaignBattle);

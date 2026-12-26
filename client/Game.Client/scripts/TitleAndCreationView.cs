@@ -25,19 +25,23 @@ public partial class TitleAndCreationView : Control
         BuildUi();
     }
 
-    public void Initialize(NarrativeCatalog narrativeCatalog, bool hasSaveFile)
+    public void Initialize(NarrativeCatalog narrativeCatalog, bool hasSaveFile, string? saveSummary = null)
     {
         _narrativeCatalog = narrativeCatalog;
         _selectedOriginId = narrativeCatalog.Origins[0].Id;
-        _continueBtn.Disabled = !hasSaveFile;
+        SetHasSaveFile(hasSaveFile, saveSummary);
         ShowTitle();
         RebuildOriginCards();
         QueueRedraw();
     }
 
-    public void SetHasSaveFile(bool hasSave)
+    public void SetHasSaveFile(bool hasSave, string? saveSummary = null)
     {
-        if (_continueBtn is not null) _continueBtn.Disabled = !hasSave;
+        if (_continueBtn is null) return;
+        _continueBtn.Disabled = !hasSave;
+        _continueBtn.Text = hasSave && !string.IsNullOrEmpty(saveSummary)
+            ? $"繼續江湖（{saveSummary}）"
+            : "繼續江湖（讀取存檔）";
     }
 
     public void ShowCreation()

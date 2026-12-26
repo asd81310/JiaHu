@@ -28,4 +28,33 @@ public static class GameStateSerializer
 
         return state;
     }
+
+    public static string? TryReadSummary(string json)
+    {
+        try
+        {
+            var s = Deserialize(json);
+            var decade = s.Clock.Decade switch
+            {
+                1 => "上旬",
+                2 => "中旬",
+                3 => "下旬",
+                _ => $"第{s.Clock.Decade}旬"
+            };
+            var tier = s.Sect.Tier switch
+            {
+                SectTier.Unranked => "不入流",
+                SectTier.ThirdRate => "三流門派",
+                SectTier.SecondRate => "二流門派",
+                SectTier.FirstRate => "一流門派",
+                SectTier.AllianceLeader => "武林盟主",
+                _ => s.Sect.Tier.ToString()
+            };
+            return $"{s.Sect.Name} · 第 {s.Clock.Year} 年 {s.Clock.Month} 月 {decade} · {tier}";
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }
