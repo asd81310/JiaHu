@@ -14,6 +14,7 @@ public partial class SectGridCanvas : Control
     private int _selectedX = 1;
     private int _selectedY = 1;
     private (int X, int Y)? _recommendedTile;
+    private string? _previewBuildingDefId;
 
     public override void _Ready()
     {
@@ -30,6 +31,13 @@ public partial class SectGridCanvas : Control
         _selectedX = selectedX;
         _selectedY = selectedY;
         _recommendedTile = recommendedTile;
+        QueueRedraw();
+    }
+
+    public void SetPreviewBuilding(string? buildingDefId)
+    {
+        if (_previewBuildingDefId == buildingDefId) return;
+        _previewBuildingDefId = buildingDefId;
         QueueRedraw();
     }
 
@@ -125,6 +133,26 @@ public partial class SectGridCanvas : Control
             DrawCircle(mid, 3.0f, Color.FromHtml("#141820"));
         }
 
+        // Pass 2b: Draw dashed emerald preview synergy lines for the selected empty cleared tile
+        var selectedTile = grid.GetTile(_selectedX, _selectedY);
+        if (selectedTile is { Cleared: true, BuildingDefId: null })
+        {
+            var previewLinks = _previewBuildingDefId is not null
+                ? _engine.PreviewTileSynergyLinksForBuilding(_state, _selectedX, _selectedY, _previewBuildingDefId)
+                : _engine.PreviewBestTileSynergyLinks(_state, _selectedX, _selectedY);
+            var previewColor = Color.FromHtml("#68D391");
+            var lineColor = new Color(previewColor.R, previewColor.G, previewColor.B, 0.75f);
+            foreach (var pl in previewLinks)
+            {
+                var p1 = new Vector2(layout.Position.X + (pl.X1 + 0.5f) * cellW, layout.Position.Y + (pl.Y1 + 0.5f) * cellH);
+                var p2 = new Vector2(layout.Position.X + (pl.X2 + 0.5f) * cellW, layout.Position.Y + (pl.Y2 + 0.5f) * cellH);
+                var mid = (p1 + p2) * 0.5f;
+                DrawDashedLine(p1, p2, lineColor, width: 2.5f, dash: 7f, aligned: true, antialiased: true);
+                DrawCircle(mid, 5.5f, Color.FromHtml("#141820"));
+                DrawArc(mid, 5.5f, 0f, Mathf.Tau, 16, lineColor, width: 2.0f, antialiased: true);
+            }
+        }
+
         // Pass 3: Draw building names / empty hints clearly above synergy lines
         foreach (var tile in grid.Tiles)
         {
@@ -191,10 +219,10 @@ public partial class SectGridCanvas : Control
             }
             else if (!tile.Cleared)
             {
-                const string boulderHint = "荒石未開墾";
-                var s = font.GetStringSize(boulderHint, HorizontalAlignment.Center, -1, 13);
+                const string boulderHint = "荒石 (-60銀/+4礦)";
+                var s = font.GetStringSize(boulderHint, HorizontalAlignment.Center, -1, 12);
                 DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
-                    boulderHint, HorizontalAlignment.Left, -1, 13, Color.FromHtml("#B7948A"));
+                    boulderHint, HorizontalAlignment.Left, -1, 12, Color.FromHtml("#B7948A"));
             }
             else
             {
@@ -212,10 +240,29 @@ public partial class SectGridCanvas : Control
                 }
                 else
                 {
+                    var affinityHint = _engine.GetTerrainAffinityHint(tile.Terrain);
                     const string emptyHint = "空地可建造";
                     var s = font.GetStringSize(emptyHint, HorizontalAlignment.Center, -1, 12);
-                    DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
-                        emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+                    if (affinityHint is not null)
+                    {
+                        DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 1),
+                            emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+                        var aColor = tile.Terrain switch
+                        {
+                            TileTerrain.SpiritSpring => new Color(ThemeHelper.QiCyan.R, ThemeHelper.QiCyan.G, ThemeHelper.QiCyan.B, 0.78f),
+                            TileTerrain.OreVein => new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.78f),
+                            TileTerrain.BambooGrove => new Color(Color.FromHtml("#68D391").R, Color.FromHtml("#68D391").G, Color.FromHtml("#68D391").B, 0.78f),
+                            _ => ThemeHelper.TextMuted
+                        };
+                        var asz = font.GetStringSize(affinityHint, HorizontalAlignment.Center, -1, 11);
+                        DrawString(font, new Vector2(rect.GetCenter().X - asz.X * 0.5f, rect.GetCenter().Y + 18),
+                            affinityHint, HorizontalAlignment.Left, -1, 11, aColor);
+                    }
+                    else
+                    {
+                        DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
+                            emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+                    }
                 }
             }
         }

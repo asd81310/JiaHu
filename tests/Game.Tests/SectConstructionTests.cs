@@ -409,4 +409,62 @@ public class SectConstructionTests
             }
         }
     }
+
+    [Fact]
+    public void SwordTombAdjacentToBambooGrove_ShouldActivateBambooSwordSynergy()
+    {
+        var (engine, _, state) = CreateFixture();
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 50;
+
+        // No LibraryHall built; place SwordTomb at (3,2) adjacent to BambooGrove (2,2)
+        state.Sect.Halls["LibraryHall"].Level.Should().Be(0);
+        engine.BuildStructureOnTile(state, 3, 2, "SwordTomb").Success.Should().BeTrue();
+
+        var bonus = engine.EvaluateMountainBonuses(state);
+        bonus.ActiveLinks.Should().Contain(l => l.SynergyId == "syn_sword_tomb_bamboo");
+        bonus.SkillExpBonusRate.Should().BeGreaterThanOrEqualTo(0.27);
+    }
+
+    [Fact]
+    public void PreviewTileSynergyLinksForBuilding_AndBuildSilverDiscount_ShouldMatchEngine()
+    {
+        var (engine, conCat, state) = CreateFixture();
+
+        // 1. PreviewTileSynergyLinksForBuilding at (1,1) for CommerceHall -> (2,1) 客似雲來
+        var links = engine.PreviewTileSynergyLinksForBuilding(state, 1, 1, "CommerceHall");
+        links.Should().Contain(l => l.X1 == 1 && l.Y1 == 1 && l.X2 == 2 && l.Y2 == 1 && l.SynergyName == "客似雲來");
+
+        // 2. With NarrativeCatalog attached and tal_spirit_ground selected, build silver cost is discounted
+        var battleCat = TestCatalogFixture.Load();
+        var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
+        var worldCat = WorldCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice02_04_world.json"), battleCat, progCat);
+        var narCat = NarrativeCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice05_07_events.json"), battleCat, progCat, worldCat);
+        engine.AttachNarrativeCatalog(narCat);
+
+        var originId = narCat.Origins[0].Id;
+        var discState = engine.CreateNewCampaignWithOrigin(narCat, "聚靈測試宗", originId, 20261226, ["tal_spirit_ground"]);
+        discState.Sect.Resources.Silver = 1000;
+        discState.Sect.Resources.Ore = 40;
+
+        var commerceDef = conCat.GetBuilding("CommerceHall");
+        var discountedCost = engine.GetBuildSilverCost(discState, commerceDef);
+        discountedCost.Should().BeLessThan(commerceDef.BuildSilverCost);
+
+        var silverBefore = discState.Sect.Resources.Silver;
+        engine.BuildStructureOnTile(discState, 1, 1, "CommerceHall").Success.Should().BeTrue();
+        discState.Sect.Resources.Silver.Should().Be(silverBefore - discountedCost);
+    }
+
+    [Fact]
+    public void GetTerrainAffinityHint_ShouldReturnConciseHintsForSpecialTerrains()
+    {
+        var (engine, _, _) = CreateFixture();
+
+        engine.GetTerrainAffinityHint(TileTerrain.SpiritSpring).Should().NotBeNullOrWhiteSpace();
+        engine.GetTerrainAffinityHint(TileTerrain.OreVein).Should().NotBeNullOrWhiteSpace();
+        engine.GetTerrainAffinityHint(TileTerrain.BambooGrove).Should().NotBeNullOrWhiteSpace();
+        engine.GetTerrainAffinityHint(TileTerrain.Boulders).Should().NotBeNullOrWhiteSpace();
+        engine.GetTerrainAffinityHint(TileTerrain.Plain).Should().BeNull();
+    }
 }

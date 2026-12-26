@@ -45,6 +45,8 @@ public sealed record FactionRelationTierInfo(
 
 public sealed record OriginBonusBadge(string Label, string Tone);
 
+public sealed record SynergyPreviewLink(int X1, int Y1, int X2, int Y2, string SynergyName);
+
 public sealed record DiplomacySummary(
     int ExchangeReadyCount,
     int HostileCount,
@@ -478,6 +480,83 @@ public sealed class CampaignEngine(
         return _constructionCatalog.Synergies
             .Where(s => s.TargetIds.Contains(terrainName, StringComparer.OrdinalIgnoreCase))
             .ToList();
+    }
+
+    public string? GetTerrainAffinityHint(TileTerrain terrain) => terrain switch
+    {
+        TileTerrain.SpiritSpring => "鄰醫館/石碑",
+        TileTerrain.OreVein => "鄰工坊/礦井",
+        TileTerrain.BambooGrove => "鄰藏經/劍塚",
+        TileTerrain.Boulders => "開墾 +4礦",
+        _ => null
+    };
+
+    public IReadOnlyList<SynergyPreviewLink> PreviewTileSynergyLinksForBuilding(GameState state, int x, int y, string buildingDefId)
+    {
+        if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return [];
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile is null || !tile.Cleared || tile.BuildingDefId is not null) return [];
+
+        var links = new List<SynergyPreviewLink>();
+        var seen = new HashSet<(int X2, int Y2, string Name)>();
+        int[] dx = [1, -1, 0, 0];
+        int[] dy = [0, 0, 1, -1];
+
+        foreach (var syn in _constructionCatalog.Synergies)
+        {
+            for (var d = 0; d < 4; d++)
+            {
+                var nb = state.Sect.MountainGrid.GetTile(x + dx[d], y + dy[d]);
+                if (nb is null) continue;
+
+                var hits = false;
+                if (string.Equals(syn.SourceBuildingId, buildingDefId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var terrainName = nb.Terrain.ToString();
+                    hits = (nb.BuildingDefId is not null && syn.TargetIds.Contains(nb.BuildingDefId, StringComparer.OrdinalIgnoreCase))
+                           || syn.TargetIds.Contains(terrainName, StringComparer.OrdinalIgnoreCase);
+                }
+                else if (nb.BuildingDefId is not null
+                         && string.Equals(syn.SourceBuildingId, nb.BuildingDefId, StringComparison.OrdinalIgnoreCase)
+                         && syn.TargetIds.Contains(buildingDefId, StringComparer.OrdinalIgnoreCase))
+                {
+                    hits = true;
+                }
+
+                if (hits && seen.Add((nb.X, nb.Y, syn.Name)))
+                {
+                    links.Add(new SynergyPreviewLink(x, y, nb.X, nb.Y, syn.Name));
+                }
+            }
+        }
+
+        return links;
+    }
+
+    public IReadOnlyList<SynergyPreviewLink> PreviewBestTileSynergyLinks(GameState state, int x, int y)
+    {
+        if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return [];
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile is null || !tile.Cleared || tile.BuildingDefId is not null) return [];
+
+        var links = new List<SynergyPreviewLink>();
+        var seenCoords = new HashSet<(int X2, int Y2)>();
+
+        foreach (var def in _constructionCatalog.Buildings)
+        {
+            var builtCount = state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id);
+            if (builtCount >= def.MaxCount) continue;
+
+            foreach (var link in PreviewTileSynergyLinksForBuilding(state, x, y, def.Id))
+            {
+                if (seenCoords.Add((link.X2, link.Y2)))
+                {
+                    links.Add(link);
+                }
+            }
+        }
+
+        return links;
     }
 
     public DecadeYieldPreview PreviewNextDecadeYield(GameState state)

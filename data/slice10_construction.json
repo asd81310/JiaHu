@@ -296,9 +296,17 @@
     {
       "id": "syn_sword_bamboo",
       "name": "竹林劍韻",
-      "description": "藏經閣或劍塚鄰竹林：全門武學熟練度 +15%。",
+      "description": "藏經閣鄰竹林或劍塚石碑：全門武學熟練度 +15%。",
       "sourceBuildingId": "LibraryHall",
       "targetIds": ["BambooGrove", "SwordTomb"],
+      "skillExpPercentBonus": 0.15
+    },
+    {
+      "id": "syn_sword_tomb_bamboo",
+      "name": "竹林劍韻",
+      "description": "劍塚石碑鄰竹林：全門武學熟練度 +15%。",
+      "sourceBuildingId": "SwordTomb",
+      "targetIds": ["BambooGrove"],
       "skillExpPercentBonus": 0.15
     }
   ]

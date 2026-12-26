@@ -97,13 +97,14 @@ public partial class SectMountainView : Control
         {
             _selectedX = x;
             _selectedY = y;
+            _gridCanvas.SetPreviewBuilding(null);
             RefreshInspector();
         };
         gridPanel.AddChild(_gridCanvas);
 
         var legend = new Label
         {
-            Text = "圖例：■ 藍底=靈泉  ■ 琥珀=礦脈  ■ 翠綠=竹林  ■ 荒石=可開墾(+4礦)  │  金框=核心堂口  青框=輔助設施  金色連線=風水相鄰羈絆",
+            Text = "圖例：■ 藍底=靈泉  ■ 琥珀=礦脈  ■ 翠綠=竹林  ■ 荒石=可開墾(+4礦)  │  金框=核心堂口  青框=輔助設施  金線=已啟動  虛線=預覽羈絆",
             HorizontalAlignment = HorizontalAlignment.Center
         };
         legend.AddThemeFontSizeOverride("font_size", 12);
@@ -155,6 +156,7 @@ public partial class SectMountainView : Control
     public void RefreshAll()
     {
         if (_state is null || _catalog is null) return;
+        _gridCanvas.SetPreviewBuilding(null);
         _gridCanvas.Bind(_catalog, _engine, _state, _selectedX, _selectedY, _recommendedTile);
         RefreshInspector();
         RefreshSynergySummary();
@@ -311,15 +313,24 @@ public partial class SectMountainView : Control
             lbl.AddThemeFontSizeOverride("font_size", 14);
             top.AddChild(lbl);
 
-            var buildShortage = FormatResourceShortage(def.BuildSilverCost, def.BuildOreCost);
+            var buildSilverCost = _engine.GetBuildSilverCost(_state, def);
+            var buildShortage = FormatResourceShortage(buildSilverCost, def.BuildOreCost);
             var canBuild = buildShortage.Length == 0;
+            var discountTag = buildSilverCost < def.BuildSilverCost
+                ? $" · 天賦省{def.BuildSilverCost - buildSilverCost}銀"
+                : "";
             var buildText = canBuild
-                ? $"建造 ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)"
-                : $"缺 {buildShortage} ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)";
+                ? $"建造 ({buildSilverCost}銀/{def.BuildOreCost}礦{discountTag})"
+                : $"缺 {buildShortage} ({buildSilverCost}銀/{def.BuildOreCost}礦{discountTag})";
             var buildBtn = new Button { Text = buildText, Disabled = !canBuild };
             var bid = def.Id;
             buildBtn.Pressed += () => Notify(_engine.BuildStructureOnTile(_state, tile.X, tile.Y, bid));
+            buildBtn.MouseEntered += () => _gridCanvas.SetPreviewBuilding(bid);
+            buildBtn.MouseExited += () => _gridCanvas.SetPreviewBuilding(null);
             top.AddChild(buildBtn);
+
+            card.MouseEntered += () => _gridCanvas.SetPreviewBuilding(bid);
+            card.MouseExited += () => _gridCanvas.SetPreviewBuilding(null);
 
             if (previewSyns.Count > 0)
             {
