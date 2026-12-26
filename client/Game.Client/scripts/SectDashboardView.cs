@@ -765,7 +765,7 @@ public partial class SectDashboardView : Control
         if (eq.GuardBonus != 0) stats.Add($"架{eq.GuardBonus:+#;-#;0}");
         var statText = stats.Count > 0 ? $" · {string.Join(" ", stats)}" : "";
 
-        var (silverCost, oreCost) = CampaignEngine.GetEquipmentCraftCost(eq.Rarity);
+        var (silverCost, oreCost) = _engine.GetEquipmentCraftCost(_state, eq.Rarity);
         var forgedSuffix = _state.Sect.ForgedLegendaryIds.Contains(eq.Id) ? " [已鍛造]" : "";
         return $"{eq.Name} ({slotLabel}{statText} · {silverCost}銀/{oreCost}礦){forgedSuffix}";
     }
@@ -785,7 +785,7 @@ public partial class SectDashboardView : Control
             _craftOption.TooltipText = _craftOption.GetItemText(_craftOption.Selected);
             if (def is not null)
             {
-                var (silverCost, oreCost) = CampaignEngine.GetEquipmentCraftCost(def.Rarity);
+                var (silverCost, oreCost) = _engine.GetEquipmentCraftCost(_state, def.Rarity);
                 if (workLv < 1)
                 {
                     _craftBtn.Disabled = true;
@@ -857,21 +857,23 @@ public partial class SectDashboardView : Control
             _legBtn.TooltipText = "無可用傳世配方。";
         }
 
-        // Refine Breakthrough Pill (10 Herb + 80 Silver)
+        // Refine Breakthrough Pill (talent-aware Herb cost + 80 Silver)
+        var pillHerbCost = _engine.GetRefinePillHerbCost(_state);
+        _pillBtn.Text = $"煉破境丹 ({pillHerbCost}藥+80銀)";
         if (workLv < 1)
         {
             _pillBtn.Disabled = true;
             _pillBtn.TooltipText = "需先於「山門建設」建造【工坊丹房】。";
         }
-        else if (res.Herb < 10 || res.Silver < 80)
+        else if (res.Herb < pillHerbCost || res.Silver < 80)
         {
             _pillBtn.Disabled = true;
-            _pillBtn.TooltipText = FormatShortfallTooltip("煉丹資源不足", Math.Max(0, 80 - res.Silver), 0, Math.Max(0, 10 - res.Herb), 0);
+            _pillBtn.TooltipText = FormatShortfallTooltip("煉丹資源不足", Math.Max(0, 80 - res.Silver), 0, Math.Max(0, pillHerbCost - res.Herb), 0);
         }
         else
         {
             _pillBtn.Disabled = false;
-            _pillBtn.TooltipText = "煉製【破境丹 ×1】（消耗 10藥/80銀）";
+            _pillBtn.TooltipText = $"煉製【破境丹 ×1】（消耗 {pillHerbCost}藥/80銀）";
         }
 
         // Unlock Manual from Scrolls (2 ManualScroll)
@@ -902,15 +904,15 @@ public partial class SectDashboardView : Control
             {
                 _invItemOption.TooltipText = _progService.GetItemFullTooltip(selectedItem);
                 var rarity = _progService.GetItemRarity(selectedItem);
+                var rarityLabel = DiscipleProgressionService.GetItemRarityDisplayName(rarity);
                 var statSum = _progService.GetItemStatSummary(selectedItem);
                 var effect = _progService.GetItemEffectDescription(selectedItem);
                 var enhanceHint = selectedItem.EnhanceLevel < 5
                     ? _progService.GetItemNextEnhanceDelta(selectedItem)
                     : "已滿強化(+5)";
                 var effectPart = string.IsNullOrEmpty(effect) ? "" : $"\n特效：{effect}";
-                _invItemPreviewLabel.Text = $"[{rarity}] {statSum}  |  {enhanceHint}{effectPart}";
-                _invItemPreviewLabel.AddThemeColorOverride("font_color",
-                    string.IsNullOrEmpty(effect) ? ThemeHelper.TextMuted : ThemeHelper.GoldAccent);
+                _invItemPreviewLabel.Text = $"[{rarityLabel}] {statSum}  |  {enhanceHint}{effectPart}";
+                _invItemPreviewLabel.AddThemeColorOverride("font_color", Color.FromHtml(DiscipleProgressionService.GetItemRarityColorHex(rarity)));
             }
             else
             {

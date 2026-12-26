@@ -1,6 +1,8 @@
 using Godot;
 using JiaHu.Core.Battle;
+using JiaHu.Core.Bridge;
 using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
@@ -12,6 +14,9 @@ public partial class ResultBreakdownPanel : ColorRect
 
     private Label _headlineLabel = null!;
     private Label _metaLabel = null!;
+    private HFlowContainer _spoilsFlow = null!;
+    private PanelContainer _manualBannerPanel = null!;
+    private Label _manualBannerLabel = null!;
     private Label _campaignSummaryLabel = null!;
     private PanelContainer _coachingPanel = null!;
     private Label _mvpLabel = null!;
@@ -73,6 +78,19 @@ public partial class ResultBreakdownPanel : ColorRect
         _metaLabel.AddThemeFontSizeOverride("font_size", 15);
         _metaLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         header.AddChild(_metaLabel);
+
+        _spoilsFlow = new HFlowContainer { Visible = false };
+        _spoilsFlow.AddThemeConstantOverride("h_separation", 8);
+        _spoilsFlow.AddThemeConstantOverride("v_separation", 6);
+        root.AddChild(_spoilsFlow);
+
+        _manualBannerPanel = new PanelContainer { Visible = false };
+        _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 2, 8, 10));
+        _manualBannerLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _manualBannerLabel.AddThemeFontSizeOverride("font_size", 15);
+        _manualBannerLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        _manualBannerPanel.AddChild(_manualBannerLabel);
+        root.AddChild(_manualBannerPanel);
 
         _campaignSummaryLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         _campaignSummaryLabel.AddThemeFontSizeOverride("font_size", 14);
@@ -187,7 +205,8 @@ public partial class ResultBreakdownPanel : ColorRect
         IReadOnlyList<string>? campaignSummary = null,
         bool isCampaignBattle = false,
         IReadOnlyList<SlotAssignment>? playerSlots = null,
-        GameCatalog? catalog = null)
+        GameCatalog? catalog = null,
+        BattleCampaignOutcome? campaignOutcome = null)
     {
         _lastResult = result;
         _lastInsight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
@@ -199,9 +218,82 @@ public partial class ResultBreakdownPanel : ColorRect
         _metaLabel.Text = $"歷時 {result.DurationSeconds:F1}s  |  總 Tick {result.TotalTicks}  |  種子 {result.Seed}";
         _nextBtn.Visible = !isCampaignBattle && hasNextStage;
         _returnWorldBtn.Visible = isCampaignBattle;
-        if (campaignSummary is { Count: > 0 })
+
+        ClearChildren(_spoilsFlow);
+        _spoilsFlow.Visible = false;
+        _manualBannerPanel.Visible = false;
+
+        var summaryLines = campaignSummary ?? campaignOutcome?.SummaryLines;
+        if (campaignOutcome is not null && campaignOutcome.Victory)
         {
-            _campaignSummaryLabel.Text = string.Join("  |  ", campaignSummary);
+            var chips = new List<(string Text, Color Color)>();
+            void AddLootChip(string label, int val, string hex)
+            {
+                if (val <= 0) return;
+                chips.Add(($"{label} +{val}", Color.FromHtml(hex)));
+            }
+
+            AddLootChip("銀兩", campaignOutcome.SilverGained, "#E6B85C");
+            AddLootChip("礦材", campaignOutcome.OreGained, "#9AA6B8");
+            AddLootChip("藥材", campaignOutcome.HerbGained, "#68D391");
+            AddLootChip("殘卷", campaignOutcome.ScrollGained, "#4FC3F7");
+            AddLootChip("破境丹", campaignOutcome.PillsGained, "#B794F4");
+            AddLootChip("聲望", campaignOutcome.ReputationGained, "#F6AD55");
+
+            if (chips.Count > 0)
+            {
+                var headerLbl = new Label
+                {
+                    Text = "獲得戰利品：",
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                headerLbl.AddThemeFontSizeOverride("font_size", 14);
+                headerLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+                _spoilsFlow.AddChild(headerLbl);
+
+                foreach (var (text, col) in chips)
+                {
+                    var pill = new PanelContainer();
+                    pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, col, 1, 6, 8));
+                    var lbl = new Label { Text = text };
+                    lbl.AddThemeFontSizeOverride("font_size", 14);
+                    lbl.AddThemeColorOverride("font_color", col);
+                    pill.AddChild(lbl);
+                    _spoilsFlow.AddChild(pill);
+                }
+                _spoilsFlow.Visible = true;
+            }
+
+            if (!string.IsNullOrEmpty(campaignOutcome.UnlockedManualId))
+            {
+                var tier = campaignOutcome.UnlockedManualTier ?? MartialTier.Basic;
+                var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(tier);
+                var tierColor = Color.FromHtml(DiscipleProgressionService.GetMartialTierColorHex(tier));
+                var manualName = campaignOutcome.UnlockedManualName ?? campaignOutcome.UnlockedManualId;
+                _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, tierColor, 2, 8, 10));
+                _manualBannerLabel.Text = $"繳獲秘籍！[{tierLabel}] 《{manualName}》已收錄藏經閣";
+                _manualBannerLabel.AddThemeColorOverride("font_color", tierColor);
+                _manualBannerPanel.Visible = true;
+            }
+
+            var nonLootLines = summaryLines?
+                .Where(line => !line.StartsWith("獲得戰利品：") && !line.StartsWith("意外繳獲"))
+                .ToList();
+            if (nonLootLines is { Count: > 0 })
+            {
+                _campaignSummaryLabel.Text = string.Join("  |  ", nonLootLines);
+                _campaignSummaryLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+                _campaignSummaryLabel.Visible = true;
+            }
+            else
+            {
+                _campaignSummaryLabel.Visible = false;
+            }
+        }
+        else if (summaryLines is { Count: > 0 })
+        {
+            _campaignSummaryLabel.Text = string.Join("  |  ", summaryLines);
+            _campaignSummaryLabel.AddThemeColorOverride("font_color", playerWon ? Color.FromHtml("#9AE6B4") : ThemeHelper.TextMuted);
             _campaignSummaryLabel.Visible = true;
         }
         else

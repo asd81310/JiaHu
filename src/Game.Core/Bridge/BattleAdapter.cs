@@ -30,7 +30,9 @@ public sealed record BattleCampaignOutcome(
     int ReputationGained,
     string? UnlockedManualId,
     IReadOnlyList<string> InjuredDiscipleSummaries,
-    IReadOnlyList<SlotAssignment>? PlayerSlots = null);
+    IReadOnlyList<SlotAssignment>? PlayerSlots = null,
+    string? UnlockedManualName = null,
+    MartialTier? UnlockedManualTier = null);
 
 public sealed record BattleForecastReport(
     int PlayerPower,
@@ -411,6 +413,8 @@ public sealed class BattleAdapter(
 
         int silver = 0, ore = 0, herb = 0, scroll = 0, pills = 0, repGain = 0;
         string? unlockedManual = null;
+        string? unlockedManualName = null;
+        MartialTier? unlockedManualTier = null;
 
         if (victory)
         {
@@ -428,15 +432,29 @@ public sealed class BattleAdapter(
             state.Sect.Resources.BreakthroughPills += pills;
             state.Sect.Resources.Reputation += repGain;
 
-            summary.Add($"獲得戰利品：銀兩 +{silver}、礦材 +{ore}、藥材 +{herb}、殘卷 +{scroll}、破境丹 +{pills}、聲望 +{repGain}。");
+            var lootParts = new List<string>();
+            if (silver > 0) lootParts.Add($"銀兩 +{silver}");
+            if (ore > 0) lootParts.Add($"礦材 +{ore}");
+            if (herb > 0) lootParts.Add($"藥材 +{herb}");
+            if (scroll > 0) lootParts.Add($"殘卷 +{scroll}");
+            if (pills > 0) lootParts.Add($"破境丹 +{pills}");
+            if (repGain > 0) lootParts.Add($"聲望 +{repGain}");
+            if (lootParts.Count > 0)
+            {
+                summary.Add($"獲得戰利品：{string.Join("、", lootParts)}。");
+            }
 
             var dropCandidate = reward.PossibleManualDropIds
                 .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
             if (dropCandidate is not null && progService.TryGetSkillInfo(dropCandidate, out var mName, out _))
             {
+                progService.TryGetSkillTier(dropCandidate, out var mTier);
+                var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(mTier);
                 state.Sect.UnlockedManualIds.Add(dropCandidate);
                 unlockedManual = dropCandidate;
-                summary.Add($"意外繳獲秘籍【{mName}】，已收錄藏經閣！");
+                unlockedManualName = mName;
+                unlockedManualTier = mTier;
+                summary.Add($"意外繳獲[{tierLabel}]秘籍【{mName}】，已收錄藏經閣！");
             }
         }
 
@@ -473,7 +491,9 @@ public sealed class BattleAdapter(
         }
 
         return new BattleCampaignOutcome(
-            result, victory, summary, silver, ore, herb, scroll, pills, repGain, unlockedManual, injuredList);
+            result, victory, summary, silver, ore, herb, scroll, pills, repGain, unlockedManual, injuredList,
+            UnlockedManualName: unlockedManualName,
+            UnlockedManualTier: unlockedManualTier);
     }
 
     private ActiveSkillDef ApplyTierCooldownDelta(ActiveSkillDef raw, DiscipleState disc)

@@ -544,7 +544,7 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
     {
         var lines = new List<string>
         {
-            $"{GetItemDisplayName(item)} [{GetItemRarity(item)}]",
+            $"{GetItemDisplayName(item)} [{GetItemRarityDisplayName(GetItemRarity(item))}]",
             $"屬性：{GetItemStatSummary(item)}"
         };
         var effect = GetItemEffectDescription(item);
@@ -1011,19 +1011,23 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         _ => status.ToString()
     };
 
-    public MartialTier GetMartialTier(string skillId)
+    public bool TryGetSkillTier(string skillId, out MartialTier tier)
     {
         var act = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == skillId);
-        if (act is not null) return act.Tier;
+        if (act is not null) { tier = act.Tier; return true; }
 
         var art = battleCatalog.InternalArts.FirstOrDefault(x => x.Id == skillId);
-        if (art is not null) return art.Tier;
+        if (art is not null) { tier = art.Tier; return true; }
 
         var pas = battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == skillId);
-        if (pas is not null) return pas.Tier;
+        if (pas is not null) { tier = pas.Tier; return true; }
 
-        return MartialTier.Basic;
+        tier = MartialTier.Basic;
+        return false;
     }
+
+    public MartialTier GetMartialTier(string skillId) =>
+        TryGetSkillTier(skillId, out var tier) ? tier : MartialTier.Basic;
 
     public static string GetMartialTierDisplayName(MartialTier tier) => tier switch
     {
@@ -1038,6 +1042,24 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         MartialTier.Basic => "#9AA6B8",
         MartialTier.Advanced => "#68D391",
         MartialTier.Master => "#E6B85C",
+        _ => "#9AA6B8"
+    };
+
+    public static string GetItemRarityDisplayName(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Common => "凡品",
+        ItemRarity.Fine => "良品",
+        ItemRarity.Rare => "稀有",
+        ItemRarity.Legendary => "傳世",
+        _ => "凡品"
+    };
+
+    public static string GetItemRarityColorHex(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Common => "#9AA6B8",
+        ItemRarity.Fine => "#4FC3F7",
+        ItemRarity.Rare => "#B794F4",
+        ItemRarity.Legendary => "#E6B85C",
         _ => "#9AA6B8"
     };
 

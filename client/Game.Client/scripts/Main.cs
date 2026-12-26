@@ -864,7 +864,8 @@ public partial class Main : Control
                 outcome.SummaryLines,
                 isCampaignBattle: true,
                 playerSlots: outcome.PlayerSlots,
-                catalog: _catalog);
+                catalog: _catalog,
+                campaignOutcome: outcome);
         };
         outer.AddChild(_worldView);
         _worldView.Initialize(_campaignEngine, _narrativeCatalog, _progService, _gameState);
@@ -1729,11 +1730,12 @@ public partial class Main : Control
                 case BattleEndedEvent ended:
                     _combatLog.AppendText($"[color=#E6B85C][{ended.TimeSeconds:F1}s] 演武結束！勝方：{(ended.Result.Winner == TeamSide.Player ? "我方" : "敵方")}[/color]\n");
                     IReadOnlyList<string>? campaignLines = null;
+                    BattleCampaignOutcome? liveOutcome = null;
                     var isCampaignBattle = false;
                     if (_activeCrisisWave && _activeCampaignPicks is not null)
                     {
-                        var outcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
-                        campaignLines = outcome.SummaryLines;
+                        liveOutcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
+                        campaignLines = liveOutcome.SummaryLines;
                         isCampaignBattle = true;
                         _activeCrisisWave = false;
                         _activeCampaignPicks = null;
@@ -1742,8 +1744,8 @@ public partial class Main : Control
                     }
                     else if (_activeMission is not null && _activeCampaignPicks is not null)
                     {
-                        var outcome = _campaignEngine.CompleteLiveMissionBattle(_gameState, _activeMission, _activeCampaignPicks, ended.Result);
-                        campaignLines = outcome.SummaryLines;
+                        liveOutcome = _campaignEngine.CompleteLiveMissionBattle(_gameState, _activeMission, _activeCampaignPicks, ended.Result);
+                        campaignLines = liveOutcome.SummaryLines;
                         isCampaignBattle = true;
                         _activeMission = null;
                         _activeCampaignPicks = null;
@@ -1756,7 +1758,8 @@ public partial class Main : Control
                         campaignLines,
                         isCampaignBattle,
                         playerSlots: GetCurrentPrepPlayerSlots(),
-                        catalog: _catalog);
+                        catalog: _catalog,
+                        campaignOutcome: liveOutcome);
                     break;
             }
         }

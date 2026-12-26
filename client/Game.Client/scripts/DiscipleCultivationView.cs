@@ -515,16 +515,32 @@ public partial class DiscipleCultivationView : Control
         }
 
         // Equipment dropdowns
-        _weaponCurLabel.Text = disc.WeaponInstance is null
-            ? "兵器：未裝備"
-            : $"兵器：{_service.GetItemDisplayName(disc.WeaponInstance)} [{_service.GetItemRarity(disc.WeaponInstance)}]  {_service.GetItemStatSummary(disc.WeaponInstance)}";
+        if (disc.WeaponInstance is null)
+        {
+            _weaponCurLabel.Text = "兵器：未裝備";
+            _weaponCurLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        }
+        else
+        {
+            var wRarity = _service.GetItemRarity(disc.WeaponInstance);
+            _weaponCurLabel.Text = $"兵器：{_service.GetItemDisplayName(disc.WeaponInstance)} [{DiscipleProgressionService.GetItemRarityDisplayName(wRarity)}]  {_service.GetItemStatSummary(disc.WeaponInstance)}";
+            _weaponCurLabel.AddThemeColorOverride("font_color", Color.FromHtml(DiscipleProgressionService.GetItemRarityColorHex(wRarity)));
+        }
         var wEffect = disc.WeaponInstance is null ? "" : _service.GetItemEffectDescription(disc.WeaponInstance);
         _weaponEffectLabel.Text = string.IsNullOrEmpty(wEffect) ? "" : $"特效：{wEffect}";
         _weaponEffectLabel.Visible = !string.IsNullOrEmpty(wEffect);
 
-        _armorCurLabel.Text = disc.ArmorInstance is null
-            ? "護甲：未裝備"
-            : $"護甲：{_service.GetItemDisplayName(disc.ArmorInstance)} [{_service.GetItemRarity(disc.ArmorInstance)}]  {_service.GetItemStatSummary(disc.ArmorInstance)}";
+        if (disc.ArmorInstance is null)
+        {
+            _armorCurLabel.Text = "護甲：未裝備";
+            _armorCurLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        }
+        else
+        {
+            var aRarity = _service.GetItemRarity(disc.ArmorInstance);
+            _armorCurLabel.Text = $"護甲：{_service.GetItemDisplayName(disc.ArmorInstance)} [{DiscipleProgressionService.GetItemRarityDisplayName(aRarity)}]  {_service.GetItemStatSummary(disc.ArmorInstance)}";
+            _armorCurLabel.AddThemeColorOverride("font_color", Color.FromHtml(DiscipleProgressionService.GetItemRarityColorHex(aRarity)));
+        }
         var aEffect = disc.ArmorInstance is null ? "" : _service.GetItemEffectDescription(disc.ArmorInstance);
         _armorEffectLabel.Text = string.IsNullOrEmpty(aEffect) ? "" : $"特效：{aEffect}";
         _armorEffectLabel.Visible = !string.IsNullOrEmpty(aEffect);
@@ -538,20 +554,20 @@ public partial class DiscipleCultivationView : Control
         {
             var def = _progCatalog.GetEquipment(item.EquipmentDefId);
             var itemName = _service.GetItemDisplayName(item);
-            var rarity = _service.GetItemRarity(item);
+            var rarityLabel = DiscipleProgressionService.GetItemRarityDisplayName(_service.GetItemRarity(item));
             var statSummary = _service.GetItemStatSummary(item);
             var equipped = def.Slot == EquipmentSlot.Weapon ? disc.WeaponInstance : disc.ArmorInstance;
             string optionText;
             if (equipped is null)
             {
                 optionText = artisanRate > 0
-                    ? $"{itemName} [{rarity}] ({statSummary} | 有效 {_service.GetItemDeltaSummary(item, null, artisanRate)})"
-                    : $"{itemName} [{rarity}] ({statSummary})";
+                    ? $"{itemName} [{rarityLabel}] ({statSummary} | 有效 {_service.GetItemDeltaSummary(item, null, artisanRate)})"
+                    : $"{itemName} [{rarityLabel}] ({statSummary})";
             }
             else
             {
                 var deltaSummary = _service.GetItemDeltaSummary(item, equipped, artisanRate);
-                optionText = $"{itemName} [{rarity}] ({statSummary} | {deltaSummary})";
+                optionText = $"{itemName} [{rarityLabel}] ({statSummary} | {deltaSummary})";
             }
 
             if (def.Slot == EquipmentSlot.Weapon)
