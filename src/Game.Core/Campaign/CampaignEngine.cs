@@ -1153,6 +1153,10 @@ public sealed class CampaignEngine(
         var rolled = _equipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(count).ToList();
         item.AffixIds = rolled.Select(a => a.Id).ToList();
         item.CustomName = $"{string.Join("·", rolled.Select(a => a.Prefix))} {def.Name}";
+        if (count >= 1 && (item.RolledRarity is null || progService.GetItemRarity(item) == ItemRarity.Common))
+        {
+            item.RolledRarity = count >= 2 ? ItemRarity.Rare : ItemRarity.Fine;
+        }
 
         var msg = $"工坊洗煉完成：【{progService.GetItemDisplayName(item)}】！";
         AddChronicle(state, msg);

@@ -390,4 +390,81 @@ public class DiscipleProgressionTests
         DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.SevereInjury).Should().Be("重傷：戰力 65% · 禁突破");
         DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.Dead).Should().Be("陣亡：無法出戰");
     }
+
+    [Fact]
+    public void EstimateRealmAndSkillExpGain_ShouldMatchActualCultivateAndTrainGains()
+    {
+        var (service, _, state) = CreateFixture();
+        var scholar = state.Disciples.Single(d => d.Id == "ply_2"); // trt_scholar
+        var swordHeart = state.Disciples.Single(d => d.Id == "ply_3"); // trt_sword_heart + trt_lone_wolf
+
+        foreach (var disc in new[] { scholar, swordHeart })
+        {
+            var estRealm = service.EstimateRealmExpGain(disc, 55);
+            var realmRes = service.CultivateRealm(state, disc.Id, 55);
+            realmRes.Success.Should().BeTrue();
+            var actualRealm = ((RealmCultivatedEvent)realmRes.Events[0]).ExpGained;
+            actualRealm.Should().Be(estRealm);
+
+            var estActive = service.EstimateSkillExpGain(disc, disc.Loadout.ActiveSkillId, 65);
+            var actRes = service.TrainSkill(state, disc.Id, disc.Loadout.ActiveSkillId, 65);
+            actRes.Success.Should().BeTrue();
+            ((SkillTrainedEvent)actRes.Events[0]).ExpGained.Should().Be(estActive);
+
+            var estInternal = service.EstimateSkillExpGain(disc, disc.Loadout.InternalArtId, 65);
+            var intRes = service.TrainSkill(state, disc.Id, disc.Loadout.InternalArtId, 65);
+            intRes.Success.Should().BeTrue();
+            ((SkillTrainedEvent)intRes.Events[0]).ExpGained.Should().Be(estInternal);
+        }
+
+        // trt_sword_heart grants +20% ActiveSkillExpBonusRate only on Active skills
+        var estSwActive = service.EstimateSkillExpGain(swordHeart, swordHeart.Loadout.ActiveSkillId, 65);
+        var estSwInternal = service.EstimateSkillExpGain(swordHeart, swordHeart.Loadout.InternalArtId, 65);
+        estSwActive.Should().BeGreaterThan(estSwInternal);
+    }
+
+    [Fact]
+    public void PreviewBreakthrough_ShouldMatchActualStatsDeltaAndReturnNullAtMaxRealm()
+    {
+        var (service, progCatalog, state) = CreateFixture();
+        var disc = state.Disciples.Single(d => d.Id == "ply_1");
+        disc.RealmExp = progCatalog.GetRealm(disc.RealmId).RequiredExpToNext;
+
+        var preview = service.PreviewBreakthrough(disc);
+        preview.Should().NotBeNull();
+        var before = service.ComputeEffectiveStats(disc);
+
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeTrue();
+        var after = service.ComputeEffectiveStats(disc);
+
+        preview!.PowerDelta.Should().Be(after.CombatPowerScore - before.CombatPowerScore);
+        preview.HpDelta.Should().BeApproximately(after.MaxHp - before.MaxHp, 0.001);
+        preview.AtkDelta.Should().BeApproximately(after.Atk - before.Atk, 0.001);
+        preview.DefDelta.Should().BeApproximately(after.Def - before.Def, 0.001);
+        preview.SpeedDelta.Should().BeApproximately(after.Speed - before.Speed, 0.001);
+        preview.GuardDelta.Should().BeApproximately(after.MaxGuard - before.MaxGuard, 0.001);
+
+        var maxRealm = progCatalog.Realms.Single(r => r.NextRealmId is null);
+        disc.RealmId = maxRealm.Id;
+        service.PreviewBreakthrough(disc).Should().BeNull();
+    }
+
+    [Fact]
+    public void GetItemDeltaSummary_ShouldApplyArtisanEquipmentStatBonusRate()
+    {
+        var (service, progCatalog, state) = CreateFixture();
+        var artisan = state.Disciples.Single(d => d.Id == "ply_1"); // trt_artisan (+25%)
+        var artisanRate = artisan.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.EquipmentStatBonusRate);
+        artisanRate.Should().BeApproximately(0.25, 0.001);
+
+        var ironBlade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
+        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk +2 spd
+
+        // +12 * 1.25 = +15
+        service.GetItemDeltaSummary(ironBlade, null, artisanRate).Should().Be("攻+15");
+        // (+22 - +12) * 1.25 = +12.5 -> +12/+13 depending on midpoint rounding; +2 * 1.25 = +2.5 -> +2/+3
+        var swapDelta = service.GetItemDeltaSummary(bloodFang, ironBlade, artisanRate);
+        swapDelta.Should().Contain("攻+").And.Contain("速+");
+        swapDelta.Should().NotBe(service.GetItemDeltaSummary(bloodFang, ironBlade, 0.0));
+    }
 }

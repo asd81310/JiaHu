@@ -148,6 +148,23 @@ public class Slice09And12Tests(ITestOutputHelper output)
         loaded.Should().BeEquivalentTo(state);
     }
 
+    [Fact]
+    public void ReforgeEquipmentAffixes_ShouldUpgradeCommonItemRarityToAtLeastFine()
+    {
+        var (_, _, _, _, progSvc, engine, state) = CreateFixture();
+        state.Sect.Resources.Silver = 1000;
+        state.Sect.Resources.Ore = 50;
+
+        var commonItem = state.Sect.InventoryItems.First(i => progSvc.GetItemRarity(i) == ItemRarity.Common);
+        commonItem.RolledRarity.Should().BeNull();
+        commonItem.AffixIds.Should().BeEmpty();
+
+        var res = engine.ReforgeEquipmentAffixes(state, commonItem.InstanceId, seedOverride: 99);
+        res.Success.Should().BeTrue();
+        commonItem.AffixIds.Should().NotBeEmpty();
+        progSvc.GetItemRarity(commonItem).Should().Be(ItemRarity.Fine);
+    }
+
     private static BattleResult RunPreset(GameCatalog cat, string presetId, StageDef stage, int seed)
     {
         var preset = cat.PlayerPresets.Single(p => p.Id == presetId);

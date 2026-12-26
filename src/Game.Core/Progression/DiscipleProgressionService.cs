@@ -174,6 +174,80 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         return ProgressionActionResult.Ok(msg, new SkillEquippedEvent(disc.Id, slot, skillId, name, msg));
     }
 
+    public int EstimateRealmExpGain(DiscipleState disc, int baseExp)
+    {
+        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.RealmExpBonusRate);
+        return Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+    }
+
+    public int EstimateSkillExpGain(DiscipleState disc, string skillId, int baseExp)
+    {
+        TryGetSkillInfo(skillId, out _, out var slot);
+        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.SkillExpBonusRate);
+        if (slot == SkillSlotType.Active)
+        {
+            bonusRate += disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.ActiveSkillExpBonusRate);
+        }
+
+        return Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+    }
+
+    public sealed record BreakthroughPreview(
+        string CurrentRealmName,
+        string NextRealmName,
+        double CurrentMultiplier,
+        double NextMultiplier,
+        int PowerDelta,
+        double HpDelta,
+        double AtkDelta,
+        double DefDelta,
+        double SpeedDelta,
+        double GuardDelta);
+
+    public BreakthroughPreview? PreviewBreakthrough(DiscipleState disc)
+    {
+        var curRealm = progCatalog.GetRealm(disc.RealmId);
+        if (curRealm.NextRealmId is null) return null;
+
+        var nextRealm = progCatalog.GetRealm(curRealm.NextRealmId);
+        var curStats = ComputeEffectiveStats(disc);
+        var tempDisc = new DiscipleState
+        {
+            Id = disc.Id,
+            Name = disc.Name,
+            Title = disc.Title,
+            RealmId = nextRealm.Id,
+            RealmExp = disc.RealmExp,
+            Potential = disc.Potential,
+            MaxHp = disc.MaxHp,
+            Atk = disc.Atk,
+            Def = disc.Def,
+            Speed = disc.Speed,
+            MaxGuard = disc.MaxGuard,
+            MaxQi = disc.MaxQi,
+            InjuryStatus = disc.InjuryStatus,
+            InjuryDecadesLeft = disc.InjuryDecadesLeft,
+            TraitIds = disc.TraitIds,
+            LearnedSkills = disc.LearnedSkills,
+            Loadout = disc.Loadout,
+            WeaponInstance = disc.WeaponInstance,
+            ArmorInstance = disc.ArmorInstance
+        };
+        var nextStats = ComputeEffectiveStats(tempDisc);
+
+        return new BreakthroughPreview(
+            curRealm.Name,
+            nextRealm.Name,
+            curRealm.StatMultiplier,
+            nextRealm.StatMultiplier,
+            nextStats.CombatPowerScore - curStats.CombatPowerScore,
+            nextStats.MaxHp - curStats.MaxHp,
+            nextStats.Atk - curStats.Atk,
+            nextStats.Def - curStats.Def,
+            nextStats.Speed - curStats.Speed,
+            nextStats.MaxGuard - curStats.MaxGuard);
+    }
+
     public ProgressionActionResult TrainSkill(GameState state, string discipleId, string skillId, int baseExp)
     {
         var disc = FindDisciple(state, discipleId);
@@ -191,14 +265,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             return ProgressionActionResult.Fail("此武學已達登峰造極（第 5 層）。");
         }
 
-        TryGetSkillInfo(skillId, out var name, out var slot);
-        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.SkillExpBonusRate);
-        if (slot == SkillSlotType.Active)
-        {
-            bonusRate += disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.ActiveSkillExpBonusRate);
-        }
-
-        var expGain = Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+        TryGetSkillInfo(skillId, out var name, out _);
+        var expGain = EstimateSkillExpGain(disc, skillId, baseExp);
         mastery.Exp += expGain;
 
         var events = new List<ProgressionEvent>();
@@ -235,8 +303,7 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         if (disc.InjuryStatus == InjuryStatus.Dead) return ProgressionActionResult.Fail("陣亡弟子無法閉關。");
         if (baseExp <= 0) return ProgressionActionResult.Fail("修為經驗必須大於 0。");
 
-        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.RealmExpBonusRate);
-        var expGain = Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+        var expGain = EstimateRealmExpGain(disc, baseExp);
         disc.RealmExp += expGain;
 
         var msg = $"{disc.Name} 閉關潛修，境界修為 +{expGain}（累積 {disc.RealmExp}）。";
@@ -399,17 +466,18 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         return parts.Count > 0 ? string.Join(" ", parts) : "基礎";
     }
 
-    public string GetItemDeltaSummary(EquipmentItemState candidate, EquipmentItemState? equipped)
+    public string GetItemDeltaSummary(EquipmentItemState candidate, EquipmentItemState? equipped, double equipmentStatBonusRate = 0.0)
     {
         var c = ComputeItemStatValues(candidate);
         var e = equipped is null ? new EquipmentStatValues(0, 0, 0, 0, 0) : ComputeItemStatValues(equipped);
+        var scale = 1.0 + equipmentStatBonusRate;
 
         var parts = new List<string>();
-        var dAtk = c.Atk - e.Atk;
-        var dHp = c.Hp - e.Hp;
-        var dDef = c.Def - e.Def;
-        var dSpd = c.Speed - e.Speed;
-        var dGuard = c.Guard - e.Guard;
+        var dAtk = (c.Atk - e.Atk) * scale;
+        var dHp = (c.Hp - e.Hp) * scale;
+        var dDef = (c.Def - e.Def) * scale;
+        var dSpd = (c.Speed - e.Speed) * scale;
+        var dGuard = (c.Guard - e.Guard) * scale;
 
         if (Math.Abs(dAtk) >= 0.5) parts.Add($"攻{dAtk:+0;-#}");
         if (Math.Abs(dHp) >= 0.5) parts.Add($"血{dHp:+0;-#}");

@@ -168,7 +168,7 @@ public partial class DiscipleCultivationView : Control
         realmVBox.AddThemeConstantOverride("separation", 6);
         realmPanel.AddChild(realmVBox);
 
-        _realmInfoLabel = new Label { Text = "" };
+        _realmInfoLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _realmInfoLabel.AddThemeFontSizeOverride("font_size", 14);
         realmVBox.AddChild(_realmInfoLabel);
 
@@ -179,7 +179,7 @@ public partial class DiscipleCultivationView : Control
         realmBtns.AddThemeConstantOverride("separation", 10);
         realmVBox.AddChild(realmBtns);
 
-        _cultivateBtn = ThemeHelper.CreateAccentButton("掌門指點 (-60銀 → +55修為)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        _cultivateBtn = ThemeHelper.CreateAccentButton("掌門指點 (-60銀)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
         _cultivateBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _cultivateBtn.Pressed += () => ExecuteCampaignAction(_engine.CoachDiscipleRealm(_state, _selectedDiscipleId));
         realmBtns.AddChild(_cultivateBtn);
@@ -410,8 +410,31 @@ public partial class DiscipleCultivationView : Control
             ? $"傷勢狀態：{injurySummary}（餘 {disc.InjuryDecadesLeft} 旬；可排程休養或醫館急診）"
             : $"傷勢狀態：{injurySummary}";
         _injuryStateLabel.AddThemeColorOverride("font_color", isInjured ? ThemeHelper.BleedRed : Color.FromHtml("#9AE6B4"));
-        _treatBtn.Disabled = !isInjured;
-        _treatBtn.Text = isInjured ? "醫館急診 (-8藥)" : "目前健康";
+        var infLv = _state.Sect.Halls.GetValueOrDefault("InfirmaryHall")?.Level ?? 0;
+        if (isInjured && infLv < 1)
+        {
+            _treatBtn.Disabled = true;
+            _treatBtn.Text = "需先建造醫館";
+            _treatBtn.TooltipText = "請先至「山門建設」建造【醫館】。";
+        }
+        else if (isInjured && res.Herb < 8)
+        {
+            _treatBtn.Disabled = true;
+            _treatBtn.Text = $"醫館急診 (-8藥 · 缺{8 - res.Herb}藥)";
+            _treatBtn.TooltipText = $"藥材不足，缺 {8 - res.Herb} 藥材。";
+        }
+        else if (isInjured)
+        {
+            _treatBtn.Disabled = false;
+            _treatBtn.Text = "醫館急診 (-8藥)";
+            _treatBtn.TooltipText = "";
+        }
+        else
+        {
+            _treatBtn.Disabled = true;
+            _treatBtn.Text = "目前健康";
+            _treatBtn.TooltipText = "";
+        }
 
         _statsLabel.Text =
             $"氣血 {stats.MaxHp:F0}    攻擊 {stats.Atk:F1}    防禦 {stats.Def:F1}\n" +
@@ -430,12 +453,31 @@ public partial class DiscipleCultivationView : Control
             ? $"共鳴：{string.Join(" · ", synergy.SharedTags)}"
             : (synergy.AllTags.Count > 0 ? $"標籤：{string.Join(" · ", synergy.AllTags)}" : "標籤：暫無");
         var fusionPrefix = synergy.HasFusionReadyPair ? "✦ " : "自創進度：";
+        var fusionActionHint = synergy.HasFusionReadyPair ? "（至「宗門排程」消耗 2殘卷+250銀 執行）" : "";
         _buildSynergyLabel.Text =
             $"流派共鳴與自創進度  |  {sharedPart}\n" +
             $"流派建議：{synergy.Recommendation}\n" +
-            $"{fusionPrefix}{synergy.FusionHint}";
+            $"{fusionPrefix}{synergy.FusionHint}{fusionActionHint}";
         _buildSynergyLabel.AddThemeColorOverride("font_color",
             synergy.HasFusionReadyPair ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+
+        var estRealmExp = _service.EstimateRealmExpGain(disc, 55);
+        _cultivateBtn.Text = $"掌門指點 (-60銀 → +{estRealmExp}修為)";
+        if (disc.InjuryStatus == InjuryStatus.Dead)
+        {
+            _cultivateBtn.Disabled = true;
+            _cultivateBtn.TooltipText = "陣亡弟子無法接受指點";
+        }
+        else if (res.Silver < 60)
+        {
+            _cultivateBtn.Disabled = true;
+            _cultivateBtn.TooltipText = $"缺 {60 - res.Silver} 銀";
+        }
+        else
+        {
+            _cultivateBtn.Disabled = false;
+            _cultivateBtn.TooltipText = $"潛質 {disc.Potential:F2}x 與特質加成後實際獲得 +{estRealmExp} 修為";
+        }
 
         if (curRealm.NextRealmId is null)
         {
@@ -448,7 +490,11 @@ public partial class DiscipleCultivationView : Control
         else
         {
             var next = _progCatalog.GetRealm(curRealm.NextRealmId);
-            _realmInfoLabel.Text = $"修為 {disc.RealmExp} / {curRealm.RequiredExpToNext} → 下一境【{next.Name}】（需破境丹 {curRealm.RequiredPillsToNext} 顆）";
+            var bp = _service.PreviewBreakthrough(disc);
+            var previewLine = bp is null
+                ? ""
+                : $"\n突破預覽：倍率 {bp.CurrentMultiplier:F2}x→{bp.NextMultiplier:F2}x · 戰力 +{bp.PowerDelta}（血+{bp.HpDelta:0} 攻+{bp.AtkDelta:0.#} 防+{bp.DefDelta:0.#} 韌+{bp.GuardDelta:0}）";
+            _realmInfoLabel.Text = $"修為 {disc.RealmExp} / {curRealm.RequiredExpToNext} → 下一境【{next.Name}】（需破境丹 {curRealm.RequiredPillsToNext} 顆）{previewLine}";
             _realmBar.MaxValue = Math.Max(1, curRealm.RequiredExpToNext);
             _realmBar.Value = Math.Min(curRealm.RequiredExpToNext, disc.RealmExp);
             _breakthroughBtn.Disabled = disc.InjuryStatus == InjuryStatus.SevereInjury
@@ -476,22 +522,35 @@ public partial class DiscipleCultivationView : Control
         _weaponInstanceIds.Clear();
         _armorOption.Clear();
         _armorInstanceIds.Clear();
+        var artisanRate = disc.TraitIds.Sum(tid => _progCatalog.GetTrait(tid).ProgressionMod.EquipmentStatBonusRate);
         foreach (var item in _state.Sect.InventoryItems)
         {
             var def = _progCatalog.GetEquipment(item.EquipmentDefId);
             var itemName = _service.GetItemDisplayName(item);
             var rarity = _service.GetItemRarity(item);
             var statSummary = _service.GetItemStatSummary(item);
+            var equipped = def.Slot == EquipmentSlot.Weapon ? disc.WeaponInstance : disc.ArmorInstance;
+            string optionText;
+            if (equipped is null)
+            {
+                optionText = artisanRate > 0
+                    ? $"{itemName} [{rarity}] ({statSummary} | 有效 {_service.GetItemDeltaSummary(item, null, artisanRate)})"
+                    : $"{itemName} [{rarity}] ({statSummary})";
+            }
+            else
+            {
+                var deltaSummary = _service.GetItemDeltaSummary(item, equipped, artisanRate);
+                optionText = $"{itemName} [{rarity}] ({statSummary} | {deltaSummary})";
+            }
+
             if (def.Slot == EquipmentSlot.Weapon)
             {
-                var deltaSummary = _service.GetItemDeltaSummary(item, disc.WeaponInstance);
-                _weaponOption.AddItem($"{itemName} [{rarity}] ({statSummary} | {deltaSummary})");
+                _weaponOption.AddItem(optionText);
                 _weaponInstanceIds.Add(item.InstanceId);
             }
             else
             {
-                var deltaSummary = _service.GetItemDeltaSummary(item, disc.ArmorInstance);
-                _armorOption.AddItem($"{itemName} [{rarity}] ({statSummary} | {deltaSummary})");
+                _armorOption.AddItem(optionText);
                 _armorInstanceIds.Add(item.InstanceId);
             }
         }
@@ -539,7 +598,7 @@ public partial class DiscipleCultivationView : Control
             v.AddChild(top);
             var title = new Label
             {
-                Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}{tagBadges}  Lv.{mastery.Level}/5" +
+                Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}{tagBadges}  Lv.{mastery.Level}/5 · {tierDef.TierTitle}" +
                        (isEquipped ? " ★出戰" : "") + fusionNote,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 ClipText = true,
@@ -548,8 +607,22 @@ public partial class DiscipleCultivationView : Control
             title.AddThemeFontSizeOverride("font_size", 13);
             top.AddChild(title);
 
-            var trainBtn = new Button { Text = "陪練 (-45銀)", Disabled = mastery.Level >= _progCatalog.MaxMasteryLevel };
             var sid = mastery.SkillId;
+            var estSkillExp = _service.EstimateSkillExpGain(disc, sid, 65);
+            var isMaxLv = mastery.Level >= _progCatalog.MaxMasteryLevel;
+            var trainBtn = new Button
+            {
+                Text = isMaxLv ? "已圓滿" : $"陪練 (-45銀 → +{estSkillExp})",
+                Disabled = isMaxLv || res.Silver < 45
+            };
+            if (!isMaxLv && res.Silver < 45)
+            {
+                trainBtn.TooltipText = $"缺 {45 - res.Silver} 銀";
+            }
+            else if (!isMaxLv)
+            {
+                trainBtn.TooltipText = $"潛質與特質加成後實際獲得 +{estSkillExp} 熟練度";
+            }
             trainBtn.Pressed += () => ExecuteCampaignAction(_engine.CoachDiscipleSkill(_state, _selectedDiscipleId, sid));
             top.AddChild(trainBtn);
 
@@ -560,9 +633,19 @@ public partial class DiscipleCultivationView : Control
                 top.AddChild(eqBtn);
             }
 
+            var barRow = new HBoxContainer();
+            barRow.AddThemeConstantOverride("separation", 8);
+            v.AddChild(barRow);
             var bar = ThemeHelper.CreateBar(tierDef.EnablesFusion ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan, 8, Math.Max(1, tierDef.ExpToNext));
+            bar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             bar.Value = tierDef.ExpToNext <= 0 ? 1 : mastery.Exp;
-            v.AddChild(bar);
+            barRow.AddChild(bar);
+            var expText = tierDef.ExpToNext <= 0 ? "已圓滿" : $"{mastery.Exp}/{tierDef.ExpToNext}";
+            var expLbl = new Label { Text = expText, CustomMinimumSize = new Vector2(64, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            expLbl.AddThemeFontSizeOverride("font_size", 11);
+            expLbl.AddThemeColorOverride("font_color", tierDef.ExpToNext <= 0 ? ThemeHelper.GoldAccent : ThemeHelper.TextMuted);
+            barRow.AddChild(expLbl);
 
             var synNote = _service.GetSkillSynergyNote(disc, mastery.SkillId);
             if (!string.IsNullOrEmpty(synNote))
@@ -580,7 +663,7 @@ public partial class DiscipleCultivationView : Control
                 {
                     Text = mastery.Level >= 5 ? $"✓ {bonus.Tier5Summary}" :
                            mastery.Level >= 3 ? $"✓ {bonus.Tier3Summary}  |  5層：{bonus.Tier5Summary}" :
-                           $"3層：{bonus.Tier3Summary}",
+                           $"3層：{bonus.Tier3Summary}  |  5層：{bonus.Tier5Summary}",
                     AutowrapMode = TextServer.AutowrapMode.WordSmart
                 };
                 bLbl.AddThemeFontSizeOverride("font_size", 11);
