@@ -25,6 +25,7 @@ public partial class SectDashboardView : Control
     private OptionButton _craftOption = null!;
     private OptionButton _legendaryOption = null!;
     private OptionButton _invItemOption = null!;
+    private Label _invItemPreviewLabel = null!;
     private OptionButton _fusionDiscOption = null!;
     private OptionButton _fusionPrimaryOption = null!;
     private OptionButton _fusionSecondaryOption = null!;
@@ -243,6 +244,11 @@ public partial class SectDashboardView : Control
                 Notify(_engine.ReforgeEquipmentAffixes(_state, _invItemIds[_invItemOption.Selected]));
         };
         invRow.AddChild(_refBtn);
+
+        _invItemPreviewLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _invItemPreviewLabel.AddThemeFontSizeOverride("font_size", 11);
+        _invItemPreviewLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        rVBox.AddChild(_invItemPreviewLabel);
 
         // Slice 7: Level-5 Custom Skill Fusion Panel
         var fuseBox = new PanelContainer();
@@ -698,7 +704,10 @@ public partial class SectDashboardView : Control
         if (_legendaryOption.Selected >= 0 && _legendaryOption.Selected < _legendaryDefIds.Count)
         {
             var def = _progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == _legendaryDefIds[_legendaryOption.Selected]);
-            _legendaryOption.TooltipText = _legendaryOption.GetItemText(_legendaryOption.Selected);
+            var baseLegTooltip = _legendaryOption.GetItemText(_legendaryOption.Selected);
+            _legendaryOption.TooltipText = !string.IsNullOrWhiteSpace(def?.CombatRule?.Description)
+                ? $"{baseLegTooltip}\n神兵特效：{def.CombatRule.Description}"
+                : baseLegTooltip;
             var (legSilver, legOre) = CampaignEngine.GetEquipmentCraftCost(def?.Rarity ?? ItemRarity.Legendary);
             if (def is null)
             {
@@ -774,11 +783,31 @@ public partial class SectDashboardView : Control
         {
             var id = _invItemIds[_invItemOption.Selected];
             selectedItem = _state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == id);
-            _invItemOption.TooltipText = _invItemOption.GetItemText(_invItemOption.Selected);
+            if (selectedItem is not null)
+            {
+                _invItemOption.TooltipText = _progService.GetItemFullTooltip(selectedItem);
+                var rarity = _progService.GetItemRarity(selectedItem);
+                var statSum = _progService.GetItemStatSummary(selectedItem);
+                var effect = _progService.GetItemEffectDescription(selectedItem);
+                var enhanceHint = selectedItem.EnhanceLevel < 5
+                    ? _progService.GetItemNextEnhanceDelta(selectedItem)
+                    : "已滿強化(+5)";
+                var effectPart = string.IsNullOrEmpty(effect) ? "" : $"\n特效：{effect}";
+                _invItemPreviewLabel.Text = $"[{rarity}] {statSum}  |  {enhanceHint}{effectPart}";
+                _invItemPreviewLabel.AddThemeColorOverride("font_color",
+                    string.IsNullOrEmpty(effect) ? ThemeHelper.TextMuted : ThemeHelper.GoldAccent);
+            }
+            else
+            {
+                _invItemOption.TooltipText = "倉庫目前無裝備";
+                _invItemPreviewLabel.Text = "";
+            }
         }
         else
         {
             _invItemOption.TooltipText = "倉庫目前無裝備";
+            _invItemPreviewLabel.Text = "倉庫目前無可用裝備。";
+            _invItemPreviewLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         }
 
         // Enhance (6 Ore + 90 Silver)

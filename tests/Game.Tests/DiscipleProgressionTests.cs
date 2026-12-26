@@ -1,5 +1,6 @@
 using FluentAssertions;
 using JiaHu.Core.Data;
+using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
 namespace Game.Tests;
@@ -287,5 +288,106 @@ public class DiscipleProgressionTests
 
         state.Sect.Resources.BreakthroughPills = r3.RequiredPillsToNext;
         service.IsBreakthroughReady(state, disc).Should().BeTrue();
+    }
+
+    [Fact]
+    public void GetCombatTagDisplayNameAndGetSkillTags_ShouldReturnLocalizedTags()
+    {
+        var (service, _, _) = CreateFixture();
+        var battleCatalog = TestCatalogFixture.Load();
+
+        foreach (CombatTag tag in Enum.GetValues<CombatTag>())
+        {
+            DiscipleProgressionService.GetCombatTagDisplayName(tag).Should().NotBeNullOrWhiteSpace();
+        }
+        DiscipleProgressionService.GetCombatTagDisplayName(CombatTag.Bleed).Should().Be("流血");
+        DiscipleProgressionService.GetCombatTagDisplayName(CombatTag.Detonate).Should().Be("引爆");
+        DiscipleProgressionService.GetCombatTagDisplayName(CombatTag.GuardBreak).Should().Be("破韌");
+        DiscipleProgressionService.GetCombatTagDisplayName(CombatTag.Shield).Should().Be("護盾");
+
+        var activeWithTags = battleCatalog.ActiveSkills.First(s => s.Tags.Count > 0);
+        service.GetSkillTags(activeWithTags.Id).Should().BeEquivalentTo(activeWithTags.Tags);
+
+        var internalWithTags = battleCatalog.InternalArts.First(s => s.Tags.Count > 0);
+        service.GetSkillTags(internalWithTags.Id).Should().BeEquivalentTo(internalWithTags.Tags);
+
+        service.GetSkillTags("missing_skill_id").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GetItemEffectDescriptionAndTooltip_ShouldSurfaceCombatRuleAndAffixes()
+    {
+        var (service, _, state) = CreateFixture();
+        var eqPath = Path.Combine(AppContext.BaseDirectory, "data", "slice12_equipment.json");
+        var expansion = EquipmentAffixCatalogLoader.LoadFromFile(eqPath);
+        service.AttachEquipmentExpansion(expansion);
+
+        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang");
+        var desc = service.GetItemEffectDescription(bloodFang);
+        desc.Should().NotBeNullOrWhiteSpace();
+
+        var affix = expansion.Affixes.First(a => !string.IsNullOrWhiteSpace(a.Description));
+        bloodFang.AffixIds.Add(affix.Id);
+        bloodFang.CustomName = $"{affix.Prefix}·血飲狂刀";
+        bloodFang.EnhanceLevel = 2;
+
+        var descWithAffix = service.GetItemEffectDescription(bloodFang);
+        descWithAffix.Should().Contain(affix.Description);
+
+        var tooltip = service.GetItemFullTooltip(bloodFang);
+        tooltip.Should().Contain($"{affix.Prefix}·血飲狂刀 +2");
+        tooltip.Should().Contain(affix.Description);
+        tooltip.Should().Contain("+3 預覽：");
+    }
+
+    [Fact]
+    public void EquipAndUnequipItem_ShouldPreserveCustomNameAndEnhanceLevelInLogMessages()
+    {
+        var (service, _, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        var blade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade");
+        blade.CustomName = "寒鋒·百煉鋼刀";
+        blade.EnhanceLevel = 3;
+
+        var equipRes = service.EquipItem(state, disc.Id, blade.InstanceId);
+        equipRes.Success.Should().BeTrue();
+        equipRes.Message.Should().Contain("寒鋒·百煉鋼刀 +3");
+
+        var unequipRes = service.UnequipItem(state, disc.Id, EquipmentSlot.Weapon);
+        unequipRes.Success.Should().BeTrue();
+        unequipRes.Message.Should().Contain("寒鋒·百煉鋼刀 +3");
+    }
+
+    [Fact]
+    public void AnalyzeDiscipleBuild_ShouldDetectSharedTagsAndFusionProgress()
+    {
+        var (service, _, state) = CreateFixture();
+        var disc = state.Disciples.Single(d => d.Id == "ply_1");
+
+        // Equip a bleed weapon & ensure near-ready fusion state
+        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang");
+        service.EquipItem(state, disc.Id, bloodFang.InstanceId);
+        service.LearnSkill(state, disc.Id, "act_blood_blade");
+        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade");
+
+        var nearSummary = service.AnalyzeDiscipleBuild(disc);
+        nearSummary.AllTags.Should().NotBeEmpty();
+        nearSummary.SharedTags.Should().Contain(t => t.StartsWith("流血×"));
+        nearSummary.HasFusionReadyPair.Should().BeFalse();
+        nearSummary.FusionHint.Should().Contain("/5").And.Contain("/3");
+
+        // Promote active to Lv.5 and secondary to Lv.3 -> ready pair
+        disc.LearnedSkills["act_blood_blade"].Level = 5;
+        var secondary = disc.LearnedSkills.Keys.First(k => k != "act_blood_blade");
+        disc.LearnedSkills[secondary].Level = 3;
+
+        var readySummary = service.AnalyzeDiscipleBuild(disc);
+        readySummary.HasFusionReadyPair.Should().BeTrue();
+        readySummary.FusionHint.Should().Contain("可融會自創：").And.Contain("→ 繼承【");
+
+        DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.Healthy).Should().Be("健康：戰力 100%");
+        DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.LightInjury).Should().Be("輕傷：戰力 85%");
+        DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.SevereInjury).Should().Be("重傷：戰力 65% · 禁突破");
+        DiscipleProgressionService.GetInjuryEffectSummary(InjuryStatus.Dead).Should().Be("陣亡：無法出戰");
     }
 }

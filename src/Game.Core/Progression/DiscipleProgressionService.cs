@@ -297,7 +297,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             disc.ArmorInstance = item;
         }
 
-        var msg = $"{disc.Name} 裝備了【{eqDef.Name}】。";
+        var eqDisplayName = GetItemDisplayName(item);
+        var msg = $"{disc.Name} 裝備了【{eqDisplayName}】。";
         return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, eqDef.Slot, eqDef.Id, msg));
     }
 
@@ -313,8 +314,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         else disc.ArmorInstance = null;
         state.Sect.InventoryItems.Add(current);
 
-        var eqDef = progCatalog.GetEquipment(current.EquipmentDefId);
-        var msg = $"{disc.Name} 卸下了【{eqDef.Name}】（已歸還倉庫）。";
+        var eqDisplayName = GetItemDisplayName(current);
+        var msg = $"{disc.Name} 卸下了【{eqDisplayName}】（已歸還倉庫）。";
         return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, slot, null, msg));
     }
 
@@ -416,6 +417,300 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         if (Math.Abs(dSpd) >= 0.5) parts.Add($"速{dSpd:+0;-#}");
         if (Math.Abs(dGuard) >= 0.5) parts.Add($"韌{dGuard:+0;-#}");
         return parts.Count > 0 ? string.Join(" ", parts) : "屬性持平";
+    }
+
+    public string GetItemEffectDescription(EquipmentItemState item)
+    {
+        var def = progCatalog.GetEquipment(item.EquipmentDefId);
+        var descs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(def.CombatRule?.Description))
+        {
+            descs.Add(def.CombatRule.Description);
+        }
+
+        if (_equipmentExpansion is not null)
+        {
+            foreach (var affId in item.AffixIds)
+            {
+                var aff = _equipmentExpansion.GetAffix(affId);
+                var text = !string.IsNullOrWhiteSpace(aff.Description)
+                    ? aff.Description
+                    : aff.CombatRule?.Description;
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    descs.Add(text);
+                }
+            }
+        }
+
+        return descs.Count > 0 ? string.Join("；", descs) : "";
+    }
+
+    public string GetItemNextEnhanceDelta(EquipmentItemState item)
+    {
+        if (item.EnhanceLevel >= 5) return "已達強化上限（+5）";
+        var next = new EquipmentItemState
+        {
+            InstanceId = item.InstanceId,
+            EquipmentDefId = item.EquipmentDefId,
+            EnhanceLevel = item.EnhanceLevel + 1,
+            RolledRarity = item.RolledRarity,
+            AffixIds = [.. item.AffixIds],
+            CustomName = item.CustomName
+        };
+        var delta = GetItemDeltaSummary(next, item);
+        return $"+{next.EnhanceLevel} 預覽：{delta}";
+    }
+
+    public string GetItemFullTooltip(EquipmentItemState item)
+    {
+        var lines = new List<string>
+        {
+            $"{GetItemDisplayName(item)} [{GetItemRarity(item)}]",
+            $"屬性：{GetItemStatSummary(item)}"
+        };
+        var effect = GetItemEffectDescription(item);
+        if (!string.IsNullOrEmpty(effect))
+        {
+            lines.Add($"特效：{effect}");
+        }
+        if (item.EnhanceLevel < 5)
+        {
+            lines.Add(GetItemNextEnhanceDelta(item));
+        }
+        return string.Join("\n", lines);
+    }
+
+    public static string GetCombatTagDisplayName(CombatTag tag) => tag switch
+    {
+        CombatTag.Bleed => "流血",
+        CombatTag.Detonate => "引爆",
+        CombatTag.GuardBreak => "破韌",
+        CombatTag.Combo => "連擊",
+        CombatTag.Guard => "護體",
+        CombatTag.Counter => "反擊",
+        CombatTag.Sustain => "續航",
+        CombatTag.Burst => "爆發",
+        CombatTag.Poison => "劇毒",
+        CombatTag.Stun => "點穴",
+        CombatTag.InternalInjury => "內傷",
+        CombatTag.Shield => "護盾",
+        _ => tag.ToString()
+    };
+
+    public IReadOnlyList<CombatTag> GetSkillTags(string skillId)
+    {
+        var act = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == skillId);
+        if (act is not null) return act.Tags;
+
+        var art = battleCatalog.InternalArts.FirstOrDefault(x => x.Id == skillId);
+        if (art is not null) return art.Tags;
+
+        var pas = battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == skillId);
+        if (pas is not null) return pas.Tags;
+
+        return [];
+    }
+
+    public sealed record BuildSynergySummary(
+        IReadOnlyList<string> SharedTags,
+        IReadOnlyList<string> AllTags,
+        string Recommendation,
+        bool HasFusionReadyPair,
+        string FusionHint);
+
+    public BuildSynergySummary AnalyzeDiscipleBuild(DiscipleState disc)
+    {
+        var tagCounts = new Dictionary<CombatTag, int>();
+
+        void AddSource(IEnumerable<CombatTag>? tags)
+        {
+            if (tags is null) return;
+            foreach (var t in tags.Distinct())
+            {
+                tagCounts[t] = tagCounts.GetValueOrDefault(t) + 1;
+            }
+        }
+
+        AddSource(GetSkillTags(disc.Loadout.ActiveSkillId));
+        AddSource(GetSkillTags(disc.Loadout.InternalArtId));
+        AddSource(GetSkillTags(disc.Loadout.PassiveRuleId));
+
+        foreach (var tid in disc.TraitIds)
+        {
+            AddSource(progCatalog.GetTrait(tid).CombatRule?.Tags);
+        }
+
+        foreach (var item in new[] { disc.WeaponInstance, disc.ArmorInstance })
+        {
+            if (item is null) continue;
+            var def = progCatalog.GetEquipment(item.EquipmentDefId);
+            AddSource(def.CombatRule?.Tags);
+            if (_equipmentExpansion is not null)
+            {
+                foreach (var affId in item.AffixIds)
+                {
+                    AddSource(_equipmentExpansion.GetAffix(affId).CombatRule?.Tags);
+                }
+            }
+        }
+
+        var ordered = tagCounts
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => GetCombatTagDisplayName(kv.Key))
+            .ToList();
+
+        var sharedTags = ordered
+            .Where(kv => kv.Value >= 2)
+            .Select(kv => $"{GetCombatTagDisplayName(kv.Key)}×{kv.Value}")
+            .ToList();
+
+        var allTags = ordered
+            .Select(kv => GetCombatTagDisplayName(kv.Key))
+            .ToList();
+
+        var recommendation = BuildSynergyRecommendation(tagCounts);
+
+        // Detect fusion readiness (Primary Active Lv.5 + Secondary any other skill Lv.3+)
+        var activeCandidates = disc.LearnedSkills.Values
+            .Where(m => TryGetSkillInfo(m.SkillId, out _, out var slot) && slot == SkillSlotType.Active)
+            .OrderByDescending(m => m.Level)
+            .ThenBy(m => m.SkillId)
+            .ToList();
+
+        var hasFusionReady = false;
+        string fusionHint;
+
+        if (activeCandidates.Count == 0)
+        {
+            fusionHint = "尚未習得可作為主修的外功";
+        }
+        else
+        {
+            SkillMasteryState? readyPrimary = null;
+            SkillMasteryState? readySecondary = null;
+            foreach (var p in activeCandidates.Where(m => m.Level >= 5))
+            {
+                var s = disc.LearnedSkills.Values
+                    .Where(m => m.SkillId != p.SkillId && m.Level >= 3)
+                    .OrderByDescending(m => m.Level)
+                    .ThenBy(m => m.SkillId)
+                    .FirstOrDefault();
+                if (s is not null)
+                {
+                    readyPrimary = p;
+                    readySecondary = s;
+                    break;
+                }
+            }
+
+            if (readyPrimary is not null && readySecondary is not null)
+            {
+                hasFusionReady = true;
+                TryGetSkillInfo(readyPrimary.SkillId, out var pName, out _);
+                TryGetSkillInfo(readySecondary.SkillId, out var sName, out _);
+                var secTags = GetSkillTags(readySecondary.SkillId);
+                var inheritHint = secTags.Contains(CombatTag.Poison) ? "附加劇毒"
+                    : secTags.Contains(CombatTag.Bleed) ? "附加流血"
+                    : secTags.Contains(CombatTag.Stun) ? "點穴0.8s"
+                    : secTags.Contains(CombatTag.InternalInjury) ? "附加內傷"
+                    : secTags.Contains(CombatTag.Shield) ? "護盾+65"
+                    : "雙標籤共鳴";
+                fusionHint = $"可融會自創：《{pName}》+《{sName}》→ 繼承【{inheritHint}】";
+            }
+            else
+            {
+                var bestPrimary = activeCandidates[0];
+                var bestSecondary = disc.LearnedSkills.Values
+                    .Where(m => m.SkillId != bestPrimary.SkillId)
+                    .OrderByDescending(m => m.Level)
+                    .ThenBy(m => m.SkillId)
+                    .FirstOrDefault();
+                TryGetSkillInfo(bestPrimary.SkillId, out var pName, out _);
+                if (bestSecondary is not null)
+                {
+                    TryGetSkillInfo(bestSecondary.SkillId, out var sName, out _);
+                    fusionHint = $"主《{pName}》Lv.{bestPrimary.Level}/5 · 輔《{sName}》Lv.{bestSecondary.Level}/3";
+                }
+                else
+                {
+                    fusionHint = $"主《{pName}》Lv.{bestPrimary.Level}/5 · 待學輔武學";
+                }
+            }
+        }
+
+        return new BuildSynergySummary(sharedTags, allTags, recommendation, hasFusionReady, fusionHint);
+    }
+
+    private static string BuildSynergyRecommendation(Dictionary<CombatTag, int> tagCounts)
+    {
+        if (tagCounts.Count == 0) return "尚未形成流派標籤，可自藏經閣修習或配裝觸發共鳴。";
+
+        var topCount = tagCounts.Values.Max();
+        var topTags = tagCounts.Where(kv => kv.Value == topCount).Select(kv => kv.Key).ToHashSet();
+
+        if (tagCounts.ContainsKey(CombatTag.Bleed) && tagCounts.ContainsKey(CombatTag.Detonate)
+            && (topTags.Contains(CombatTag.Bleed) || topTags.Contains(CombatTag.Detonate)))
+            return "流血＋引爆已成型，優先堆高攻擊與身法快速疊層收割。";
+        if (topTags.Contains(CombatTag.Counter) || topTags.Contains(CombatTag.Guard) || topTags.Contains(CombatTag.Shield))
+            return "護體反制路線成型，適合前排承傷並配防禦/韌性護甲。";
+        if (topTags.Contains(CombatTag.Bleed))
+            return "建議搭配【引爆】外功或流血兵器，放大持續掉血爆發。";
+        if (topTags.Contains(CombatTag.Poison))
+            return "建議補齊【劇毒/內傷】疊層與續航，拖入長盤消耗取勝。";
+        if (topTags.Contains(CombatTag.GuardBreak) || topTags.Contains(CombatTag.Stun))
+            return "控場破勢路線成型，建議搭配【爆發】外功趁虛重創。";
+        if (topTags.Contains(CombatTag.Combo) || topTags.Contains(CombatTag.Burst))
+            return "連擊爆發路線成型，可補充【破韌】或【點穴】強化先手擊殺。";
+        return "可補充同標籤心法或裝備詞條，疊出 2 件以上流派共鳴。";
+    }
+
+    public string GetSkillSynergyNote(DiscipleState disc, string skillId)
+    {
+        var skillTags = GetSkillTags(skillId);
+        if (skillTags.Count == 0) return "";
+
+        var buildTags = new HashSet<CombatTag>();
+        foreach (var eqId in new[] { disc.Loadout.ActiveSkillId, disc.Loadout.InternalArtId, disc.Loadout.PassiveRuleId })
+        {
+            if (eqId == skillId) continue;
+            foreach (var t in GetSkillTags(eqId)) buildTags.Add(t);
+        }
+
+        foreach (var tid in disc.TraitIds)
+        {
+            var rule = progCatalog.GetTrait(tid).CombatRule;
+            if (rule is not null)
+            {
+                foreach (var t in rule.Tags) buildTags.Add(t);
+            }
+        }
+
+        foreach (var item in new[] { disc.WeaponInstance, disc.ArmorInstance })
+        {
+            if (item is null) continue;
+            var def = progCatalog.GetEquipment(item.EquipmentDefId);
+            if (def.CombatRule is not null)
+            {
+                foreach (var t in def.CombatRule.Tags) buildTags.Add(t);
+            }
+            if (_equipmentExpansion is not null)
+            {
+                foreach (var affId in item.AffixIds)
+                {
+                    var rule = _equipmentExpansion.GetAffix(affId).CombatRule;
+                    if (rule is not null)
+                    {
+                        foreach (var t in rule.Tags) buildTags.Add(t);
+                    }
+                }
+            }
+        }
+
+        var matches = skillTags.Where(buildTags.Contains).Distinct().ToList();
+        return matches.Count > 0
+            ? $"流派契合：{string.Join("·", matches.Select(GetCombatTagDisplayName))}"
+            : "";
     }
 
     public bool IsBreakthroughReady(GameState state, DiscipleState disc)
@@ -626,6 +921,15 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         InjuryStatus.LightInjury => "輕傷",
         InjuryStatus.SevereInjury => "重傷",
         InjuryStatus.Dead => "陣亡",
+        _ => status.ToString()
+    };
+
+    public static string GetInjuryEffectSummary(InjuryStatus status) => status switch
+    {
+        InjuryStatus.Healthy => "健康：戰力 100%",
+        InjuryStatus.LightInjury => "輕傷：戰力 85%",
+        InjuryStatus.SevereInjury => "重傷：戰力 65% · 禁突破",
+        InjuryStatus.Dead => "陣亡：無法出戰",
         _ => status.ToString()
     };
 
