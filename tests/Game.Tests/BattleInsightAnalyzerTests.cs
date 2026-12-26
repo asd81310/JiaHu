@@ -401,4 +401,166 @@ public class BattleInsightAnalyzerTests
         insight.CoachingTips.Should().Contain(t => t.Contains("血煞引爆訣") && t.Contains("4 層"));
         insight.CoachingTips.Should().NotContain(t => t.Contains("條件未達成或戰局過快"));
     }
+
+    [Fact]
+    public void AnalyzeResult_ShouldDiagnoseSelfHpBelowPercentWhenAllWearersStayHealthy()
+    {
+        var catalog = TestCatalogFixture.Load();
+        var pas = catalog.GetPassiveRule("pas_basic_focus");
+
+        var result = new BattleResult(
+            Winner: TeamSide.Player,
+            DurationSeconds: 10.8,
+            Seed: 101,
+            TotalTicks: 108,
+            UnitReports:
+            [
+                new UnitStatsReport("p0", "謝星河", TeamSide.Player, true, 523, 791, 220, 268, 0, 0, 0, 0),
+                new UnitStatsReport("p1", "蕭景行", TeamSide.Player, true, 627, 627, 180, 0, 0, 0, 0, 0),
+                new UnitStatsReport("p2", "陳子陵", TeamSide.Player, true, 687, 731, 200, 44, 0, 0, 0, 0),
+                new UnitStatsReport("e0", "盜匪", TeamSide.Enemy, false, 0, 600, 120, 600, 0, 0, 0, 0)
+            ],
+            SkillReports:
+            [
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Player, 8, 600, 0, 0, 100),
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Enemy, 4, 120, 0, 0, 100)
+            ]);
+
+        var playerSlots = new List<SlotAssignment>
+        {
+            new() { DiscipleId = "d_0", Row = 0, Col = 0, Role = RoleTemplate.Vanguard, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = pas.Id },
+            new() { DiscipleId = "d_1", Row = 1, Col = 0, Role = RoleTemplate.Striker, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = pas.Id },
+            new() { DiscipleId = "d_2", Row = 1, Col = 1, Role = RoleTemplate.Support, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = pas.Id }
+        };
+
+        var insight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
+
+        insight.CoachingTips.Should().Contain(t =>
+            t.Contains(pas.Name) &&
+            t.Contains("65%") &&
+            t.Contains("66%"));
+        insight.CoachingTips.Should().NotContain(t => t.Contains("條件未達成或戰局結束過快"));
+    }
+
+    [Fact]
+    public void AnalyzeResult_ShouldDiagnoseProbabilityPercentWithoutGenericBoilerplate()
+    {
+        var catalog = TestCatalogFixture.Load();
+        var pas = catalog.GetPassiveRule("pas_basic_footwork");
+
+        var result = new BattleResult(
+            Winner: TeamSide.Player,
+            DurationSeconds: 10.8,
+            Seed: 202,
+            TotalTicks: 108,
+            UnitReports:
+            [
+                new UnitStatsReport("p0", "陸昭", TeamSide.Player, true, 650, 700, 320, 50, 0, 0, 0, 0),
+                new UnitStatsReport("e0", "盜匪", TeamSide.Enemy, false, 0, 500, 50, 320, 0, 0, 0, 0)
+            ],
+            SkillReports:
+            [
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Player, 4, 320, 0, 0, 100),
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Enemy, 2, 50, 0, 0, 100)
+            ]);
+
+        var playerSlots = new List<SlotAssignment>
+        {
+            new() { DiscipleId = "d_0", Row = 0, Col = 0, Role = RoleTemplate.Striker, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = pas.Id }
+        };
+
+        var insight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
+
+        insight.CoachingTips.Should().Contain(t =>
+            t.Contains(pas.Name) &&
+            t.Contains("22%") &&
+            t.Contains("機率型心法"));
+        insight.CoachingTips.Should().NotContain(t => t.Contains("條件未達成或戰局結束過快"));
+    }
+
+    [Fact]
+    public void AnalyzeResult_ShouldDiagnoseTargetIsGuardBrokenWithZeroGuardBreaks()
+    {
+        var catalog = TestCatalogFixture.Load();
+        var customPas = new PassiveRuleDef
+        {
+            Id = "pas_test_gb_cond",
+            Name = "乘隙追命訣",
+            Trigger = TriggerType.OnAnyHitDealt,
+            Condition = new ConditionDef(ConditionType.TargetIsGuardBroken),
+            Effect = new EffectDef(EffectType.DealDamage, Value: 40)
+        };
+        catalog.PassiveRules.Add(customPas);
+
+        var result = new BattleResult(
+            Winner: TeamSide.Player,
+            DurationSeconds: 12.0,
+            Seed: 303,
+            TotalTicks: 120,
+            UnitReports:
+            [
+                new UnitStatsReport("p0", "林鋒", TeamSide.Player, true, 600, 700, 350, 100, 0, 0, 0, 0),
+                new UnitStatsReport("e0", "敵兵", TeamSide.Enemy, false, 0, 500, 100, 350, 0, 0, 0, 0)
+            ],
+            SkillReports:
+            [
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Player, 5, 350, 0, 0, 100),
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Enemy, 3, 100, 0, 0, 100)
+            ]);
+
+        var playerSlots = new List<SlotAssignment>
+        {
+            new() { DiscipleId = "d_0", Row = 0, Col = 0, Role = RoleTemplate.Striker, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = customPas.Id }
+        };
+
+        var insight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
+
+        insight.CoachingTips.Should().Contain(t =>
+            t.Contains(customPas.Name) &&
+            t.Contains("【破韌】"));
+        insight.CoachingTips.Should().NotContain(t => t.Contains("條件未達成或戰局結束過快"));
+    }
+
+    [Fact]
+    public void AnalyzeResult_ShouldDiagnoseSameColumnFrontlineAliveWhenNoFrontlineInColumn()
+    {
+        var catalog = TestCatalogFixture.Load();
+        var customPas = new PassiveRuleDef
+        {
+            Id = "pas_test_col_front",
+            Name = "倚盾催鋒訣",
+            Trigger = TriggerType.OnAnyHitDealt,
+            Condition = new ConditionDef(ConditionType.SameColumnFrontlineAlive),
+            Effect = new EffectDef(EffectType.GainQi, Value: 10)
+        };
+        catalog.PassiveRules.Add(customPas);
+
+        var result = new BattleResult(
+            Winner: TeamSide.Player,
+            DurationSeconds: 12.0,
+            Seed: 404,
+            TotalTicks: 120,
+            UnitReports:
+            [
+                new UnitStatsReport("p0", "蘇清", TeamSide.Player, true, 500, 620, 280, 120, 0, 0, 0, 0),
+                new UnitStatsReport("e0", "敵兵", TeamSide.Enemy, false, 0, 500, 120, 280, 0, 0, 0, 0)
+            ],
+            SkillReports:
+            [
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Player, 4, 280, 0, 0, 100),
+                new SkillContributionReport("basic_attack", "普攻", "普攻", TeamSide.Enemy, 3, 120, 0, 0, 100)
+            ]);
+
+        var playerSlots = new List<SlotAssignment>
+        {
+            new() { DiscipleId = "d_back", Row = 1, Col = 2, Role = RoleTemplate.Striker, ActiveSkillId = catalog.ActiveSkills[0].Id, InternalArtId = catalog.InternalArts[0].Id, PassiveRuleId = customPas.Id }
+        };
+
+        var insight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
+
+        insight.CoachingTips.Should().Contain(t =>
+            t.Contains(customPas.Name) &&
+            t.Contains("同列前排無人駐守或已退場"));
+        insight.CoachingTips.Should().NotContain(t => t.Contains("條件未達成或戰局結束過快"));
+    }
 }

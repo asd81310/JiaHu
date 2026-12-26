@@ -274,8 +274,11 @@ public static class BattleInsightAnalyzer
         IReadOnlyList<SlotAssignment>? playerSlots = null,
         GameCatalog? catalog = null)
     {
-        var playerUnits = result.UnitReports
+        var playerReportsInOrder = result.UnitReports
             .Where(u => u.Team == TeamSide.Player)
+            .ToList();
+
+        var playerUnits = playerReportsInOrder
             .OrderByDescending(u => u.DamageDealt)
             .ToList();
 
@@ -374,7 +377,7 @@ public static class BattleInsightAnalyzer
                     reportedZero.Add(slot.PassiveRuleId) &&
                     TryGetPassive(catalog, slot.PassiveRuleId, out var pas))
                 {
-                    var reason = DiagnoseZeroTriggerPassive(pas, slot, playerSlots, catalog, totalGuardBreaksCaused);
+                    var reason = DiagnoseZeroTriggerPassive(pas, slot, playerSlots, catalog, totalGuardBreaksCaused, playerReportsInOrder);
                     coaching.Add($"未觸發心法：{pas.Name}（{reason}）");
                     if (coaching.Count >= 3) break;
                 }
@@ -439,7 +442,8 @@ public static class BattleInsightAnalyzer
         SlotAssignment slot,
         IReadOnlyList<SlotAssignment> playerSlots,
         GameCatalog catalog,
-        int totalGuardBreaksCaused)
+        int totalGuardBreaksCaused,
+        IReadOnlyList<UnitStatsReport> playerUnits)
     {
         var enablerTags = CollectEnablerTags(catalog, playerSlots);
 
@@ -483,9 +487,83 @@ public static class BattleInsightAnalyzer
                 return !enablerTags.Contains(CombatTag.Shield)
                     ? "全隊缺乏護盾來源"
                     : "觸發時自身無護盾";
+            case ConditionType.SelfHpBelowPercent:
+            {
+                var threshold = pas.Condition.Threshold;
+                var wearerReports = playerSlots
+                    .Where(s => s.PassiveRuleId == pas.Id)
+                    .Select(s => ResolveSlotReport(playerUnits, playerSlots, s, catalog))
+                    .Where(r => r is not null)
+                    .Cast<UnitStatsReport>()
+                    .ToList();
+
+                if (wearerReports.Count > 0)
+                {
+                    var allStayedAbove = wearerReports.All(r =>
+                        r.Alive && r.MaxHp > 0 && (r.RemainingHp / r.MaxHp * 100.0) >= threshold);
+                    if (allStayedAbove)
+                    {
+                        var minEndHpPct = (int)Math.Floor(wearerReports.Min(r => r.RemainingHp / r.MaxHp * 100.0));
+                        return $"攜帶者終血皆 ≥ {minEndHpPct}%，未達 {threshold}% 門檻（防線穩固，無須觸發）";
+                    }
+
+                    return $"攜帶者雖曾低於 {threshold}% 門檻，但未滿足受擊觸發時機或已退場";
+                }
+
+                return $"需自身氣血低於 {threshold}% 方可觸發";
+            }
+            case ConditionType.ProbabilityPercent:
+                return $"機率型心法（{pas.Condition.Threshold}%/次），本戰未擲出（可提升戰長或改搭穩定心法）";
+            case ConditionType.TargetIsGuardBroken:
+                return totalGuardBreaksCaused == 0
+                    ? "全隊零破韌，建議搭配【破韌】武學或切換【鋒矢強攻】"
+                    : "破韌時機未與觸發條件重合";
+            case ConditionType.SameColumnFrontlineAlive:
+            {
+                var frontSlots = playerSlots
+                    .Where(a => a.Row == 0 && a.Col == slot.Col && !ReferenceEquals(a, slot))
+                    .ToList();
+                var hasLivingFront = frontSlots.Any(fs =>
+                {
+                    var report = ResolveSlotReport(playerUnits, playerSlots, fs, catalog);
+                    return report is null || report.Alive;
+                });
+                return !hasLivingFront
+                    ? "同列前排無人駐守或已退場"
+                    : "前排駐守條件未與觸發時機重合";
+            }
         }
 
         return "條件未達成或戰局結束過快（建議觀察敵方陣型或切換低門檻心法）";
+    }
+
+    private static UnitStatsReport? ResolveSlotReport(
+        IReadOnlyList<UnitStatsReport> playerReportsInOrder,
+        IReadOnlyList<SlotAssignment> playerSlots,
+        SlotAssignment targetSlot,
+        GameCatalog catalog)
+    {
+        if (playerReportsInOrder.Count == 0) return null;
+
+        var templateName = catalog.Disciples.FirstOrDefault(d => d.Id == targetSlot.DiscipleId)?.Name;
+        if (!string.IsNullOrWhiteSpace(templateName))
+        {
+            var byName = playerReportsInOrder.FirstOrDefault(r => string.Equals(r.Name, templateName, StringComparison.Ordinal));
+            if (byName is not null) return byName;
+        }
+
+        var byId = playerReportsInOrder.FirstOrDefault(r =>
+            string.Equals(r.UnitRuntimeId, targetSlot.DiscipleId, StringComparison.Ordinal));
+        if (byId is not null) return byId;
+
+        var orderedSlots = playerSlots.OrderBy(s => s.Row).ThenBy(s => s.Col).ToList();
+        var idx = orderedSlots.FindIndex(s => ReferenceEquals(s, targetSlot));
+        if (idx >= 0 && idx < playerReportsInOrder.Count)
+        {
+            return playerReportsInOrder[idx];
+        }
+
+        return null;
     }
 
     private static HashSet<CombatTag> CollectEnablerTags(GameCatalog catalog, IReadOnlyList<SlotAssignment> slots)
