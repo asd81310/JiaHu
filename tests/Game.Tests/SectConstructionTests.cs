@@ -111,4 +111,58 @@ public class SectConstructionTests
         var loaded = GameStateSerializer.Deserialize(GameStateSerializer.Serialize(state));
         loaded.Sect.MountainGrid.Should().BeEquivalentTo(state.Sect.MountainGrid);
     }
+
+    [Fact]
+    public void AssignHallHead_ShouldRejectUnbuiltHall()
+    {
+        var (engine, _, state) = CreateFixture();
+        var disc = state.Disciples.First();
+
+        // WorkshopHall starts unbuilt (Level == 0)
+        state.Sect.Halls["WorkshopHall"].Level.Should().Be(0);
+        var res = engine.AssignHallHead(state, "WorkshopHall", disc.Id);
+
+        res.Success.Should().BeFalse();
+        res.Message.Should().Contain("山門建設");
+        state.Sect.Halls["WorkshopHall"].HeadDiscipleId.Should().BeNull();
+        disc.AssignedHallId.Should().BeNull();
+    }
+
+    [Fact]
+    public void DemolishTileBuilding_ShouldClearCoreHallHeadAssignment()
+    {
+        var (engine, _, state) = CreateFixture();
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 40;
+        var disc = state.Disciples.First();
+
+        engine.BuildStructureOnTile(state, 1, 0, "WorkshopHall").Success.Should().BeTrue();
+        engine.AssignHallHead(state, "WorkshopHall", disc.Id).Success.Should().BeTrue();
+        state.Sect.Halls["WorkshopHall"].HeadDiscipleId.Should().Be(disc.Id);
+        disc.AssignedHallId.Should().Be("WorkshopHall");
+
+        engine.DemolishTileBuilding(state, 1, 0).Success.Should().BeTrue();
+
+        state.Sect.Halls["WorkshopHall"].Level.Should().Be(0);
+        state.Sect.Halls["WorkshopHall"].HeadDiscipleId.Should().BeNull();
+        disc.AssignedHallId.Should().BeNull();
+    }
+
+    [Fact]
+    public void GetBuildingUpgradeEffectPreview_ShouldMatchCoreAndAuxiliaryFormulas()
+    {
+        var (engine, _, _) = CreateFixture();
+
+        engine.GetBuildingUpgradeEffectPreview("MainHall", 1, 2).Should().Be("核心弟子編制 5→7");
+        engine.GetBuildingUpgradeEffectPreview("TrainingHall", 1, 2).Should().Be("基礎修為/演練 55→83/旬");
+        engine.GetBuildingUpgradeEffectPreview("LibraryHall", 1, 2).Should().Be("演練熟練加成 +0%→+15%");
+        engine.GetBuildingUpgradeEffectPreview("CommerceHall", 1, 2).Should().Be("基礎產銀 75→120/旬");
+        engine.GetBuildingUpgradeEffectPreview("WorkshopHall", 1, 2).Should().Be("基礎產礦 5→8/旬、解鎖雙詞條與傳世神兵鍛造");
+        engine.GetBuildingUpgradeEffectPreview("WorkshopHall", 2, 3).Should().Be("基礎產礦 8→11/旬");
+        engine.GetBuildingUpgradeEffectPreview("InfirmaryHall", 1, 2).Should().Be("基礎產藥 5→8/旬、全門療傷速度 +1旬/旬");
+        engine.GetBuildingUpgradeEffectPreview("InfirmaryHall", 2, 3).Should().Be("基礎產藥 8→11/旬");
+
+        engine.GetBuildingUpgradeEffectPreview("Dormitory", 1, 2).Should().Contain("弟子編制 +1→+2");
+        engine.GetBuildingUpgradeEffectPreview("SpiritStele", 1, 2).Should().Contain("修為加成");
+    }
 }

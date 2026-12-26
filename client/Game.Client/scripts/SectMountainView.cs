@@ -214,6 +214,18 @@ public partial class SectMountainView : Control
             upBtn.Pressed += () => Notify(_engine.UpgradeTileBuilding(_state, tile.X, tile.Y));
             _tileActionsBox.AddChild(upBtn);
 
+            if (canUp)
+            {
+                var previewLbl = new Label
+                {
+                    Text = $"升級效果：{_engine.GetBuildingUpgradeEffectPreview(def.Id, tile.Level, tile.Level + 1)}",
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                previewLbl.AddThemeFontSizeOverride("font_size", 12);
+                previewLbl.AddThemeColorOverride("font_color", Color.FromHtml("#68D391"));
+                _tileActionsBox.AddChild(previewLbl);
+            }
+
             if (def.IsCoreHall && _state.Sect.Halls.TryGetValue(def.Id, out var hs))
             {
                 var headLbl = new Label { Text = "指派堂主（基礎效率 +10% + 特質加成）" };
@@ -329,7 +341,13 @@ public partial class SectMountainView : Control
     private void RefreshSynergySummary()
     {
         var b = _engine.EvaluateMountainBonuses(_state);
+        var yp = _engine.PreviewNextDecadeYield(_state);
+        var monthlySalary = _state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20;
+        var branchSilver = _state.World.Branches.Sum(br => br.MonthlySilver);
+        var branchText = _state.World.Branches.Count > 0 ? $" / 分舵+{branchSilver}銀" : "";
         _synergySummary.Clear();
+        _synergySummary.AppendText($"[color=#68D391]每旬實領：[/color]銀+{yp.SilverGain} / 礦+{yp.OreGain} / 藥+{yp.HerbGain} │ 月結俸祿 -{monthlySalary}銀{branchText}\n");
+
         var summaryParts = $"每旬 銀+{b.FlatSilverPerDecade}（+{b.SilverPercentBonus * 100:F0}%） / 礦+{b.FlatOrePerDecade} / 藥+{b.FlatHerbPerDecade} | 修為+{b.RealmExpBonusRate * 100:F0}% | 熟練+{b.SkillExpBonusRate * 100:F0}% | 編制+{b.ExtraMaxDisciples}";
         var extraParts = new List<string>(2);
         if (b.MonthlyReputationBonus > 0)

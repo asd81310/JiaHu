@@ -238,6 +238,18 @@ public sealed class CampaignEngine(
         state.Sect.Resources.Ore += refundOre;
         tile.BuildingDefId = null;
         tile.Level = 0;
+        if (def.IsCoreHall && state.Sect.Halls.TryGetValue(def.Id, out var hs))
+        {
+            if (hs.HeadDiscipleId is not null)
+            {
+                var prevHead = state.Disciples.FirstOrDefault(d => d.Id == hs.HeadDiscipleId);
+                if (prevHead is not null && prevHead.AssignedHallId == def.Id)
+                    prevHead.AssignedHallId = null;
+                hs.HeadDiscipleId = null;
+            }
+            foreach (var d in state.Disciples.Where(d => d.AssignedHallId == def.Id))
+                d.AssignedHallId = null;
+        }
         SyncHallsFromGrid(state);
 
         var msg = $"拆除 ({x},{y})【{def.Name}】，退還銀兩 +{refundSilver}、礦材 +{refundOre}。";
@@ -690,6 +702,60 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public string GetBuildingUpgradeEffectPreview(string buildingDefId, int currentLevel, int nextLevel)
+    {
+        var cur = Math.Max(0, currentLevel - 1);
+        var nxt = Math.Max(0, nextLevel - 1);
+
+        switch (buildingDefId)
+        {
+            case "MainHall":
+                return $"核心弟子編制 {5 + cur * 2}→{5 + nxt * 2}";
+            case "TrainingHall":
+                return $"基礎修為/演練 {55 + cur * 28}→{55 + nxt * 28}/旬";
+            case "LibraryHall":
+                return $"演練熟練加成 +{(int)Math.Round(cur * 15.0)}%→+{(int)Math.Round(nxt * 15.0)}%";
+            case "CommerceHall":
+                return $"基礎產銀 {75 + cur * 45}→{75 + nxt * 45}/旬";
+            case "WorkshopHall":
+            {
+                var text = $"基礎產礦 {5 + cur * 3}→{5 + nxt * 3}/旬";
+                if (currentLevel < 2 && nextLevel >= 2)
+                    text += "、解鎖雙詞條與傳世神兵鍛造";
+                return text;
+            }
+            case "InfirmaryHall":
+            {
+                var text = $"基礎產藥 {5 + cur * 3}→{5 + nxt * 3}/旬";
+                if (currentLevel < 2 && nextLevel >= 2)
+                    text += "、全門療傷速度 +1旬/旬";
+                return text;
+            }
+        }
+
+        var def = _constructionCatalog?.Buildings.FirstOrDefault(b => b.Id == buildingDefId);
+        if (def is not null)
+        {
+            var parts = new List<string>();
+            if (def.SilverPerDecade != 0)
+                parts.Add($"產銀 {def.SilverPerDecade * currentLevel}→{def.SilverPerDecade * nextLevel}/旬");
+            if (def.OrePerDecade != 0)
+                parts.Add($"產礦 {def.OrePerDecade * currentLevel}→{def.OrePerDecade * nextLevel}/旬");
+            if (def.HerbPerDecade != 0)
+                parts.Add($"產藥 {def.HerbPerDecade * currentLevel}→{def.HerbPerDecade * nextLevel}/旬");
+            if (def.ExtraMaxDisciples != 0)
+                parts.Add($"弟子編制 +{def.ExtraMaxDisciples * currentLevel}→+{def.ExtraMaxDisciples * nextLevel}");
+            if (def.RealmExpBonusRate != 0)
+                parts.Add($"修為加成 +{(int)Math.Round(def.RealmExpBonusRate * currentLevel * 100)}%→+{(int)Math.Round(def.RealmExpBonusRate * nextLevel * 100)}%");
+            if (def.SkillExpBonusRate != 0)
+                parts.Add($"熟練加成 +{(int)Math.Round(def.SkillExpBonusRate * currentLevel * 100)}%→+{(int)Math.Round(def.SkillExpBonusRate * nextLevel * 100)}%");
+            if (parts.Count > 0)
+                return string.Join("、", parts);
+        }
+
+        return $"等級 Lv.{currentLevel}→Lv.{nextLevel}";
+    }
+
     public CampaignActionResult AssignHallHead(GameState state, string hallId, string? discipleId)
     {
         if (!state.Sect.Halls.TryGetValue(hallId, out var hall))
@@ -697,9 +763,16 @@ public sealed class CampaignEngine(
 
         if (discipleId is not null)
         {
+            if (hall.Level <= 0)
+                return CampaignActionResult.Fail($"請先於「山門建設」建造【{worldCatalog.GetHall(hallId).Name}】，再指派堂主。");
+
             var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
             if (disc is null || disc.InjuryStatus == InjuryStatus.Dead)
                 return CampaignActionResult.Fail("無法指派不存在或已陣亡的弟子。");
+
+            // Clear any previous occupant of this hall
+            foreach (var d in state.Disciples.Where(d => d.AssignedHallId == hallId && d.Id != discipleId))
+                d.AssignedHallId = null;
 
             // Remove from any previous hall head slot
             foreach (var h in state.Sect.Halls.Values)
@@ -713,6 +786,14 @@ public sealed class CampaignEngine(
             return CampaignActionResult.Ok(msg, msg);
         }
 
+        if (hall.HeadDiscipleId is not null)
+        {
+            var prev = state.Disciples.FirstOrDefault(d => d.Id == hall.HeadDiscipleId);
+            if (prev is not null && prev.AssignedHallId == hallId)
+                prev.AssignedHallId = null;
+        }
+        foreach (var d in state.Disciples.Where(d => d.AssignedHallId == hallId))
+            d.AssignedHallId = null;
         hall.HeadDiscipleId = null;
         return CampaignActionResult.Ok($"已撤下【{worldCatalog.GetHall(hallId).Name}】堂主。");
     }

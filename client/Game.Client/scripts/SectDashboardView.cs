@@ -347,7 +347,14 @@ public partial class SectDashboardView : Control
             var canUp = isBuilt && hs.Level < def.MaxLevel;
             var silverCost = canUp ? def.UpgradeSilverCosts[hs.Level] : 0;
             var oreCost = canUp ? def.UpgradeOreCosts[hs.Level] : 0;
-            var canAffordUp = canUp && res.Silver >= silverCost && res.Ore >= oreCost;
+            var missingParts = new List<string>(2);
+            if (canUp)
+            {
+                if (silverCost > res.Silver) missingParts.Add($"{silverCost - res.Silver}銀");
+                if (oreCost > res.Ore) missingParts.Add($"{oreCost - res.Ore}礦");
+            }
+            var shortage = string.Join("/", missingParts);
+            var canAffordUp = canUp && missingParts.Count == 0;
             string upTooltip;
             if (!isBuilt)
             {
@@ -365,9 +372,14 @@ public partial class SectDashboardView : Control
             {
                 upTooltip = $"升級【{def.Name}】至 Lv.{hs.Level + 1}（消耗 {silverCost}銀/{oreCost}礦）";
             }
+            var upBtnText = !isBuilt
+                ? "需先建造"
+                : (canUp
+                    ? (canAffordUp ? $"升級 ({silverCost}銀/{oreCost}礦)" : $"升級 ({silverCost}銀/{oreCost}礦) · 缺 {shortage}")
+                    : "已滿級");
             var upBtn = new Button
             {
-                Text = !isBuilt ? "需先建造" : (canUp ? $"升級 ({silverCost}銀/{oreCost}礦)" : "已滿級"),
+                Text = upBtnText,
                 Disabled = !canUp || !canAffordUp,
                 TooltipText = upTooltip
             };
@@ -380,21 +392,43 @@ public partial class SectDashboardView : Control
             desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             v.AddChild(desc);
 
-            var headOpt = new OptionButton();
-            headOpt.AddItem("堂主：無");
-            var alive = _state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
-            var selectedIdx = 0;
-            for (var i = 0; i < alive.Count; i++)
+            if (canUp)
             {
-                headOpt.AddItem($"堂主：{_engine.GetHallHeadCandidateLabel(def.Id, alive[i])}");
-                if (hs.HeadDiscipleId == alive[i].Id) selectedIdx = i + 1;
+                var upPreview = new Label
+                {
+                    Text = $"Lv.{hs.Level}→{hs.Level + 1}：{_engine.GetBuildingUpgradeEffectPreview(def.Id, hs.Level, hs.Level + 1)}",
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                upPreview.AddThemeFontSizeOverride("font_size", 11);
+                upPreview.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+                v.AddChild(upPreview);
             }
-            headOpt.Selected = selectedIdx;
-            headOpt.ItemSelected += idx =>
+
+            var headOpt = new OptionButton();
+            if (!isBuilt)
             {
-                var did = idx == 0 ? null : alive[(int)idx - 1].Id;
-                Notify(_engine.AssignHallHead(_state, hid, did));
-            };
+                headOpt.AddItem("堂主：未建造");
+                headOpt.Selected = 0;
+                headOpt.Disabled = true;
+                headOpt.TooltipText = $"需先於「山門建設」建造【{def.Name}】後方可指派堂主。";
+            }
+            else
+            {
+                headOpt.AddItem("堂主：無");
+                var alive = _state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+                var selectedIdx = 0;
+                for (var i = 0; i < alive.Count; i++)
+                {
+                    headOpt.AddItem($"堂主：{_engine.GetHallHeadCandidateLabel(def.Id, alive[i])}");
+                    if (hs.HeadDiscipleId == alive[i].Id) selectedIdx = i + 1;
+                }
+                headOpt.Selected = selectedIdx;
+                headOpt.ItemSelected += idx =>
+                {
+                    var did = idx == 0 ? null : alive[(int)idx - 1].Id;
+                    Notify(_engine.AssignHallHead(_state, hid, did));
+                };
+            }
             v.AddChild(headOpt);
 
             _hallsList.AddChild(box);

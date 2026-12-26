@@ -137,20 +137,57 @@ public partial class SectGridCanvas : Control
             if (tile.BuildingDefId is not null)
             {
                 var def = _catalog.GetBuilding(tile.BuildingDefId);
-                var pill = new Rect2(rect.GetCenter().X - Math.Min(rect.Size.X * 0.44f, 64f), rect.GetCenter().Y - 18f,
-                    Math.Min(rect.Size.X * 0.88f, 128f), 46f);
-                DrawRect(pill, new Color(0.08f, 0.10f, 0.13f, 0.86f), filled: true);
+                var pillW = Math.Min(rect.Size.X * 0.88f, 134f);
+                var pillH = def.IsCoreHall ? 58f : 44f;
+                var pill = new Rect2(rect.GetCenter().X - pillW * 0.5f, rect.GetCenter().Y - pillH * 0.5f + 4f, pillW, pillH);
+                DrawRect(pill, new Color(0.08f, 0.10f, 0.13f, 0.88f), filled: true);
                 DrawRect(pill, new Color(ThemeHelper.BorderSubtle.R, ThemeHelper.BorderSubtle.G, ThemeHelper.BorderSubtle.B, 0.55f), filled: false, width: 1f);
 
-                var nameSize = font.GetStringSize(def.Name, HorizontalAlignment.Center, -1, 16);
-                DrawString(font, new Vector2(rect.GetCenter().X - nameSize.X * 0.5f, rect.GetCenter().Y + 2),
-                    def.Name, HorizontalAlignment.Left, -1, 16,
+                var synCount = bonus.ActiveLinks.Count(l =>
+                    (l.X1 == tile.X && l.Y1 == tile.Y) || (l.X2 == tile.X && l.Y2 == tile.Y));
+                if (synCount > 0)
+                {
+                    var badgeText = $"★{synCount}";
+                    var bSize = font.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
+                    var bRect = new Rect2(pill.End.X - bSize.X - 9f, pill.Position.Y - 8f, bSize.X + 8f, 15f);
+                    DrawRect(bRect, Color.FromHtml("#2F2716"), filled: true);
+                    DrawRect(bRect, ThemeHelper.GoldAccent, filled: false, width: 1f);
+                    DrawString(font, new Vector2(bRect.Position.X + 4f, bRect.End.Y - 3.5f),
+                        badgeText, HorizontalAlignment.Left, -1, 10, ThemeHelper.GoldAccent);
+                }
+
+                var nameSize = font.GetStringSize(def.Name, HorizontalAlignment.Center, -1, 15);
+                var nameBaselineY = pill.Position.Y + (def.IsCoreHall ? 19f : 20f);
+                DrawString(font, new Vector2(rect.GetCenter().X - nameSize.X * 0.5f, nameBaselineY),
+                    def.Name, HorizontalAlignment.Left, -1, 15,
                     def.IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
 
                 var lvText = $"Lv.{tile.Level}/{def.MaxLevel}";
-                var lvSize = font.GetStringSize(lvText, HorizontalAlignment.Center, -1, 12);
-                DrawString(font, new Vector2(rect.GetCenter().X - lvSize.X * 0.5f, rect.GetCenter().Y + 22),
-                    lvText, HorizontalAlignment.Left, -1, 12, ThemeHelper.PlayerAccent);
+                var lvSize = font.GetStringSize(lvText, HorizontalAlignment.Center, -1, 11);
+                var lvBaselineY = nameBaselineY + 16f;
+                DrawString(font, new Vector2(rect.GetCenter().X - lvSize.X * 0.5f, lvBaselineY),
+                    lvText, HorizontalAlignment.Left, -1, 11, ThemeHelper.PlayerAccent);
+
+                if (def.IsCoreHall)
+                {
+                    string headText;
+                    Color headColor;
+                    if (_state.Sect.Halls.TryGetValue(def.Id, out var hs)
+                        && hs.HeadDiscipleId is not null
+                        && _state.Disciples.FirstOrDefault(d => d.Id == hs.HeadDiscipleId && d.InjuryStatus != InjuryStatus.Dead) is { } head)
+                    {
+                        headText = $"堂主：{head.Name}";
+                        headColor = ThemeHelper.GoldAccent;
+                    }
+                    else
+                    {
+                        headText = "未派堂主";
+                        headColor = new Color(0.82f, 0.68f, 0.45f, 0.72f);
+                    }
+                    var hSize = font.GetStringSize(headText, HorizontalAlignment.Center, -1, 11);
+                    DrawString(font, new Vector2(rect.GetCenter().X - hSize.X * 0.5f, lvBaselineY + 15f),
+                        headText, HorizontalAlignment.Left, -1, 11, headColor);
+                }
             }
             else if (!tile.Cleared)
             {
