@@ -174,11 +174,17 @@ public partial class SectMountainView : Control
         if (tile is null) return;
 
         var terrainName = SectGridCanvas.GetTerrainDisplayName(tile.Terrain);
+        _tileHintLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         if (!tile.Cleared)
         {
             _tileTitleLabel.Text = $"地塊 ({tile.X},{tile.Y}) · {terrainName}";
             _tileHintLabel.Text = "此處堆滿荒石，開墾後可變為可建造平地並額外回收 4 份精鐵礦材。";
-            var clearBtn = ThemeHelper.CreateAccentButton("開墾荒石 (-60 銀兩 / +4 礦材)", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 14);
+            var canClear = _state.Sect.Resources.Silver >= CampaignEngine.BoulderClearSilverCost;
+            var clearText = $"開墾荒石 (-{CampaignEngine.BoulderClearSilverCost} 銀兩 / +4 礦材)";
+            if (!canClear)
+                clearText += $" · 缺 {CampaignEngine.BoulderClearSilverCost - _state.Sect.Resources.Silver}銀";
+            var clearBtn = ThemeHelper.CreateAccentButton(clearText, ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 14);
+            clearBtn.Disabled = !canClear;
             clearBtn.Pressed += () => Notify(_engine.ClearMountainBoulders(_state, tile.X, tile.Y));
             _tileActionsBox.AddChild(clearBtn);
             return;
@@ -191,10 +197,20 @@ public partial class SectMountainView : Control
             _tileHintLabel.Text = $"{def.Description}\n地形：{terrainName}";
 
             var canUp = tile.Level < def.MaxLevel;
-            var upBtn = ThemeHelper.CreateAccentButton(
-                canUp ? $"升級至 Lv.{tile.Level + 1} ({def.UpgradeSilverCosts[tile.Level]}銀 / {def.UpgradeOreCosts[tile.Level]}礦)" : "已達最高等級",
-                ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
-            upBtn.Disabled = !canUp;
+            var upText = "已達最高等級";
+            var upAffordable = false;
+            if (canUp)
+            {
+                var silverCost = def.UpgradeSilverCosts[tile.Level];
+                var oreCost = def.UpgradeOreCosts[tile.Level];
+                var shortage = FormatResourceShortage(silverCost, oreCost);
+                upAffordable = shortage.Length == 0;
+                upText = $"升級至 Lv.{tile.Level + 1} ({silverCost}銀 / {oreCost}礦)";
+                if (!upAffordable)
+                    upText += $" · 缺 {shortage}";
+            }
+            var upBtn = ThemeHelper.CreateAccentButton(upText, ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+            upBtn.Disabled = !canUp || !upAffordable;
             upBtn.Pressed += () => Notify(_engine.UpgradeTileBuilding(_state, tile.X, tile.Y));
             _tileActionsBox.AddChild(upBtn);
 
@@ -235,12 +251,19 @@ public partial class SectMountainView : Control
 
         _tileTitleLabel.Text = $"空地 ({tile.X},{tile.Y}) · {terrainName}";
         _tileHintLabel.Text = "可在此建造核心堂口（解鎖對應功能）或輔助設施（湊風水加成）。";
+        var terrainSyns = _engine.GetTerrainSynergies(tile.Terrain);
+        if (terrainSyns.Count > 0)
+        {
+            var synNames = string.Join("、", terrainSyns.Select(s => $"【{s.Name}】"));
+            _tileHintLabel.Text += $"\n★ 天然靈地提示：{terrainName}的風水加成（{synNames}）需將對應建築蓋在「相鄰」地塊才會觸發，直接蓋在此格不會啟用！";
+            _tileHintLabel.AddThemeColorOverride("font_color", Color.FromHtml("#E6B85C"));
+        }
 
         var buildCandidates = _catalog.Buildings
             .Select(def => (
                 Def: def,
                 BuiltCount: _state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id),
-                PreviewSyns: _engine.PreviewBuildSynergies(_state, tile.X, tile.Y, def.Id)))
+                PreviewSyns: _engine.PreviewBuildSynergyDetails(_state, tile.X, tile.Y, def.Id)))
             .Where(x => x.BuiltCount < x.Def.MaxCount)
             .OrderByDescending(x => x.PreviewSyns.Count > 0)
             .ThenByDescending(x => x.Def.IsCoreHall)
@@ -265,14 +288,20 @@ public partial class SectMountainView : Control
             lbl.AddThemeFontSizeOverride("font_size", 14);
             top.AddChild(lbl);
 
-            var buildBtn = new Button { Text = $"建造 ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)" };
+            var buildShortage = FormatResourceShortage(def.BuildSilverCost, def.BuildOreCost);
+            var canBuild = buildShortage.Length == 0;
+            var buildText = canBuild
+                ? $"建造 ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)"
+                : $"缺 {buildShortage} ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)";
+            var buildBtn = new Button { Text = buildText, Disabled = !canBuild };
             var bid = def.Id;
             buildBtn.Pressed += () => Notify(_engine.BuildStructureOnTile(_state, tile.X, tile.Y, bid));
             top.AddChild(buildBtn);
 
             if (previewSyns.Count > 0)
             {
-                var synHint = new Label { Text = $"★ 可啟動風水：【{string.Join("】、【", previewSyns)}】" };
+                var synLines = string.Join("\n", previewSyns.Select(s => $"★ 可啟動風水：【{s.Name}】{s.Description}"));
+                var synHint = new Label { Text = synLines, AutowrapMode = TextServer.AutowrapMode.WordSmart };
                 synHint.AddThemeFontSizeOverride("font_size", 11);
                 synHint.AddThemeColorOverride("font_color", Color.FromHtml("#68D391"));
                 v.AddChild(synHint);
@@ -287,11 +316,29 @@ public partial class SectMountainView : Control
         }
     }
 
+    private string FormatResourceShortage(int silverCost, int oreCost)
+    {
+        var missing = new List<string>(2);
+        var silverDiff = silverCost - _state.Sect.Resources.Silver;
+        var oreDiff = oreCost - _state.Sect.Resources.Ore;
+        if (silverDiff > 0) missing.Add($"{silverDiff}銀");
+        if (oreDiff > 0) missing.Add($"{oreDiff}礦");
+        return string.Join("/", missing);
+    }
+
     private void RefreshSynergySummary()
     {
         var b = _engine.EvaluateMountainBonuses(_state);
         _synergySummary.Clear();
-        _synergySummary.AppendText($"[color=#E6B85C]輔助與風水總加成：[/color]每旬 銀+{b.FlatSilverPerDecade}（+{b.SilverPercentBonus * 100:F0}%） / 礦+{b.FlatOrePerDecade} / 藥+{b.FlatHerbPerDecade}  |  修為+{b.RealmExpBonusRate * 100:F0}%  |  熟練+{b.SkillExpBonusRate * 100:F0}%  |  編制+{b.ExtraMaxDisciples}\n");
+        var summaryParts = $"每旬 銀+{b.FlatSilverPerDecade}（+{b.SilverPercentBonus * 100:F0}%） / 礦+{b.FlatOrePerDecade} / 藥+{b.FlatHerbPerDecade} | 修為+{b.RealmExpBonusRate * 100:F0}% | 熟練+{b.SkillExpBonusRate * 100:F0}% | 編制+{b.ExtraMaxDisciples}";
+        var extraParts = new List<string>(2);
+        if (b.MonthlyReputationBonus > 0)
+            extraParts.Add($"每月聲望+{b.MonthlyReputationBonus}");
+        if (b.ExtraInjuryRecovery > 0)
+            extraParts.Add($"療傷+{b.ExtraInjuryRecovery}旬");
+        if (extraParts.Count > 0)
+            summaryParts += "\n" + string.Join(" | ", extraParts);
+        _synergySummary.AppendText($"[color=#E6B85C]輔助與風水總加成：[/color]{summaryParts}\n");
 
         if (b.ActiveLinks.Count == 0)
         {

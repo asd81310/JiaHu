@@ -439,6 +439,51 @@ public class CoreLoopPolishTests
     }
 
     [Fact]
+    public void PreviewBuildSynergyDetails_ShouldReturnDescriptionsAndDeduplicateById()
+    {
+        var (engine, _, _, state, _) = CreateFixture();
+
+        // (1,1) is adjacent to MainHall (2,1) -> CommerceHall triggers 客似雲來 with description
+        var details = engine.PreviewBuildSynergyDetails(state, 1, 1, "CommerceHall");
+        details.Should().ContainSingle(s => s.Id == "syn_trade_inn");
+        var trade = details.First(s => s.Id == "syn_trade_inn");
+        trade.Name.Should().Be("客似雲來");
+        trade.Description.Should().NotBeNullOrWhiteSpace();
+        trade.ReputationMonthlyBonus.Should().Be(4);
+
+        // PreviewBuildSynergies keeps returning names matching details
+        var names = engine.PreviewBuildSynergies(state, 1, 1, "CommerceHall");
+        names.Should().Equal(details.Select(s => s.Name));
+
+        // Adjacent to two OreVein tiles? (0,0) is boulders cleared -> neighbors (1,0) OreVein & (0,1) OreVein
+        state.Sect.Resources.Silver = 500;
+        engine.ClearMountainBoulders(state, 0, 0).Success.Should().BeTrue();
+        var workshopDetails = engine.PreviewBuildSynergyDetails(state, 0, 0, "WorkshopHall");
+        workshopDetails.Should().ContainSingle(s => s.Id == "syn_forge_vein");
+    }
+
+    [Fact]
+    public void GetTerrainSynergies_ShouldMatchNaturalTerrainsAndBeEmptyForPlainAndBoulders()
+    {
+        var (engine, _, _, _, _) = CreateFixture();
+
+        engine.GetTerrainSynergies(TileTerrain.SpiritSpring)
+            .Select(s => s.Id)
+            .Should().Contain(["syn_herb_life", "syn_spirit_train"]);
+
+        engine.GetTerrainSynergies(TileTerrain.OreVein)
+            .Select(s => s.Id)
+            .Should().Contain("syn_forge_vein");
+
+        engine.GetTerrainSynergies(TileTerrain.BambooGrove)
+            .Select(s => s.Id)
+            .Should().Contain("syn_sword_bamboo");
+
+        engine.GetTerrainSynergies(TileTerrain.Plain).Should().BeEmpty();
+        engine.GetTerrainSynergies(TileTerrain.Boulders).Should().BeEmpty();
+    }
+
+    [Fact]
     public void GetFormationDisplayName_ShouldReturnCatalogNameOrFallbackToId()
     {
         var battleCat = TestCatalogFixture.Load();

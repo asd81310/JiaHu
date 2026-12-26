@@ -61,6 +61,7 @@ public sealed class CampaignEngine(
     DiscipleProgressionService progService,
     BattleAdapter battleAdapter)
 {
+    public const int BoulderClearSilverCost = 60;
     private const int MaxChronicleEntries = 80;
     private EquipmentExpansionCatalog? _equipmentExpansion;
     private ConstructionCatalog? _constructionCatalog;
@@ -156,11 +157,10 @@ public sealed class CampaignEngine(
         if (tile.Terrain != TileTerrain.Boulders || tile.Cleared)
             return CampaignActionResult.Fail("該地塊無需開墾荒石。");
 
-        const int silverCost = 60;
-        if (state.Sect.Resources.Silver < silverCost)
-            return CampaignActionResult.Fail($"開墾銀兩不足（需 {silverCost} 銀兩）。");
+        if (state.Sect.Resources.Silver < BoulderClearSilverCost)
+            return CampaignActionResult.Fail($"開墾銀兩不足（需 {BoulderClearSilverCost} 銀兩）。");
 
-        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.Silver -= BoulderClearSilverCost;
         state.Sect.Resources.Ore += 4;
         tile.Terrain = TileTerrain.Plain;
         tile.Cleared = true;
@@ -309,13 +309,14 @@ public sealed class CampaignEngine(
         return new MountainBonusSummary(links, flatSilver, flatOre, flatHerb, silverPct, realmBonus, skillBonus, extraDisciples, extraInjury, monthlyRep);
     }
 
-    public IReadOnlyList<string> PreviewBuildSynergies(GameState state, int x, int y, string buildingDefId)
+    public IReadOnlyList<AdjacencySynergyDef> PreviewBuildSynergyDetails(GameState state, int x, int y, string buildingDefId)
     {
         if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return [];
         var tile = state.Sect.MountainGrid.GetTile(x, y);
         if (tile is null || !tile.Cleared || tile.BuildingDefId is not null) return [];
 
-        var matched = new List<string>();
+        var matched = new List<AdjacencySynergyDef>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int[] dx = [1, -1, 0, 0];
         int[] dy = [0, 0, 1, -1];
 
@@ -346,13 +347,27 @@ public sealed class CampaignEngine(
                 }
             }
 
-            if (hits && !matched.Contains(syn.Name))
+            if (hits && seenIds.Add(syn.Id))
             {
-                matched.Add(syn.Name);
+                matched.Add(syn);
             }
         }
 
         return matched;
+    }
+
+    public IReadOnlyList<string> PreviewBuildSynergies(GameState state, int x, int y, string buildingDefId)
+        => PreviewBuildSynergyDetails(state, x, y, buildingDefId).Select(s => s.Name).ToList();
+
+    public IReadOnlyList<AdjacencySynergyDef> GetTerrainSynergies(TileTerrain terrain)
+    {
+        if (_constructionCatalog is null || terrain is TileTerrain.Plain or TileTerrain.Boulders)
+            return [];
+
+        var terrainName = terrain.ToString();
+        return _constructionCatalog.Synergies
+            .Where(s => s.TargetIds.Contains(terrainName, StringComparer.OrdinalIgnoreCase))
+            .ToList();
     }
 
     public DecadeYieldPreview PreviewNextDecadeYield(GameState state)
