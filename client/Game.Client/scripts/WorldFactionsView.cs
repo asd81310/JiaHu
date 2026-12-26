@@ -236,9 +236,11 @@ public partial class WorldFactionsView : Control
             var dropName = _engine.GetNextUnownedMissionDropName(_state, m);
             var dropLine = dropName is not null ? $"  |  可能繳獲：《{dropName}》" : "";
             var lethalNote = m.IsLethal ? "（戰勝重創該派）" : "";
+            var winDeltaStr = m.VictoryRelationDelta > 0 ? $"+{m.VictoryRelationDelta}" : m.VictoryRelationDelta.ToString();
+            var loseDeltaStr = m.DefeatRelationDelta > 0 ? $"+{m.DefeatRelationDelta}" : m.DefeatRelationDelta.ToString();
             var desc = new Label
             {
-                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹{dropLine}\n外交：戰勝該派 -15 / 戰敗 -5{lethalNote}  |  {m.Description}",
+                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹{dropLine}\n外交：戰勝 {winDeltaStr} / 戰敗 {loseDeltaStr}{lethalNote}  |  {m.Description}",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             desc.AddThemeFontSizeOverride("font_size", 12);
@@ -321,9 +323,11 @@ public partial class WorldFactionsView : Control
         _nodeStanceBadge.Text = $"[{tier.Label}]";
         _nodeStanceBadge.AddThemeColorOverride("font_color", Color.FromHtml(tier.ColorHex));
         _nodeStanceBadge.Visible = true;
+        var missionHint = _engine.GetFactionMissionHint(_state, fac.Id);
         _nodeDescLabel.Text =
             $"關係：{(fac.Relation > 0 ? $"+{fac.Relation}" : fac.Relation.ToString())}（{milestoneHint}）  |  勢力強度：{fac.Power}\n" +
             $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）  |  {(hasBranch ? "★已設分舵（+95銀/+8聲望/月）" : "未設分舵")}\n" +
+            $"委託動態：{missionHint}\n" +
             fac.Description;
 
         var canGift = silver >= 120;

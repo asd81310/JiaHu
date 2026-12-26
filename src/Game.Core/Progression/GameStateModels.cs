@@ -131,6 +131,8 @@ public sealed class MissionOfferState
     public string FactionId { get; set; } = "";
     public int RecommendedPower { get; set; }
     public bool IsLethal { get; set; }
+    public int VictoryRelationDelta { get; set; } = -15;
+    public int DefeatRelationDelta { get; set; } = -5;
     public bool Completed { get; set; }
     public TeamPresetDef EnemyTeam { get; set; } = new();
     public MissionRewardSpec Reward { get; set; } = new();

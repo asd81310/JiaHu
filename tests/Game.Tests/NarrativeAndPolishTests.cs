@@ -206,4 +206,129 @@ public class NarrativeAndPolishTests
         state.Sect.UnlockedManualIds.Add("act_plague_rain");
         engine.GetNextUnownedMissionDropName(state, offer).Should().BeNull();
     }
+
+    [Fact]
+    public void MissionDiplomacyDeltas_FriendlySparringIncreasesAndBanditRaidDecreasesWithSummaryLine()
+    {
+        var (battleCat, progCat, worldCat, _, engine) = CreateFixture();
+        var progSvc = new DiscipleProgressionService(battleCat, progCat);
+        var adapter = new BattleAdapter(battleCat, progCat, progSvc);
+        var state = engine.CreateNewCampaign(2026);
+
+        var qingchengTpl = worldCat.MissionTemplates.First(m => m.Id == "mis_qingcheng_sparring");
+        qingchengTpl.VictoryRelationDelta.Should().Be(12);
+        qingchengTpl.DefeatRelationDelta.Should().Be(4);
+
+        var shaolinTpl = worldCat.MissionTemplates.First(m => m.Id == "mis_shaolin_trial");
+        shaolinTpl.VictoryRelationDelta.Should().Be(10);
+        shaolinTpl.DefeatRelationDelta.Should().Be(2);
+
+        var fivePeaksTpl = worldCat.MissionTemplates.First(m => m.Id == "mis_five_peaks_tourney");
+        fivePeaksTpl.VictoryRelationDelta.Should().Be(14);
+        fivePeaksTpl.DefeatRelationDelta.Should().Be(4);
+
+        var banditTpl = worldCat.MissionTemplates.First(m => m.Id == "mis_bandit_patrol");
+        banditTpl.VictoryRelationDelta.Should().Be(-15);
+        banditTpl.DefeatRelationDelta.Should().Be(-5);
+
+        // Verify RefreshMissionOffers copies relation deltas
+        state.Sect.Resources.Reputation = 100;
+        engine.RefreshMissionOffers(state, new Random(1));
+        foreach (var offer in state.World.MissionOffers)
+        {
+            var tpl = worldCat.MissionTemplates.First(m => m.Id == offer.TemplateId);
+            offer.VictoryRelationDelta.Should().Be(tpl.VictoryRelationDelta);
+            offer.DefeatRelationDelta.Should().Be(tpl.DefeatRelationDelta);
+        }
+
+        // Friendly sparring victory: +12 crosses from 友善 (20) -> 親善 (32)
+        var qcFac = state.World.Factions.First(f => f.Id == "fac_qingcheng");
+        qcFac.Relation = 20;
+        var dummyWin = new BattleResult(
+            Winner: TeamSide.Player,
+            DurationSeconds: 5.0,
+            TotalTicks: 50,
+            Seed: 1,
+            UnitReports: [],
+            SkillReports: []);
+        var qcOutcome = adapter.ApplyOutcome(
+            state, [], dummyWin, qingchengTpl.Reward, qingchengTpl.FactionId,
+            qingchengTpl.IsLethal, new Random(1),
+            qingchengTpl.VictoryRelationDelta, qingchengTpl.DefeatRelationDelta);
+        qcFac.Relation.Should().Be(32);
+        qcOutcome.SummaryLines.Should().Contain(l =>
+            l.Contains("外交變動") && l.Contains("青城劍派") && l.Contains("+12") && l.Contains("友善 → 親善"));
+
+        // Hostile raid victory: -15
+        var bFac = state.World.Factions.First(f => f.Id == "fac_iron_bandits");
+        bFac.Relation = -25;
+        var bOutcome = adapter.ApplyOutcome(
+            state, [], dummyWin, banditTpl.Reward, banditTpl.FactionId,
+            banditTpl.IsLethal, new Random(1),
+            banditTpl.VictoryRelationDelta, banditTpl.DefeatRelationDelta);
+        bFac.Relation.Should().Be(-40);
+        bOutcome.SummaryLines.Should().Contain(l =>
+            l.Contains("外交變動") && l.Contains("鐵衣山寨") && l.Contains("-15") && l.Contains("-25 → -40"));
+    }
+
+    [Fact]
+    public void QiyuChoice_ShouldEnforceHerbOreAndSilverCosts()
+    {
+        var (_, _, _, narrCat, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(303);
+
+        var tangEv = narrCat.GetQiyuEvent("qy_tang_courier");
+        var plagueEv = narrCat.GetQiyuEvent("qy_plague_village");
+
+        state.Sect.Resources.Herb = 5;
+        engine.CanSelectQiyuChoice(state, tangEv.Choices[0], out var tangReason).Should().BeFalse();
+        tangReason.Should().Be("藥材不足（需 6，目前 5）");
+
+        state.Sect.Resources.Herb = 6;
+        engine.CanSelectQiyuChoice(state, tangEv.Choices[0], out _).Should().BeTrue();
+        engine.CanSelectQiyuChoice(state, plagueEv.Choices[0], out var plagueReason).Should().BeFalse();
+        plagueReason.Should().Be("藥材不足（需 12，目前 6）");
+
+        state.Sect.Resources.Herb = 12;
+        engine.CanSelectQiyuChoice(state, plagueEv.Choices[0], out _).Should().BeTrue();
+
+        // Implicit negative delta check even when requirement is empty
+        var syntheticOreChoice = new QiyuChoiceDef
+        {
+            Label = "鍛材支援",
+            Requirement = new QiyuChoiceRequirementDef(),
+            Outcome = new QiyuChoiceOutcomeDef { OreDelta = -10 }
+        };
+        state.Sect.Resources.Ore = 4;
+        engine.CanSelectQiyuChoice(state, syntheticOreChoice, out var oreReason).Should().BeFalse();
+        oreReason.Should().Be("礦材不足（需 10，目前 4）");
+    }
+
+    [Fact]
+    public void GetFactionMissionHint_ShouldReportActiveLockedOrMonthlyRefresh()
+    {
+        var (_, _, _, _, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(404);
+        state.Sect.Resources.Reputation = 0;
+        state.World.MissionOffers.Clear();
+
+        // Locked by reputation
+        var lockedHint = engine.GetFactionMissionHint(state, "fac_shaolin_branch");
+        lockedHint.Should().Be("聲望達 40 可解鎖委託《嵩山別院 · 羅漢金鐘陣試煉》");
+
+        // Monthly refresh when reputation meets threshold but no active offer
+        state.Sect.Resources.Reputation = 50;
+        engine.GetFactionMissionHint(state, "fac_shaolin_branch").Should().Be("目前無待辦委託（月初刷新）");
+
+        // Active uncompleted offer
+        state.World.MissionOffers.Add(new MissionOfferState
+        {
+            OfferId = "off_sc",
+            TemplateId = "mis_shaolin_trial",
+            Title = "嵩山別院 · 羅漢金鐘陣試煉",
+            FactionId = "fac_shaolin_branch",
+            Completed = false
+        });
+        engine.GetFactionMissionHint(state, "fac_shaolin_branch").Should().Be("目前有委託：嵩山別院 · 羅漢金鐘陣試煉");
+    }
 }

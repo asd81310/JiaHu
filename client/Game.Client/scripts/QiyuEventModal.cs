@@ -93,11 +93,23 @@ public partial class QiyuEventModal : ColorRect
             var choice = ev.Choices[i];
             var canPick = engine.CanSelectQiyuChoice(state, choice, out var failReason);
             var hintText = BuildChoiceHintTag(choice, state);
-            var displayLabel = string.IsNullOrEmpty(hintText) ? choice.Label : $"{choice.Label}  [{hintText}]";
+            var traitAttr = "";
+            if (canPick && !string.IsNullOrEmpty(choice.Requirement.RequiredTraitId))
+            {
+                var matcher = state.Disciples.FirstOrDefault(d =>
+                    d.InjuryStatus != InjuryStatus.Dead && d.TraitIds.Contains(choice.Requirement.RequiredTraitId));
+                if (matcher is not null)
+                    traitAttr = $"可由【{matcher.Name}】出面";
+            }
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(traitAttr)) parts.Add(traitAttr);
+            if (!string.IsNullOrEmpty(hintText)) parts.Add(hintText);
+            var displayLabel = parts.Count == 0 ? choice.Label : $"{choice.Label}  [{string.Join(" · ", parts)}]";
             var btn = new Button
             {
                 Text = canPick ? displayLabel : $"{displayLabel}（{failReason}）",
                 Disabled = !canPick,
+                TooltipText = canPick ? traitAttr : (failReason ?? ""),
                 CustomMinimumSize = new Vector2(0, 44)
             };
             btn.AddThemeFontSizeOverride("font_size", 15);

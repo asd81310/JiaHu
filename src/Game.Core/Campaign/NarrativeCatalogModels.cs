@@ -39,6 +39,8 @@ public sealed class QiyuChoiceRequirementDef
 {
     public string? RequiredTraitId { get; init; }
     public int MinSilver { get; init; }
+    public int MinHerb { get; init; }
+    public int MinOre { get; init; }
     public int MinReputation { get; init; }
 }
 

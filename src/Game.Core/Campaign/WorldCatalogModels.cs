@@ -38,6 +38,8 @@ public sealed class MissionTemplateDef
     public int MinReputation { get; init; }
     public int RecommendedPower { get; init; }
     public bool IsLethal { get; init; }
+    public int VictoryRelationDelta { get; init; } = -15;
+    public int DefeatRelationDelta { get; init; } = -5;
     public MissionRewardSpec Reward { get; init; } = new();
     public TeamPresetDef EnemyTeam { get; init; } = new();
 }

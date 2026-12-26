@@ -249,7 +249,7 @@
       "choices": [
         {
           "label": "仗義護送回唐門 (-6藥材)",
-          "requirement": {},
+          "requirement": { "minHerb": 6 },
           "outcome": { "resultText": "唐門長老感激不盡，關係大幅升溫並奉上謝禮！", "herbDelta": -6, "silverDelta": 120, "manualScrollDelta": 1, "reputationDelta": 12, "targetFactionId": "fac_tang_clan", "relationDelta": 28 }
         },
         {
@@ -339,7 +339,7 @@
       "choices": [
         {
           "label": "開倉施藥救災 (-12藥材)",
-          "requirement": {},
+          "requirement": { "minHerb": 12 },
           "outcome": { "resultText": "疫病迅速受控，百姓立碑頌德，本門聲望大漲！", "herbDelta": -12, "reputationDelta": 28, "targetFactionId": "fac_qingcheng", "relationDelta": 14 }
         },
         {

@@ -714,15 +714,32 @@ public sealed class CampaignEngine(
     public bool CanSelectQiyuChoice(GameState state, QiyuChoiceDef choice, out string? failReason)
     {
         var req = choice.Requirement;
-        if (req.MinSilver > 0 && state.Sect.Resources.Silver < req.MinSilver)
+        var res = state.Sect.Resources;
+
+        var neededSilver = Math.Max(req.MinSilver, choice.Outcome.SilverDelta < 0 ? -choice.Outcome.SilverDelta : 0);
+        if (neededSilver > 0 && res.Silver < neededSilver)
         {
-            failReason = $"銀兩不足（需 {req.MinSilver}）";
+            failReason = $"銀兩不足（需 {neededSilver}，目前 {res.Silver}）";
             return false;
         }
 
-        if (req.MinReputation > 0 && state.Sect.Resources.Reputation < req.MinReputation)
+        var neededHerb = Math.Max(req.MinHerb, choice.Outcome.HerbDelta < 0 ? -choice.Outcome.HerbDelta : 0);
+        if (neededHerb > 0 && res.Herb < neededHerb)
         {
-            failReason = $"聲望不足（需 {req.MinReputation}）";
+            failReason = $"藥材不足（需 {neededHerb}，目前 {res.Herb}）";
+            return false;
+        }
+
+        var neededOre = Math.Max(req.MinOre, choice.Outcome.OreDelta < 0 ? -choice.Outcome.OreDelta : 0);
+        if (neededOre > 0 && res.Ore < neededOre)
+        {
+            failReason = $"礦材不足（需 {neededOre}，目前 {res.Ore}）";
+            return false;
+        }
+
+        if (req.MinReputation > 0 && res.Reputation < req.MinReputation)
+        {
+            failReason = $"聲望不足（需 {req.MinReputation}，目前 {res.Reputation}）";
             return false;
         }
 
@@ -1439,6 +1456,22 @@ public sealed class CampaignEngine(
             TotalQiyuCount: totalQiyuCount);
     }
 
+    public string GetFactionMissionHint(GameState state, string factionId)
+    {
+        var activeOffer = state.World.MissionOffers.FirstOrDefault(m => m.FactionId == factionId && !m.Completed);
+        if (activeOffer is not null)
+            return $"目前有委託：{activeOffer.Title}";
+
+        var lockedTpl = worldCatalog.MissionTemplates
+            .Where(m => m.FactionId == factionId && m.MinReputation > state.Sect.Resources.Reputation)
+            .OrderBy(m => m.MinReputation)
+            .FirstOrDefault();
+        if (lockedTpl is not null)
+            return $"聲望達 {lockedTpl.MinReputation} 可解鎖委託《{lockedTpl.Title}》";
+
+        return "目前無待辦委託（月初刷新）";
+    }
+
     public string? GetNextUnownedMissionDropName(GameState state, MissionOfferState offer)
     {
         foreach (var manualId in offer.Reward.PossibleManualDropIds)
@@ -1549,7 +1582,7 @@ public sealed class CampaignEngine(
         var seed = seedOverride ?? (state.CampaignSeed + state.Clock.Year * 100 + state.Clock.Month * 10 + state.Clock.Decade);
         var setup = battleAdapter.CompileSetup(state, picks, playerFormationId, offer.EnemyTeam, seed);
         var result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed));
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta);
         offer.Completed = true;
         state.World.CompletedMissionsCount++;
         UpdateSectTier(state);
@@ -1564,7 +1597,7 @@ public sealed class CampaignEngine(
         IReadOnlyList<BattleSlotPick> picks,
         BattleResult result)
     {
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(result.Seed));
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(result.Seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta);
         offer.Completed = true;
         state.World.CompletedMissionsCount++;
         UpdateSectTier(state);
@@ -1979,6 +2012,8 @@ public sealed class CampaignEngine(
                 FactionId = tpl.FactionId,
                 RecommendedPower = tpl.RecommendedPower,
                 IsLethal = tpl.IsLethal,
+                VictoryRelationDelta = tpl.VictoryRelationDelta,
+                DefeatRelationDelta = tpl.DefeatRelationDelta,
                 Completed = false,
                 EnemyTeam = new TeamPresetDef
                 {

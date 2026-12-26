@@ -1,4 +1,5 @@
 using JiaHu.Core.Battle;
+using JiaHu.Core.Campaign;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -356,7 +357,9 @@ public sealed class BattleAdapter(
         MissionRewardSpec reward,
         string? targetFactionId,
         bool isLethal,
-        Random rng)
+        Random rng,
+        int victoryRelationDelta = -15,
+        int defeatRelationDelta = -5)
     {
         var victory = result.Winner == TeamSide.Player;
         var summary = new List<string>();
@@ -442,7 +445,20 @@ public sealed class BattleAdapter(
             var faction = state.World.Factions.FirstOrDefault(f => f.Id == targetFactionId);
             if (faction is not null)
             {
-                faction.Relation = Math.Clamp(faction.Relation - (victory ? 15 : 5), -100, 100);
+                var oldRel = faction.Relation;
+                var oldTier = CampaignEngine.GetFactionRelationTier(oldRel);
+                var delta = victory ? victoryRelationDelta : defeatRelationDelta;
+                faction.Relation = Math.Clamp(faction.Relation + delta, -100, 100);
+                var actualDelta = faction.Relation - oldRel;
+                if (actualDelta != 0)
+                {
+                    var newTier = CampaignEngine.GetFactionRelationTier(faction.Relation);
+                    var deltaStr = actualDelta > 0 ? $"+{actualDelta}" : actualDelta.ToString();
+                    var tierShift = oldTier.Label != newTier.Label
+                        ? $"（態勢轉變：{oldTier.Label} → {newTier.Label}！）"
+                        : "";
+                    summary.Add($"外交變動：【{faction.Name}】關係 {deltaStr}（{oldRel} → {faction.Relation}，{newTier.Label}）{tierShift}");
+                }
                 if (victory && isLethal)
                 {
                     faction.Defeated = true;

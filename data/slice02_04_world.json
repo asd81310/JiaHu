@@ -130,6 +130,8 @@
       "minReputation": 10,
       "recommendedPower": 4300,
       "isLethal": false,
+      "victoryRelationDelta": 12,
+      "defeatRelationDelta": 4,
       "reward": { "silver": 220, "ore": 6, "herb": 10, "manualScroll": 2, "pills": 1, "reputation": 32, "possibleManualDropIds": ["pas_breaker_frenzy"] },
       "enemyTeam": {
         "id": "mis_team_3",
@@ -196,6 +198,8 @@
       "minReputation": 80,
       "recommendedPower": 7600,
       "isLethal": false,
+      "victoryRelationDelta": 14,
+      "defeatRelationDelta": 4,
       "reward": { "silver": 520, "ore": 20, "herb": 20, "manualScroll": 3, "pills": 2, "reputation": 70, "possibleManualDropIds": ["act_cloud_pierce", "pas_breaker_frenzy"] },
       "enemyTeam": {
         "id": "mis_team_6",
@@ -241,6 +245,8 @@
       "minReputation": 40,
       "recommendedPower": 6200,
       "isLethal": false,
+      "victoryRelationDelta": 10,
+      "defeatRelationDelta": 2,
       "reward": { "silver": 400, "ore": 18, "herb": 14, "manualScroll": 2, "pills": 2, "reputation": 50, "possibleManualDropIds": ["act_golden_bell", "int_diamond_sutra"] },
       "enemyTeam": {
         "id": "mis_team_shaolin",
