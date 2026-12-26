@@ -62,6 +62,7 @@ public partial class Main : Control
     private readonly Dictionary<(TeamSide Team, int Row, int Col), UnitCardView> _cardGrid = [];
     private readonly Dictionary<string, UnitCardView> _runtimeCardMap = [];
 
+    private PanelContainer _commanderPanel = null!;
     private HBoxContainer _commanderBar = null!;
     private Button _pauseBtn = null!;
     private Button _spd1Btn = null!;
@@ -565,7 +566,11 @@ public partial class Main : Control
         };
         battleBar.AddChild(_startStopBtn);
 
-        _formationDescLabel = new Label { Text = "" };
+        _formationDescLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
         _formationDescLabel.AddThemeFontSizeOverride("font_size", 13);
         _formationDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         outer.AddChild(_formationDescLabel);
@@ -616,12 +621,12 @@ public partial class Main : Control
         // Enemy grid (Front Col facing center, Back Col on right)
         arenaHBox.AddChild(BuildTeamGrid(TeamSide.Enemy, "敵方陣營（左列前排）"));
 
-        // Commander Bar
-        var cmdPanel = new PanelContainer();
-        arenaColumn.AddChild(cmdPanel);
+        // Commander Bar (shown only during active combat, hidden in prep)
+        _commanderPanel = new PanelContainer { Visible = false };
+        arenaColumn.AddChild(_commanderPanel);
         _commanderBar = new HBoxContainer();
         _commanderBar.AddThemeConstantOverride("separation", 8);
-        cmdPanel.AddChild(_commanderBar);
+        _commanderPanel.AddChild(_commanderBar);
 
         _pauseBtn = new Button { Text = "暫停" };
         _pauseBtn.Pressed += () =>
@@ -948,6 +953,7 @@ public partial class Main : Control
         _battleModeRoot.Visible = tabIndex == 4;
         _battleToolbarPanel.Visible = tabIndex == 4;
         _formationDescLabel.Visible = tabIndex == 4;
+        _commanderPanel.Visible = tabIndex == 4 && _inBattle;
         _forecastLabel.Visible = tabIndex == 4 && !_inBattle && _isCampaignPrepMode;
         _liveBattleStatusLabel.Visible = tabIndex == 4 && _inBattle;
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
@@ -1163,6 +1169,7 @@ public partial class Main : Control
         _tickAccumulator = 0.0;
         _liveSynergyCount = 0;
         _liveBattleStatusLabel.Visible = true;
+        _commanderPanel.Visible = true;
         _pauseBtn.Text = "暫停";
         _startStopBtn.Text = "返回布陣";
         _stageOption.Disabled = true;
@@ -1224,10 +1231,10 @@ public partial class Main : Control
             foreach (var row in rowOrder)
             {
                 var card = new UnitCardView();
+                grid.AddChild(card);
                 card.Initialize(side, row, col);
                 card.SlotClicked += OnSlotClicked;
                 _cardGrid[(side, row, col)] = card;
-                grid.AddChild(card);
             }
         }
 
@@ -1251,18 +1258,21 @@ public partial class Main : Control
         {
             var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == c.CurrentWave);
             var eForm = _catalog.GetFormation(waveDef.EnemyTeam.FormationId);
-            _formationDescLabel.Text = $"【實戰布陣 · 大劫】{waveDef.Title}（點選弟子換位後按開戰） | 我方【{pForm.Name}】 vs 敵方【{eForm.Name}】";
+            _formationDescLabel.Text =
+                $"【實戰布陣 · 大劫】{waveDef.Title}  |  我方【{pForm.Name}】：{pForm.Description}  vs  敵方【{eForm.Name}】：{eForm.Description}";
         }
         else if (_isCampaignPrepMode && _activeMission is not null)
         {
             var eForm = _catalog.GetFormation(_activeMission.EnemyTeam.FormationId);
-            _formationDescLabel.Text = $"【實戰布陣 · 委託】{_activeMission.Title}（點選弟子換位後按開戰） | 我方【{pForm.Name}】 vs 敵方【{eForm.Name}】";
+            _formationDescLabel.Text =
+                $"【實戰布陣 · 委託】{_activeMission.Title}  |  我方【{pForm.Name}】：{pForm.Description}  vs  敵方【{eForm.Name}】：{eForm.Description}";
         }
         else
         {
             var stage = _catalog.Stages[_stageIndex];
             var eForm = _catalog.GetFormation(stage.EnemyTeam.FormationId);
-            _formationDescLabel.Text = $"我方陣法【{pForm.Name}】：{pForm.Description}   |   敵方【{stage.Name} · {eForm.Name}】：{stage.Description}";
+            _formationDescLabel.Text =
+                $"我方陣法【{pForm.Name}】：{pForm.Description}   |   敵方【{stage.Name} · {eForm.Name}】：{eForm.Description}";
         }
     }
 
@@ -1459,6 +1469,7 @@ public partial class Main : Control
         _inBattle = false;
         _sim = null;
         _liveBattleStatusLabel.Visible = false;
+        _commanderPanel.Visible = false;
         _startStopBtn.Text = "開始演武";
         _stageOption.Disabled = false;
         _formationOption.Disabled = false;
@@ -1540,8 +1551,19 @@ public partial class Main : Control
                     if (animate && _runtimeCardMap.TryGetValue(syn.UnitId, out var synCard))
                     {
                         synCard.SpawnFloatingText(syn.LabelText, ThemeHelper.GoldAccent, large: true);
-                        var synTargetCard = _runtimeCardMap.Values.FirstOrDefault(c => c.Team != synCard.Team && c.Visible);
-                        if (synTargetCard is not null)
+                        UnitCardView? synTargetCard = null;
+                        if (!string.IsNullOrEmpty(syn.TargetId) && _runtimeCardMap.TryGetValue(syn.TargetId, out var directTarget) && directTarget.Visible)
+                        {
+                            synTargetCard = directTarget;
+                        }
+                        else if (_sim is not null)
+                        {
+                            var livingOpponent = (synCard.Team == TeamSide.Player ? _sim.EnemyUnits : _sim.PlayerUnits)
+                                .FirstOrDefault(u => u.IsAlive);
+                            if (livingOpponent is not null && _runtimeCardMap.TryGetValue(livingOpponent.RuntimeId, out var fallbackCard) && fallbackCard.Visible)
+                                synTargetCard = fallbackCard;
+                        }
+                        if (synTargetCard is not null && synTargetCard != synCard)
                             SpawnSwordQiLine(synCard, synTargetCard, ThemeHelper.GoldAccent);
                     }
                     break;

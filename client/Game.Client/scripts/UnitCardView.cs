@@ -11,6 +11,7 @@ public partial class UnitCardView : PanelContainer
     public int Row { get; private set; }
     public int Col { get; private set; }
     public string? RuntimeId { get; private set; }
+    public bool IsDead => _isDead;
 
     public event Action<TeamSide, int, int>? SlotClicked;
 
@@ -30,7 +31,8 @@ public partial class UnitCardView : PanelContainer
     private bool _selected;
     private bool _occupied;
     private bool _isDead;
-    private int _floatLane;
+    private int _tagLane;
+    private int _numLane;
     private Vector2 _basePosition;
     private Color _teamBorder;
 
@@ -110,7 +112,9 @@ public partial class UnitCardView : PanelContainer
 
         _emptyLabel = new Label
         {
-            Text = row == 0 ? "前排空位\n(點選換位)" : "後排空位\n(點選換位)",
+            Text = team == TeamSide.Player
+                ? (row == 0 ? "前排空位\n(點選換位)" : "後排空位\n(點選換位)")
+                : (row == 0 ? "前排空位" : "後排空位"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             SizeFlagsVertical = SizeFlags.ExpandFill,
@@ -291,8 +295,8 @@ public partial class UnitCardView : PanelContainer
         var lbl = new Label
         {
             Text = text,
-            TopLevel = false,
-            ZIndex = 20,
+            TopLevel = true,
+            ZIndex = 30,
             MouseFilter = MouseFilterEnum.Ignore,
             HorizontalAlignment = HorizontalAlignment.Center
         };
@@ -300,17 +304,40 @@ public partial class UnitCardView : PanelContainer
         lbl.AddThemeColorOverride("font_color", color);
         lbl.AddThemeColorOverride("font_outline_color", Colors.Black);
         lbl.AddThemeConstantOverride("outline_size", 4);
-        var lane = _floatLane;
-        _floatLane = (_floatLane + 1) % 4;
-        var xFrac = (lane % 2 == 0) ? 0.12f : 0.48f;
-        var yBase = (large ? 8f : 24f) + lane * 26f;
-        lbl.Position = new Vector2(Size.X * xFrac, yBase);
+
+        Vector2 localPos;
+        if (large)
+        {
+            // Dedicated top band for synergy / reaction / guard-break tags (2 non-overlapping rows).
+            var lane = _tagLane;
+            _tagLane = (_tagLane + 1) % 2;
+            var tagWidth = Math.Max(Size.X - 16f, 120f);
+            lbl.CustomMinimumSize = new Vector2(tagWidth, 0);
+            lbl.Size = new Vector2(tagWidth, 26f);
+            localPos = new Vector2(8f, 12f + lane * 26f);
+        }
+        else
+        {
+            // Dedicated lower band for damage / heal numbers (3 staggered rows x 2 columns).
+            var lane = _numLane;
+            _numLane = (_numLane + 1) % 3;
+            var colWidth = Math.Max(Size.X * 0.44f, 96f);
+            var localX = (lane % 2 == 0) ? 10f : Math.Max(10f, Size.X - colWidth - 10f);
+            lbl.CustomMinimumSize = new Vector2(colWidth, 0);
+            lbl.Size = new Vector2(colWidth, 22f);
+            localPos = new Vector2(localX, 72f + lane * 28f);
+        }
+
+        // TopLevel = true prevents PanelContainer from overriding Position/Size during layout sorting.
+        lbl.GlobalPosition = GlobalPosition + localPos;
         AddChild(lbl);
 
+        var duration = large ? 0.90 : 0.72;
+        var rise = large ? 22f : 18f;
         var tween = CreateTween();
         tween.SetParallel(true);
-        tween.TweenProperty(lbl, "position:y", lbl.Position.Y - (large ? 52 : 34), large ? 0.95 : 0.7);
-        tween.TweenProperty(lbl, "modulate:a", 0.0f, large ? 0.95 : 0.7).SetDelay(0.2);
+        tween.TweenProperty(lbl, "global_position:y", lbl.GlobalPosition.Y - rise, duration);
+        tween.TweenProperty(lbl, "modulate:a", 0.0f, duration).SetDelay(0.2);
         tween.Chain().TweenCallback(Callable.From(() =>
         {
             if (IsInstanceValid(lbl)) lbl.QueueFree();
