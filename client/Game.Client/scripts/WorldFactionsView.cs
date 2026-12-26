@@ -12,11 +12,16 @@ public partial class WorldFactionsView : Control
     public event Action? PlayCrisisWaveRequested;
 
     private CampaignEngine _engine = null!;
+    private NarrativeCatalog _narrativeCatalog = null!;
     private GameState _state = null!;
     private DiscipleProgressionService _progService = null!;
+    private string _selectedNodeId = "player_sect";
 
+    private WorldMapCanvas _mapCanvas = null!;
+    private Label _nodeTitleLabel = null!;
+    private Label _nodeDescLabel = null!;
+    private HBoxContainer _nodeActionsRow = null!;
     private VBoxContainer _missionList = null!;
-    private VBoxContainer _factionList = null!;
     private PanelContainer _crisisBox = null!;
     private Label _crisisLabel = null!;
     private Button _crisisFightBtn = null!;
@@ -30,11 +35,13 @@ public partial class WorldFactionsView : Control
         BuildUi();
     }
 
-    public void Initialize(CampaignEngine engine, DiscipleProgressionService progService, GameState state)
+    public void Initialize(CampaignEngine engine, NarrativeCatalog narrativeCatalog, DiscipleProgressionService progService, GameState state)
     {
         _engine = engine;
+        _narrativeCatalog = narrativeCatalog;
         _progService = progService;
         _state = state;
+        _selectedNodeId = "player_sect";
         RefreshAll();
     }
 
@@ -57,13 +64,13 @@ public partial class WorldFactionsView : Control
 
         // Crisis Banner
         _crisisBox = new PanelContainer();
-        _crisisBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2A1B1E"), ThemeHelper.EnemyAccent, 2, 8, 12));
+        _crisisBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2A1B1E"), ThemeHelper.EnemyAccent, 2, 8, 10));
         root.AddChild(_crisisBox);
         var cRow = new HBoxContainer();
         cRow.AddThemeConstantOverride("separation", 10);
         _crisisBox.AddChild(cRow);
         _crisisLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _crisisLabel.AddThemeFontSizeOverride("font_size", 15);
+        _crisisLabel.AddThemeFontSizeOverride("font_size", 14);
         cRow.AddChild(_crisisLabel);
         _crisisTriggerBtn = new Button { Text = "提前引發大劫" };
         _crisisTriggerBtn.Pressed += () =>
@@ -74,11 +81,11 @@ public partial class WorldFactionsView : Control
             StateChanged?.Invoke();
         };
         cRow.AddChild(_crisisTriggerBtn);
-        _crisisFightBtn = ThemeHelper.CreateAccentButton("迎戰大劫波次", ThemeHelper.EnemyAccent, Color.FromHtml("#4A2024"), 15);
+        _crisisFightBtn = ThemeHelper.CreateAccentButton("迎戰大劫波次", ThemeHelper.EnemyAccent, Color.FromHtml("#4A2024"), 14);
         _crisisFightBtn.Pressed += () => PlayCrisisWaveRequested?.Invoke();
         cRow.AddChild(_crisisFightBtn);
 
-        _feedbackLabel = new Label { Text = "選擇委託可「親臨演武」手操觀戰，或「一鍵戰報快算」快速推進。" };
+        _feedbackLabel = new Label { Text = "點擊地圖節點可查看門派外交與分舵；選擇委託可先進入「實戰布陣」再開戰。" };
         _feedbackLabel.AddThemeFontSizeOverride("font_size", 13);
         _feedbackLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         root.AddChild(_feedbackLabel);
@@ -87,14 +94,48 @@ public partial class WorldFactionsView : Control
         cols.AddThemeConstantOverride("separation", 12);
         root.AddChild(cols);
 
-        // Left: Mission Board
-        var mPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        cols.AddChild(mPanel);
+        // Left: Interactive Kyushu World Map
+        var mapPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.45f, SizeFlagsVertical = SizeFlags.ExpandFill };
+        mapPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#151921"), ThemeHelper.BorderSubtle, 2, 10, 6));
+        cols.AddChild(mapPanel);
+        _mapCanvas = new WorldMapCanvas();
+        _mapCanvas.NodeSelected += nodeId =>
+        {
+            _selectedNodeId = nodeId;
+            RefreshSelectedNodePanel();
+        };
+        mapPanel.AddChild(_mapCanvas);
+
+        // Right: Selected Node Detail + Mission Board
+        var rightCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.0f, SizeFlagsVertical = SizeFlags.ExpandFill };
+        rightCol.AddThemeConstantOverride("separation", 10);
+        cols.AddChild(rightCol);
+
+        var nodePanel = new PanelContainer();
+        nodePanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.PlayerAccent, 1, 8, 12));
+        rightCol.AddChild(nodePanel);
+        var nodeVBox = new VBoxContainer();
+        nodeVBox.AddThemeConstantOverride("separation", 6);
+        nodePanel.AddChild(nodeVBox);
+        _nodeTitleLabel = new Label { Text = "" };
+        _nodeTitleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _nodeTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        nodeVBox.AddChild(_nodeTitleLabel);
+        _nodeDescLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _nodeDescLabel.AddThemeFontSizeOverride("font_size", 13);
+        _nodeDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        nodeVBox.AddChild(_nodeDescLabel);
+        _nodeActionsRow = new HBoxContainer();
+        _nodeActionsRow.AddThemeConstantOverride("separation", 8);
+        nodeVBox.AddChild(_nodeActionsRow);
+
+        var mPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        rightCol.AddChild(mPanel);
         var mVBox = new VBoxContainer();
-        mVBox.AddThemeConstantOverride("separation", 8);
+        mVBox.AddThemeConstantOverride("separation", 6);
         mPanel.AddChild(mVBox);
         var mTitle = new Label { Text = "江湖委託板" };
-        mTitle.AddThemeFontSizeOverride("font_size", 18);
+        mTitle.AddThemeFontSizeOverride("font_size", 16);
         mTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         mVBox.AddChild(mTitle);
         var mScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -102,27 +143,11 @@ public partial class WorldFactionsView : Control
         _missionList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _missionList.AddThemeConstantOverride("separation", 8);
         mScroll.AddChild(_missionList);
-
-        // Right: Factions & Branches
-        var fPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        cols.AddChild(fPanel);
-        var fVBox = new VBoxContainer();
-        fVBox.AddThemeConstantOverride("separation", 8);
-        fPanel.AddChild(fVBox);
-        var fTitle = new Label { Text = "八大江湖門派與分舵自治" };
-        fTitle.AddThemeFontSizeOverride("font_size", 18);
-        fTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
-        fVBox.AddChild(fTitle);
-        var fScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        fVBox.AddChild(fScroll);
-        _factionList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _factionList.AddThemeConstantOverride("separation", 6);
-        fScroll.AddChild(_factionList);
     }
 
     public void RefreshAll()
     {
-        if (_state is null) return;
+        if (_state is null || _narrativeCatalog is null) return;
 
         var crisis = _state.World.Crisis;
         if (crisis is not null)
@@ -130,7 +155,7 @@ public partial class WorldFactionsView : Control
             if (crisis.Resolved)
             {
                 _crisisLabel.Text = crisis.Victory
-                    ? "【終局勝利】血煞浩劫已平，青嵐劍派榮登武林盟主！"
+                    ? "【終局勝利】血煞浩劫已平，本門榮登武林盟主！"
                     : "【終局失敗】血煞浩劫席捲中原，門派重創。";
                 _crisisTriggerBtn.Visible = false;
                 _crisisFightBtn.Visible = false;
@@ -143,21 +168,25 @@ public partial class WorldFactionsView : Control
             }
             else
             {
-                _crisisLabel.Text = $"終局大劫【{crisis.Name}】尚未爆發（聲望達 200 或進入第 3 年自動觸發）。";
+                _crisisLabel.Text = $"終局大劫【{crisis.Name}】尚未爆發（聲望達 200 或第 3 年自動觸發）。圖示：⚔委託 / ★分舵";
                 _crisisTriggerBtn.Visible = true;
                 _crisisFightBtn.Visible = false;
             }
         }
 
+        _mapCanvas.Bind(_narrativeCatalog, _state, _selectedNodeId);
+        RefreshSelectedNodePanel();
+
         // Missions
         ClearChildren(_missionList);
         foreach (var m in _state.World.MissionOffers)
         {
+            var isHighlighted = m.FactionId == _selectedNodeId;
             var box = new PanelContainer();
             box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
-                ThemeHelper.PanelAlt,
-                m.IsLethal ? ThemeHelper.EnemyAccent : ThemeHelper.BorderSubtle,
-                m.IsLethal ? 2 : 1, 8, 10));
+                isHighlighted ? Color.FromHtml("#2B3445") : ThemeHelper.PanelAlt,
+                m.IsLethal ? ThemeHelper.EnemyAccent : (isHighlighted ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle),
+                m.IsLethal || isHighlighted ? 2 : 1, 8, 10));
             var v = new VBoxContainer();
             v.AddThemeConstantOverride("separation", 4);
             box.AddChild(v);
@@ -166,11 +195,15 @@ public partial class WorldFactionsView : Control
             {
                 Text = $"{m.Title}" + (m.IsLethal ? "  【生死戰】" : "") + (m.Completed ? "  (已完成)" : "")
             };
-            top.AddThemeFontSizeOverride("font_size", 16);
+            top.AddThemeFontSizeOverride("font_size", 15);
             top.AddThemeColorOverride("font_color", m.IsLethal ? ThemeHelper.BleedRed : ThemeHelper.GoldAccent);
             v.AddChild(top);
 
-            var desc = new Label { Text = $"{m.Description}\n推薦戰力：{m.RecommendedPower} | 獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            var desc = new Label
+            {
+                Text = $"{m.Description}\n推薦戰力：{m.RecommendedPower} | 獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹",
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
+            };
             desc.AddThemeFontSizeOverride("font_size", 12);
             desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             v.AddChild(desc);
@@ -179,7 +212,7 @@ public partial class WorldFactionsView : Control
             btns.AddThemeConstantOverride("separation", 8);
             v.AddChild(btns);
 
-            var playBtn = ThemeHelper.CreateAccentButton("親臨演武", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
+            var playBtn = ThemeHelper.CreateAccentButton("親臨演武（先布陣）", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
             playBtn.Disabled = m.Completed;
             var captured = m;
             playBtn.Pressed += () => PlayMissionRequested?.Invoke(captured);
@@ -203,56 +236,46 @@ public partial class WorldFactionsView : Control
 
             _missionList.AddChild(box);
         }
+    }
 
-        // Factions
-        ClearChildren(_factionList);
-        foreach (var f in _state.World.Factions)
+    private void RefreshSelectedNodePanel()
+    {
+        ClearChildren(_nodeActionsRow);
+        if (_state is null || _narrativeCatalog is null) return;
+
+        if (_selectedNodeId == "player_sect")
         {
-            var hasBranch = _state.World.Branches.Any(b => b.FactionId == f.Id);
-            var box = new PanelContainer();
-            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, hasBranch ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle, 1, 6, 8));
-            var v = new VBoxContainer();
-            v.AddThemeConstantOverride("separation", 3);
-            box.AddChild(v);
-
-            var top = new HBoxContainer();
-            v.AddChild(top);
-            var name = new Label
-            {
-                Text = $"{f.Name} [{f.Alignment} · {f.StyleTag}]  關係 {f.Relation}" + (hasBranch ? " ★已設分舵" : "") + (f.Defeated ? " (已重創)" : ""),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill
-            };
-            name.AddThemeFontSizeOverride("font_size", 14);
-            top.AddChild(name);
-
-            var giftBtn = new Button { Text = "贈禮 (120銀)" };
-            var fid = f.Id;
-            giftBtn.Pressed += () =>
-            {
-                var r = _engine.GiftFaction(_state, fid);
-                _feedbackLabel.Text = r.Message;
-                RefreshAll();
-                StateChanged?.Invoke();
-            };
-            top.AddChild(giftBtn);
-
-            var brBtn = new Button { Text = hasBranch ? "已有分舵" : "設分舵 (300銀)", Disabled = hasBranch };
-            brBtn.Pressed += () =>
-            {
-                var r = _engine.EstablishBranch(_state, fid);
-                _feedbackLabel.Text = r.Message;
-                RefreshAll();
-                StateChanged?.Invoke();
-            };
-            top.AddChild(brBtn);
-
-            var desc = new Label { Text = f.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            desc.AddThemeFontSizeOverride("font_size", 12);
-            desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
-            v.AddChild(desc);
-
-            _factionList.AddChild(box);
+            _nodeTitleLabel.Text = $"【本門】{_state.Sect.Name}";
+            _nodeDescLabel.Text = $"位階：{CampaignEngine.GetSectTierDisplayName(_state.Sect.Tier)}  |  已設分舵：{_state.World.Branches.Count} 處\n點擊地圖上其他門派節點可查看外交、贈禮或設立分舵。";
+            return;
         }
+
+        var fac = _state.World.Factions.FirstOrDefault(f => f.Id == _selectedNodeId);
+        if (fac is null) return;
+        var hasBranch = _state.World.Branches.Any(b => b.FactionId == fac.Id);
+
+        _nodeTitleLabel.Text = $"{fac.Name} [{fac.Alignment} · {fac.StyleTag}]";
+        _nodeDescLabel.Text = $"關係：{fac.Relation}  |  勢力強度：{fac.Power}  |  {(hasBranch ? "★已設分舵（月進貢+95銀/+8聲望）" : "未設分舵")}\n{fac.Description}";
+
+        var giftBtn = new Button { Text = "贈禮交好 (120銀)" };
+        giftBtn.Pressed += () =>
+        {
+            var r = _engine.GiftFaction(_state, fac.Id);
+            _feedbackLabel.Text = r.Message;
+            RefreshAll();
+            StateChanged?.Invoke();
+        };
+        _nodeActionsRow.AddChild(giftBtn);
+
+        var brBtn = new Button { Text = hasBranch ? "已有分舵" : "設立分舵 (300銀)", Disabled = hasBranch };
+        brBtn.Pressed += () =>
+        {
+            var r = _engine.EstablishBranch(_state, fac.Id);
+            _feedbackLabel.Text = r.Message;
+            RefreshAll();
+            StateChanged?.Invoke();
+        };
+        _nodeActionsRow.AddChild(brBtn);
     }
 
     private List<BattleSlotPick> BuildDefaultAlivePicks()

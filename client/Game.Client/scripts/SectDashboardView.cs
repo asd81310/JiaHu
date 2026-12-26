@@ -9,6 +9,7 @@ public partial class SectDashboardView : Control
     public event Action? StateChanged;
     public event Action? SaveRequested;
     public event Action? LoadRequested;
+    public event Action? TriggerQiyuRequested;
 
     private ProgressionCatalog _progCatalog = null!;
     private WorldCatalog _worldCatalog = null!;
@@ -20,6 +21,8 @@ public partial class SectDashboardView : Control
     private VBoxContainer _recruitList = null!;
     private RichTextLabel _chronicleLog = null!;
     private OptionButton _craftOption = null!;
+    private OptionButton _fusionDiscOption = null!;
+    private LineEdit _fusionNameInput = null!;
     private Label _statusBanner = null!;
     private Button _advanceBtn = null!;
 
@@ -75,6 +78,10 @@ public partial class SectDashboardView : Control
         _statusBanner.AddThemeFontSizeOverride("font_size", 14);
         _statusBanner.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         stripRow.AddChild(_statusBanner);
+
+        var qiyuBtn = new Button { Text = "江湖探訪（奇遇）" };
+        qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
+        stripRow.AddChild(qiyuBtn);
 
         var saveBtn = new Button { Text = "儲存進度" };
         saveBtn.Pressed += () => SaveRequested?.Invoke();
@@ -169,6 +176,28 @@ public partial class SectDashboardView : Control
         var scrollBtn = new Button { Text = "解鎖秘籍 (2殘卷)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scrollBtn.Pressed += () => Notify(_engine.UnlockManualFromScrolls(_state));
         utilRow.AddChild(scrollBtn);
+
+        // Slice 7: Level-5 Custom Skill Fusion Panel
+        var fuseBox = new PanelContainer();
+        fuseBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 1, 6, 8));
+        rVBox.AddChild(fuseBox);
+        var fuseVBox = new VBoxContainer();
+        fuseVBox.AddThemeConstantOverride("separation", 4);
+        fuseBox.AddChild(fuseVBox);
+        var fuseTitle = new Label { Text = "滿層武學融會自創（主外功Lv5 + 輔武學Lv3+ / 2殘卷+250銀）" };
+        fuseTitle.AddThemeFontSizeOverride("font_size", 12);
+        fuseTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        fuseVBox.AddChild(fuseTitle);
+        var fuseRow = new HBoxContainer();
+        fuseRow.AddThemeConstantOverride("separation", 6);
+        fuseVBox.AddChild(fuseRow);
+        _fusionDiscOption = new OptionButton { CustomMinimumSize = new Vector2(110, 0) };
+        fuseRow.AddChild(_fusionDiscOption);
+        _fusionNameInput = new LineEdit { PlaceholderText = "自創絕學名稱", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        fuseRow.AddChild(_fusionNameInput);
+        var fuseBtn = new Button { Text = "融會自創" };
+        fuseBtn.Pressed += TryFuseCustomSkill;
+        fuseRow.AddChild(fuseBtn);
 
         var recTitle = new Label { Text = "招募名冊（月初刷新）" };
         recTitle.AddThemeFontSizeOverride("font_size", 15);
@@ -287,6 +316,10 @@ public partial class SectDashboardView : Control
         }
 
         // Recruits
+        _fusionDiscOption.Clear();
+        foreach (var d in _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
+            _fusionDiscOption.AddItem(d.Name);
+
         ClearChildren(_recruitList);
         if (_state.World.RecruitCandidates.Count == 0)
         {
@@ -318,6 +351,16 @@ public partial class SectDashboardView : Control
         {
             _chronicleLog.AppendText($"• {line}\n");
         }
+    }
+
+    private void TryFuseCustomSkill()
+    {
+        var alive = _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead).ToList();
+        if (_fusionDiscOption.Selected < 0 || _fusionDiscOption.Selected >= alive.Count) return;
+        var disc = alive[_fusionDiscOption.Selected];
+        var primary = disc.LearnedSkills.Values.FirstOrDefault(s => s.Level >= 5)?.SkillId ?? disc.Loadout.ActiveSkillId;
+        var secondary = disc.LearnedSkills.Values.FirstOrDefault(s => s.SkillId != primary && s.Level >= 3)?.SkillId ?? disc.Loadout.InternalArtId;
+        Notify(_engine.FuseCustomSkill(_state, disc.Id, primary, secondary, _fusionNameInput.Text));
     }
 
     private void Notify(CampaignActionResult res)

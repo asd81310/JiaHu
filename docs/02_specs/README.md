@@ -14,6 +14,10 @@
 | **Slice 2** | [02_battle_campaign_bridge.spec.md](02_battle_campaign_bridge.spec.md) | Implemented | 正式弟子上陣編譯、戰後實戰感悟／掉落／輕重傷回寫 |
 | **Slice 3** | [03_sect_economy_loop.spec.md](03_sect_economy_loop.spec.md) | Implemented | 旬／月排程、6 大核心堂口、招募、療傷、自創融會與存檔循環 |
 | **Slice 4** | [04_world_factions_endgame.spec.md](04_world_factions_endgame.spec.md) | Implemented | 8 門派動態江湖、一鍵戰報快算、分舵自治與三波終局武林大劫 |
+| **Slice 5** | [05_opening_and_origins.spec.md](05_opening_and_origins.spec.md) | Implemented | 程式化水墨開場主選單與三種開宗立派出身 |
+| **Slice 6** | [06_world_map.spec.md](06_world_map.spec.md) | Implemented | 互動式九州江湖大地圖（9 節點、分舵旗幟、委託與大劫動態視覺） |
+| **Slice 7** | [07_qiyu_events_and_fusion.spec.md](07_qiyu_events_and_fusion.spec.md) | Implemented | 8 則資料驅動奇遇事件、特質檢定彈窗與滿層自創融會 UI |
+| **Slice 8** | [08_battle_polish.spec.md](08_battle_polish.spec.md) | Implemented | 戰役實戰布陣換位、行動條、三軌防重疊飄字、劍氣閃線與流血計次修正 |
 
 ## 建議規格檔模板
 

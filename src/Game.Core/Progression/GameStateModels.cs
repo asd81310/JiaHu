@@ -46,6 +46,7 @@ public sealed class EquipmentItemState
 public sealed class SectState
 {
     public string Name { get; set; } = "";
+    public string OriginId { get; set; } = "ori_orthodox";
     public SectTier Tier { get; set; } = SectTier.Unranked;
     public SectResources Resources { get; set; } = new();
     public Dictionary<string, HallState> Halls { get; set; } = new(StringComparer.Ordinal);
@@ -175,6 +176,8 @@ public sealed class WorldState
     public List<RecruitCandidateState> RecruitCandidates { get; set; } = [];
     public List<BranchState> Branches { get; set; } = [];
     public EndgameCrisisState? Crisis { get; set; }
+    public string? PendingQiyuEventId { get; set; }
+    public List<string> SeenQiyuEventIds { get; set; } = [];
     public List<string> ChronicleLog { get; set; } = [];
     public int NextIdCounter { get; set; } = 100;
 }

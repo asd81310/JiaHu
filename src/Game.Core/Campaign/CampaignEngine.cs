@@ -64,6 +64,183 @@ public sealed class CampaignEngine(
         return state;
     }
 
+    public GameState CreateNewCampaignWithOrigin(
+        NarrativeCatalog narrativeCatalog,
+        string sectName,
+        string originId,
+        int? seedOverride = null)
+    {
+        var state = CreateNewCampaign(seedOverride);
+        var origin = narrativeCatalog.GetOrigin(originId);
+
+        state.Sect.Name = string.IsNullOrWhiteSpace(sectName) ? state.Sect.Name : sectName.Trim();
+        state.Sect.OriginId = origin.Id;
+        state.Sect.Resources.Silver += origin.SilverBonus;
+        state.Sect.Resources.Ore += origin.OreBonus;
+        state.Sect.Resources.Herb += origin.HerbBonus;
+        state.Sect.Resources.ManualScroll += origin.ManualScrollBonus;
+        state.Sect.Resources.BreakthroughPills += origin.PillBonus;
+        state.Sect.Resources.Reputation += origin.ReputationBonus;
+
+        if (origin.StartingLibraryLevel > 1 && state.Sect.Halls.TryGetValue("LibraryHall", out var lib))
+        {
+            lib.Level = Math.Max(lib.Level, origin.StartingLibraryLevel);
+        }
+
+        foreach (var manualId in origin.UnlockManualIds)
+        {
+            if (!state.Sect.UnlockedManualIds.Contains(manualId))
+            {
+                state.Sect.UnlockedManualIds.Add(manualId);
+            }
+        }
+
+        foreach (var eqDefId in origin.GrantEquipmentDefIds)
+        {
+            state.Sect.InventoryItems.Add(new EquipmentItemState
+            {
+                InstanceId = $"item_{state.World.NextIdCounter++}_{eqDefId}",
+                EquipmentDefId = eqDefId
+            });
+        }
+
+        if (origin.AllDisciplesRealmExpBonus > 0)
+        {
+            foreach (var d in state.Disciples)
+            {
+                d.RealmExp += origin.AllDisciplesRealmExpBonus;
+            }
+        }
+
+        foreach (var f in state.World.Factions)
+        {
+            if (f.Alignment == "正道")
+                f.Relation = Math.Clamp(f.Relation + origin.OrthodoxRelationDelta, -100, 100);
+            else if (f.Alignment is "魔道" or "邪道")
+                f.Relation = Math.Clamp(f.Relation + origin.EvilRelationDelta, -100, 100);
+        }
+
+        UpdateSectTier(state);
+        state.World.ChronicleLog.Clear();
+        AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】以《{origin.Name}》開宗立派——{origin.Tagline}！");
+        return state;
+    }
+
+    public QiyuEventDef? TryTriggerRandomQiyu(GameState state, NarrativeCatalog narrativeCatalog, Random rng, bool force = false)
+    {
+        if (narrativeCatalog.QiyuEvents.Count == 0) return null;
+        if (!force && state.World.PendingQiyuEventId is not null)
+        {
+            return narrativeCatalog.GetQiyuEvent(state.World.PendingQiyuEventId);
+        }
+
+        var unseen = narrativeCatalog.QiyuEvents
+            .Where(q => !state.World.SeenQiyuEventIds.Contains(q.Id))
+            .ToList();
+        var pool = unseen.Count > 0 ? unseen : narrativeCatalog.QiyuEvents;
+        var chosen = pool[rng.Next(pool.Count)];
+        state.World.PendingQiyuEventId = chosen.Id;
+        return chosen;
+    }
+
+    public bool CanSelectQiyuChoice(GameState state, QiyuChoiceDef choice, out string? failReason)
+    {
+        var req = choice.Requirement;
+        if (req.MinSilver > 0 && state.Sect.Resources.Silver < req.MinSilver)
+        {
+            failReason = $"銀兩不足（需 {req.MinSilver}）";
+            return false;
+        }
+
+        if (req.MinReputation > 0 && state.Sect.Resources.Reputation < req.MinReputation)
+        {
+            failReason = $"聲望不足（需 {req.MinReputation}）";
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(req.RequiredTraitId))
+        {
+            var hasTrait = state.Disciples.Any(d => d.InjuryStatus != InjuryStatus.Dead && d.TraitIds.Contains(req.RequiredTraitId));
+            if (!hasTrait)
+            {
+                var traitName = progCatalog.GetTrait(req.RequiredTraitId).Name;
+                failReason = $"門下無【{traitName}】特質弟子";
+                return false;
+            }
+        }
+
+        failReason = null;
+        return true;
+    }
+
+    public CampaignActionResult ResolveQiyuChoice(
+        GameState state,
+        NarrativeCatalog narrativeCatalog,
+        string eventId,
+        int choiceIndex)
+    {
+        var ev = narrativeCatalog.QiyuEvents.FirstOrDefault(q => q.Id == eventId);
+        if (ev is null) return CampaignActionResult.Fail("找不到指定奇遇事件。");
+        if (choiceIndex < 0 || choiceIndex >= ev.Choices.Count) return CampaignActionResult.Fail("無效的奇遇選項。");
+
+        var choice = ev.Choices[choiceIndex];
+        if (!CanSelectQiyuChoice(state, choice, out var failReason))
+            return CampaignActionResult.Fail(failReason ?? "不符合選項條件。");
+
+        var o = choice.Outcome;
+        var r = state.Sect.Resources;
+        r.Silver = Math.Max(0, r.Silver + o.SilverDelta);
+        r.Ore = Math.Max(0, r.Ore + o.OreDelta);
+        r.Herb = Math.Max(0, r.Herb + o.HerbDelta);
+        r.ManualScroll = Math.Max(0, r.ManualScroll + o.ManualScrollDelta);
+        r.BreakthroughPills = Math.Max(0, r.BreakthroughPills + o.PillDelta);
+        r.Reputation = Math.Max(0, r.Reputation + o.ReputationDelta);
+
+        if (o.AllRealmExpDelta != 0)
+        {
+            foreach (var d in state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
+            {
+                d.RealmExp = Math.Max(0, d.RealmExp + o.AllRealmExpDelta);
+            }
+        }
+
+        if (o.HealAllDecades > 0)
+        {
+            foreach (var d in state.Disciples.Where(x => x.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury))
+            {
+                d.InjuryDecadesLeft = Math.Max(0, d.InjuryDecadesLeft - o.HealAllDecades);
+                if (d.InjuryDecadesLeft == 0) d.InjuryStatus = InjuryStatus.Healthy;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(o.GrantEquipmentDefId))
+        {
+            state.Sect.InventoryItems.Add(new EquipmentItemState
+            {
+                InstanceId = $"item_{state.World.NextIdCounter++}_{o.GrantEquipmentDefId}",
+                EquipmentDefId = o.GrantEquipmentDefId
+            });
+        }
+
+        if (!string.IsNullOrEmpty(o.TargetFactionId) && o.RelationDelta != 0)
+        {
+            var fac = state.World.Factions.FirstOrDefault(f => f.Id == o.TargetFactionId);
+            if (fac is not null) fac.Relation = Math.Clamp(fac.Relation + o.RelationDelta, -100, 100);
+        }
+
+        state.World.PendingQiyuEventId = null;
+        if (!state.World.SeenQiyuEventIds.Contains(eventId))
+        {
+            state.World.SeenQiyuEventIds.Add(eventId);
+        }
+
+        UpdateSectTier(state);
+        CheckCrisisTrigger(state);
+        var logMsg = $"【奇遇 · {ev.Title}】{o.ResultText}";
+        AddChronicle(state, logMsg);
+        return CampaignActionResult.Ok(o.ResultText, logMsg);
+    }
+
     public void RestoreCustomSkillsToCatalog(GameState state)
     {
         foreach (var custom in state.Sect.CustomActiveSkills)
@@ -457,7 +634,7 @@ public sealed class CampaignEngine(
         return outcome;
     }
 
-    public DecadeResolutionReport AdvanceDecade(GameState state)
+    public DecadeResolutionReport AdvanceDecade(GameState state, NarrativeCatalog? narrativeCatalog = null)
     {
         var logs = new List<string>();
         var rng = new Random(state.CampaignSeed + state.Clock.Year * 37 + state.Clock.Month * 13 + state.Clock.Decade * 5);
@@ -576,6 +753,17 @@ public sealed class CampaignEngine(
         }
 
         foreach (var l in logs) AddChronicle(state, l);
+
+        // Slice 7: 60% chance to trigger a branching Qiyu event each decade
+        if (narrativeCatalog is not null && state.Clock.Phase != CampaignPhase.GameOver && state.World.PendingQiyuEventId is null)
+        {
+            if (rng.Next(0, 100) < 60)
+            {
+                var qiyu = TryTriggerRandomQiyu(state, narrativeCatalog, rng);
+                if (qiyu is not null) logs.Add($"【奇遇觸發】{qiyu.Title}");
+            }
+        }
+
         return new DecadeResolutionReport(finishedYear, finishedMonth, finishedDecade, wasMonthEnd, logs);
     }
 

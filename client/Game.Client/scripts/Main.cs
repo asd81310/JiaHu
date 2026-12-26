@@ -13,6 +13,7 @@ public partial class Main : Control
     private GameCatalog _catalog = null!;
     private ProgressionCatalog _progCatalog = null!;
     private WorldCatalog _worldCatalog = null!;
+    private NarrativeCatalog _narrativeCatalog = null!;
     private DiscipleProgressionService _progService = null!;
     private BattleAdapter _battleAdapter = null!;
     private CampaignEngine _campaignEngine = null!;
@@ -21,7 +22,9 @@ public partial class Main : Control
 
     private MissionOfferState? _activeMission;
     private bool _activeCrisisWave;
+    private bool _isCampaignPrepMode;
     private List<BattleSlotPick>? _activeCampaignPicks;
+    private readonly List<SlotAssignment> _campaignPrepSlots = [];
     private readonly List<SlotAssignment> _playerSlots = [];
     private string _playerFormationId = "";
     private int _stageIndex;
@@ -63,6 +66,10 @@ public partial class Main : Control
     private PanelContainer _logPanel = null!;
     private ResultBreakdownPanel _resultPanel = null!;
 
+    private Control _appRoot = null!;
+    private TitleAndCreationView _titleView = null!;
+    private QiyuEventModal _qiyuModal = null!;
+    private Node2D _fxLayer = null!;
     private Control _battleModeRoot = null!;
     private PanelContainer _battleToolbarPanel = null!;
     private SectDashboardView _sectView = null!;
@@ -76,6 +83,7 @@ public partial class Main : Control
         _catalog = LoadCatalog();
         _progCatalog = LoadProgressionCatalog(_catalog);
         _worldCatalog = LoadWorldCatalog(_catalog, _progCatalog);
+        _narrativeCatalog = LoadNarrativeCatalog(_catalog, _progCatalog, _worldCatalog);
         _progService = new DiscipleProgressionService(_catalog, _progCatalog);
         _battleAdapter = new BattleAdapter(_catalog, _progCatalog, _progService);
         _campaignEngine = new CampaignEngine(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter);
@@ -84,11 +92,12 @@ public partial class Main : Control
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
         GD.Print($"JiaHu Slice01 progression loaded: {_progCatalog.Realms.Count} realms, {_progCatalog.Traits.Count} traits, {_progCatalog.EquipmentDefs.Count} equipment.");
         GD.Print($"JiaHu Slices02-04 world loaded: {_worldCatalog.Halls.Count} halls, {_worldCatalog.Factions.Count} factions, {_worldCatalog.MissionTemplates.Count} missions, {_worldCatalog.EndgameCrisis.Waves.Count} crisis waves.");
+        GD.Print($"JiaHu Slices05-07 narrative loaded: {_narrativeCatalog.Origins.Count} origins, {_narrativeCatalog.MapNodes.Count} map nodes, {_narrativeCatalog.QiyuEvents.Count} qiyu events.");
 
         BuildLayout();
         LoadPreset(_catalog.PlayerPresets[0]);
         RefreshPrepView();
-        SwitchTab(0);
+        ShowTitleOverlay(true);
 
         foreach (var arg in OS.GetCmdlineUserArgs())
         {
@@ -107,37 +116,55 @@ public partial class Main : Control
         {
             Directory.CreateDirectory(outDir);
 
-            // 1. Sect Dashboard initial
+            // 1. Title & Creation
+            ShowTitleOverlay(true);
+            _titleView.ShowCreation();
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "01_title_and_creation.png"));
+
+            // Start campaign with Origin
+            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, "青嵐劍派", "ori_orthodox", 20261226);
+            _sectView.BindState(_gameState);
+            _cultivationView.BindState(_gameState);
+            _worldView.BindState(_gameState);
+            ShowTitleOverlay(false);
             SwitchTab(0);
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "01_sect_dashboard.png"));
+            SaveScreenshot(Path.Combine(outDir, "02_sect_dashboard.png"));
 
-            // Mutate campaign state cleanly
-            _campaignEngine.UpgradeHall(_gameState, "CommerceHall");
-            _campaignEngine.AdvanceDecade(_gameState);
-            RefreshCampaignStateAcrossViews();
+            // 3. Qiyu Event Modal
+            var qiyu = _narrativeCatalog.GetQiyuEvent("qy_wandering_master");
+            _gameState.World.PendingQiyuEventId = qiyu.Id;
+            _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, qiyu);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "03_qiyu_modal.png"));
+            _campaignEngine.ResolveQiyuChoice(_gameState, _narrativeCatalog, qiyu.Id, 1);
+            _qiyuModal.Visible = false;
 
-            // 2. Disciple Cultivation after cultivating + training + equipping
+            // 4. Disciple Cultivation
             SwitchTab(1);
             var d0 = _gameState.Disciples[0];
             _progService.CultivateRealm(_gameState, d0.Id, 120);
             _progService.TrainSkill(_gameState, d0.Id, d0.Loadout.ActiveSkillId, 140);
             var blade = _gameState.Sect.InventoryItems.FirstOrDefault(i => i.EquipmentDefId == "eq_blood_fang");
             if (blade is not null) _progService.EquipItem(_gameState, d0.Id, blade.InstanceId);
-            _cultivationView.AppendExternalLog("Visual QA 已執行修煉、演練與裝備穿戴。");
             RefreshCampaignStateAcrossViews();
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "02_disciple_cultivation.png"));
+            SaveScreenshot(Path.Combine(outDir, "04_disciple_cultivation.png"));
 
-            // 3. World Factions & Mission Board
+            // 5. Interactive Kyushu World Map
             SwitchTab(2);
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "03_world_factions.png"));
+            SaveScreenshot(Path.Combine(outDir, "05_world_map.png"));
 
-            // 4. Live Battle on Mission 0 (advance into mid-combat with floating text + active log)
-            StartCampaignMissionBattle(_gameState.World.MissionOffers[0]);
-            _speedMultiplier = 3.0;
-            for (var i = 0; i < 15; i++)
+            // 6. Campaign Pre-Fight Deployment
+            OpenCampaignMissionPrep(_gameState.World.MissionOffers[0]);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "06_campaign_battle_prep.png"));
+
+            // 7. Live Battle with ActionGauge + Sword-Qi FX + Staggered Floating Text
+            StartBattle();
+            for (var i = 0; i < 16; i++)
             {
                 if (_sim is not null && !_sim.IsEnded)
                 {
@@ -146,15 +173,15 @@ public partial class Main : Control
                 }
             }
             RefreshBattleHud();
-            await WaitFramesAsync(12);
-            SaveScreenshot(Path.Combine(outDir, "04_battle_live.png"));
+            await WaitFramesAsync(6);
+            SaveScreenshot(Path.Combine(outDir, "07_battle_live_polished.png"));
 
-            // 5. Post-battle breakdown panel
+            // 8. Post-battle breakdown panel
             SkipBattleToEnd();
             await WaitFramesAsync(10);
-            SaveScreenshot(Path.Combine(outDir, "05_result_breakdown.png"));
+            SaveScreenshot(Path.Combine(outDir, "08_result_breakdown.png"));
 
-            GD.Print($"Visual QA completed: 5 screenshots saved to {outDir}");
+            GD.Print($"Visual QA completed: 8 screenshots saved to {outDir}");
             GetTree().Quit(0);
         }
         catch (Exception ex)
@@ -227,6 +254,15 @@ public partial class Main : Control
         return WorldCatalogLoader.LoadFromFile(candidate2, battleCatalog, progCatalog);
     }
 
+    private static NarrativeCatalog LoadNarrativeCatalog(GameCatalog battleCatalog, ProgressionCatalog progCatalog, WorldCatalog worldCatalog)
+    {
+        var candidate1 = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "data", "slice05_07_events.json"));
+        if (File.Exists(candidate1)) return NarrativeCatalogLoader.LoadFromFile(candidate1, battleCatalog, progCatalog, worldCatalog);
+
+        var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice05_07_events.json");
+        return NarrativeCatalogLoader.LoadFromFile(candidate2, battleCatalog, progCatalog, worldCatalog);
+    }
+
     private static string GetSavePath() =>
         Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "saves", "campaign_slot1.json"));
 
@@ -260,6 +296,7 @@ public partial class Main : Control
         margin.AddThemeConstantOverride("margin_bottom", 12);
         margin.AddChild(outer);
         AddChild(margin);
+        _appRoot = margin;
 
         // Global Nav Bar (clean across all 4 tabs)
         var topPanel = new PanelContainer();
@@ -288,6 +325,10 @@ public partial class Main : Control
         var tabBattleBtn = ThemeHelper.CreateAccentButton("4. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 14);
         tabBattleBtn.Pressed += () => SwitchTab(3);
         topBar.AddChild(tabBattleBtn);
+
+        var titleReturnBtn = new Button { Text = "回主選單" };
+        titleReturnBtn.Pressed += () => ShowTitleOverlay(true);
+        topBar.AddChild(titleReturnBtn);
 
         topBar.AddChild(new VSeparator());
 
@@ -508,7 +549,16 @@ public partial class Main : Control
 
         // Slice 3: Sect Dashboard View
         _sectView = new SectDashboardView { Visible = false };
-        _sectView.StateChanged += RefreshCampaignStateAcrossViews;
+        _sectView.StateChanged += () =>
+        {
+            RefreshCampaignStateAcrossViews();
+            TryShowPendingQiyuModal();
+        };
+        _sectView.TriggerQiyuRequested += () =>
+        {
+            var q = _campaignEngine.TryTriggerRandomQiyu(_gameState, _narrativeCatalog, new Random(), force: true);
+            if (q is not null) _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
+        };
         _sectView.SaveRequested += SaveCampaign;
         _sectView.LoadRequested += LoadCampaign;
         outer.AddChild(_sectView);
@@ -526,16 +576,77 @@ public partial class Main : Control
         outer.AddChild(_cultivationView);
         _cultivationView.Initialize(_catalog, _progCatalog, _progService, _gameState);
 
-        // Slice 4: World Factions & Endgame View
+        // Slice 4 & 6: World Factions & Kyushu Map View
         _worldView = new WorldFactionsView { Visible = false };
         _worldView.StateChanged += RefreshCampaignStateAcrossViews;
-        _worldView.PlayMissionRequested += StartCampaignMissionBattle;
-        _worldView.PlayCrisisWaveRequested += StartCrisisWaveBattle;
+        _worldView.PlayMissionRequested += OpenCampaignMissionPrep;
+        _worldView.PlayCrisisWaveRequested += OpenCrisisWavePrep;
         outer.AddChild(_worldView);
-        _worldView.Initialize(_campaignEngine, _progService, _gameState);
+        _worldView.Initialize(_campaignEngine, _narrativeCatalog, _progService, _gameState);
+
+        // Transient Sword-Qi FX Layer
+        _fxLayer = new Node2D { ZIndex = 40 };
+        AddChild(_fxLayer);
+
+        // Slice 7: Qiyu Event Modal
+        _qiyuModal = new QiyuEventModal();
+        _qiyuModal.ChoiceResolved += _ => RefreshCampaignStateAcrossViews();
+        AddChild(_qiyuModal);
+
+        // Slice 5: Title & Origin Creation View
+        _titleView = new TitleAndCreationView { ZIndex = 70 };
+        _titleView.NewCampaignConfirmed += (sectName, originId) =>
+        {
+            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId);
+            _sectView.BindState(_gameState);
+            _cultivationView.BindState(_gameState);
+            _worldView.BindState(_gameState);
+            ShowTitleOverlay(false);
+            SwitchTab(0);
+        };
+        _titleView.ContinueRequested += () =>
+        {
+            LoadCampaign();
+            ShowTitleOverlay(false);
+            SwitchTab(0);
+        };
+        _titleView.SandboxRequested += () =>
+        {
+            _isCampaignPrepMode = false;
+            _activeMission = null;
+            _activeCrisisWave = false;
+            ShowTitleOverlay(false);
+            SwitchTab(3);
+        };
+        AddChild(_titleView);
+        _titleView.Initialize(_narrativeCatalog, File.Exists(GetSavePath()));
 
         SetCommanderButtonsEnabled(false);
         RefreshCampaignHeader();
+    }
+
+    private void ShowTitleOverlay(bool show)
+    {
+        _titleView.Visible = show;
+        _appRoot.Visible = !show;
+        if (show)
+        {
+            _titleView.SetHasSaveFile(File.Exists(GetSavePath()));
+            _titleView.ShowTitle();
+            if (_inBattle && !_paused)
+            {
+                _paused = true;
+                _pauseBtn.Text = "繼續";
+            }
+        }
+    }
+
+    private void TryShowPendingQiyuModal()
+    {
+        if (string.IsNullOrEmpty(_gameState.World.PendingQiyuEventId)) return;
+        if (_qiyuModal.Visible) return;
+        var ev = _narrativeCatalog.GetQiyuEvent(_gameState.World.PendingQiyuEventId);
+        _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, ev);
     }
 
     private void SwitchTab(int tabIndex)
@@ -597,33 +708,52 @@ public partial class Main : Control
         GD.Print($"Campaign loaded from {path}");
     }
 
-    private void StartCampaignMissionBattle(MissionOfferState offer)
+    private void OpenCampaignMissionPrep(MissionOfferState offer)
     {
         var picks = BuildDefaultCampaignPicks();
         if (picks.Count == 0) return;
 
         _activeMission = offer;
         _activeCrisisWave = false;
-        _activeCampaignPicks = picks;
-        var seed = _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
-        var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, offer.EnemyTeam, seed);
-        LaunchSimulation(setup, offer.Title);
+        _isCampaignPrepMode = true;
+        PopulateCampaignPrepSlots(picks);
+        SwitchTab(3);
+        RefreshPrepView();
     }
 
-    private void StartCrisisWaveBattle()
+    private void OpenCrisisWavePrep()
     {
         var crisis = _gameState.World.Crisis;
         if (crisis is null || !crisis.Active || crisis.Resolved) return;
         var picks = BuildDefaultCampaignPicks();
         if (picks.Count == 0) return;
 
-        var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == crisis.CurrentWave);
         _activeMission = null;
         _activeCrisisWave = true;
-        _activeCampaignPicks = picks;
-        var seed = _gameState.CampaignSeed + 7000 + crisis.CurrentWave * 31;
-        var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, waveDef.EnemyTeam, seed);
-        LaunchSimulation(setup, waveDef.Title);
+        _isCampaignPrepMode = true;
+        PopulateCampaignPrepSlots(picks);
+        SwitchTab(3);
+        RefreshPrepView();
+    }
+
+    private void PopulateCampaignPrepSlots(List<BattleSlotPick> picks)
+    {
+        _campaignPrepSlots.Clear();
+        foreach (var p in picks)
+        {
+            var d = _gameState.Disciples.First(x => x.Id == p.DiscipleId);
+            _campaignPrepSlots.Add(new SlotAssignment
+            {
+                DiscipleId = d.Id,
+                Row = p.Row,
+                Col = p.Col,
+                Role = d.Loadout.Role,
+                ActiveSkillId = d.Loadout.ActiveSkillId,
+                InternalArtId = d.Loadout.InternalArtId,
+                PassiveRuleId = d.Loadout.PassiveRuleId
+            });
+        }
+        _startStopBtn.Text = "開始實戰演武";
     }
 
     private List<BattleSlotPick> BuildDefaultCampaignPicks()
@@ -731,31 +861,57 @@ public partial class Main : Control
     private void UpdateFormationDesc()
     {
         var pForm = _catalog.GetFormation(_playerFormationId);
-        var stage = _catalog.Stages[_stageIndex];
-        var eForm = _catalog.GetFormation(stage.EnemyTeam.FormationId);
-        _formationDescLabel.Text =
-            $"我方陣法【{pForm.Name}】：{pForm.Description}   |   敵方【{stage.Name} · {eForm.Name}】：{stage.Description}";
+        if (_isCampaignPrepMode && _activeCrisisWave && _gameState.World.Crisis is { Active: true } c)
+        {
+            var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == c.CurrentWave);
+            var eForm = _catalog.GetFormation(waveDef.EnemyTeam.FormationId);
+            _formationDescLabel.Text = $"【實戰布陣 · 大劫】{waveDef.Title}（點選弟子換位後按開戰） | 我方【{pForm.Name}】 vs 敵方【{eForm.Name}】";
+        }
+        else if (_isCampaignPrepMode && _activeMission is not null)
+        {
+            var eForm = _catalog.GetFormation(_activeMission.EnemyTeam.FormationId);
+            _formationDescLabel.Text = $"【實戰布陣 · 委託】{_activeMission.Title}（點選弟子換位後按開戰） | 我方【{pForm.Name}】 vs 敵方【{eForm.Name}】";
+        }
+        else
+        {
+            var stage = _catalog.Stages[_stageIndex];
+            var eForm = _catalog.GetFormation(stage.EnemyTeam.FormationId);
+            _formationDescLabel.Text = $"我方陣法【{pForm.Name}】：{pForm.Description}   |   敵方【{stage.Name} · {eForm.Name}】：{stage.Description}";
+        }
     }
+
+    private TeamPresetDef GetCurrentPrepEnemyTeam()
+    {
+        if (_isCampaignPrepMode && _activeCrisisWave && _gameState.World.Crisis is { Active: true } c)
+            return _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == c.CurrentWave).EnemyTeam;
+        if (_isCampaignPrepMode && _activeMission is not null)
+            return _activeMission.EnemyTeam;
+        return _catalog.Stages[_stageIndex].EnemyTeam;
+    }
+
+    private List<SlotAssignment> GetCurrentPrepPlayerSlots() =>
+        _isCampaignPrepMode ? _campaignPrepSlots : _playerSlots;
 
     private void OnSlotClicked(TeamSide team, int row, int col)
     {
         if (_inBattle) return;
 
-        var stage = _catalog.Stages[_stageIndex];
+        var enemyTeam = GetCurrentPrepEnemyTeam();
         if (team == TeamSide.Enemy)
         {
-            var enemySlot = stage.EnemyTeam.Slots.FirstOrDefault(s => s.Row == row && s.Col == col);
+            var enemySlot = enemyTeam.Slots.FirstOrDefault(s => s.Row == row && s.Col == col);
             _selectedSlot = (team, row, col);
             _inspector.InspectSlot(enemySlot, readOnly: true);
             RefreshCardSelections();
             return;
         }
 
+        var activeSlots = GetCurrentPrepPlayerSlots();
         // Player side: select or swap/move
         if (_selectedSlot is { Team: TeamSide.Player } prev && (prev.Row != row || prev.Col != col))
         {
-            var a = _playerSlots.FirstOrDefault(s => s.Row == prev.Row && s.Col == prev.Col);
-            var b = _playerSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
+            var a = activeSlots.FirstOrDefault(s => s.Row == prev.Row && s.Col == prev.Col);
+            var b = activeSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
             if (a is not null)
             {
                 if (b is not null)
@@ -771,20 +927,21 @@ public partial class Main : Control
             }
         }
 
-        var slot = _playerSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
+        var slot = activeSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
         _selectedSlot = (TeamSide.Player, row, col);
-        _inspector.InspectSlot(slot, readOnly: false);
+        _inspector.InspectSlot(slot, readOnly: _isCampaignPrepMode);
         RefreshCardSelections();
     }
 
     private void RefreshPrepView()
     {
-        var stage = _catalog.Stages[_stageIndex];
+        var enemyTeam = GetCurrentPrepEnemyTeam();
+        var activeSlots = GetCurrentPrepPlayerSlots();
         UpdateFormationDesc();
 
         foreach (var (key, card) in _cardGrid)
         {
-            var list = key.Team == TeamSide.Player ? _playerSlots : stage.EnemyTeam.Slots;
+            var list = key.Team == TeamSide.Player ? activeSlots : enemyTeam.Slots;
             var slot = list.FirstOrDefault(s => s.Row == key.Row && s.Col == key.Col);
             if (slot is null) card.BindEmpty();
             else card.BindPrep(_catalog, slot);
@@ -806,12 +963,34 @@ public partial class Main : Control
         if (int.TryParse(_seedInput.Text, out var parsed)) _seed = parsed;
         else _seedInput.Text = _seed.ToString();
 
+        if (_isCampaignPrepMode && _activeCrisisWave && _gameState.World.Crisis is { Active: true, Resolved: false } c)
+        {
+            var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == c.CurrentWave);
+            var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
+            _activeCampaignPicks = picks;
+            var seed = _gameState.CampaignSeed + 7000 + c.CurrentWave * 31;
+            var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, waveDef.EnemyTeam, seed);
+            LaunchSimulation(setup, waveDef.Title);
+            return;
+        }
+
+        if (_isCampaignPrepMode && _activeMission is not null)
+        {
+            var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
+            _activeCampaignPicks = picks;
+            var seed = _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
+            var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, _activeMission.EnemyTeam, seed);
+            LaunchSimulation(setup, _activeMission.Title);
+            return;
+        }
+
         _activeMission = null;
         _activeCrisisWave = false;
         _activeCampaignPicks = null;
+        _isCampaignPrepMode = false;
 
         var stage = _catalog.Stages[_stageIndex];
-        var setup = new BattleSetup
+        var sandboxSetup = new BattleSetup
         {
             Seed = _seed,
             PlayerFormationId = _playerFormationId,
@@ -819,7 +998,7 @@ public partial class Main : Control
             EnemyFormationId = stage.EnemyTeam.FormationId,
             EnemySlots = stage.EnemyTeam.Slots.Select(s => s.Clone()).ToList()
         };
-        LaunchSimulation(setup, stage.Name);
+        LaunchSimulation(sandboxSetup, stage.Name);
     }
 
     private void ExitBattleToPrep()
@@ -879,6 +1058,15 @@ public partial class Main : Control
                     if (_runtimeCardMap.TryGetValue(acted.AttackerId, out var attackerCard))
                     {
                         attackerCard.PlayAttackLunge(acted.Team == TeamSide.Player);
+                        if (acted.IsActiveSkill)
+                        {
+                            var fxColor = acted.Team == TeamSide.Player ? ThemeHelper.QiCyan : ThemeHelper.BleedRed;
+                            foreach (var tid in acted.TargetIds)
+                            {
+                                if (_runtimeCardMap.TryGetValue(tid, out var tc))
+                                    SpawnSwordQiLine(attackerCard, tc, fxColor);
+                            }
+                        }
                     }
                     break;
 
@@ -983,6 +1171,27 @@ public partial class Main : Control
         _stanceAssaultBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Assault;
         _stanceGuardBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Guard;
         _stanceSpreadBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Spread;
+    }
+
+    private void SpawnSwordQiLine(Control fromCard, Control toCard, Color color)
+    {
+        if (!IsInsideTree() || !IsInstanceValid(_fxLayer)) return;
+        var p1 = fromCard.GlobalPosition + fromCard.Size * 0.5f;
+        var p2 = toCard.GlobalPosition + toCard.Size * 0.5f;
+        var line = new Line2D
+        {
+            Points = [p1, p2],
+            Width = 5f,
+            DefaultColor = color
+        };
+        _fxLayer.AddChild(line);
+        var tween = CreateTween();
+        tween.TweenProperty(line, "modulate:a", 0.0f, 0.28);
+        tween.TweenProperty(line, "width", 1.0f, 0.28);
+        tween.Chain().TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(line)) line.QueueFree();
+        }));
     }
 
     private void SetCommanderButtonsEnabled(bool enabled)

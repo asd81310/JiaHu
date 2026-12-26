@@ -13,5 +13,6 @@
     <None Include="..\..\data\spike01_catalog.json" Link="data\spike01_catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\data\slice01_progression.json" Link="data\slice01_progression.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\data\slice02_04_world.json" Link="data\slice02_04_world.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\data\slice05_07_events.json" Link="data\slice05_07_events.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

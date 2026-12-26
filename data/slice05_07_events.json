@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "origins": [
+    {
+      "id": "ori_orthodox",
+      "name": "名門遺脈",
+      "tagline": "正氣凜然，百派景從",
+      "description": "銀兩 +150、聲望 +25、正道門派好感 +20，並額外收錄《穿雲破陣槍》。",
+      "silverBonus": 150,
+      "oreBonus": 0,
+      "herbBonus": 0,
+      "manualScrollBonus": 0,
+      "pillBonus": 0,
+      "reputationBonus": 25,
+      "startingLibraryLevel": 1,
+      "allDisciplesRealmExpBonus": 0,
+      "unlockManualIds": ["act_cloud_pierce"],
+      "grantEquipmentDefIds": [],
+      "orthodoxRelationDelta": 20,
+      "evilRelationDelta": 0
+    },
+    {
+      "id": "ori_crimson",
+      "name": "血煞立宗",
+      "tagline": "以殺止殺，獨步魔途",
+      "description": "破境丹 +2、倉庫贈神兵《血飲狂刀》，魔/邪派好感 +15、正道好感 -10。",
+      "silverBonus": 0,
+      "oreBonus": 10,
+      "herbBonus": 0,
+      "manualScrollBonus": 0,
+      "pillBonus": 2,
+      "reputationBonus": 0,
+      "startingLibraryLevel": 1,
+      "allDisciplesRealmExpBonus": 0,
+      "unlockManualIds": [],
+      "grantEquipmentDefIds": ["eq_blood_fang"],
+      "orthodoxRelationDelta": -10,
+      "evilRelationDelta": 15
+    },
+    {
+      "id": "ori_hermit",
+      "name": "隱世劍閣",
+      "tagline": "藏經萬卷，潛心悟道",
+      "description": "殘卷 +4、藏經閣開局 Lv.2，全體初始弟子修為 +80。",
+      "silverBonus": 0,
+      "oreBonus": 0,
+      "herbBonus": 10,
+      "manualScrollBonus": 4,
+      "pillBonus": 0,
+      "reputationBonus": 0,
+      "startingLibraryLevel": 2,
+      "allDisciplesRealmExpBonus": 80,
+      "unlockManualIds": [],
+      "grantEquipmentDefIds": [],
+      "orthodoxRelationDelta": 5,
+      "evilRelationDelta": 0
+    }
+  ],
+  "mapNodes": [
+    { "id": "player_sect", "displayName": "本門山門", "regionName": "中州青嵐", "x": 0.45, "y": 0.50 },
+    { "id": "fac_iron_bandits", "displayName": "鐵衣山寨", "regionName": "黑風谷", "x": 0.25, "y": 0.34 },
+    { "id": "fac_qingcheng", "displayName": "青城劍派", "regionName": "巴蜀青峰", "x": 0.22, "y": 0.64 },
+    { "id": "fac_blood_cult", "displayName": "血影魔堂", "regionName": "南疆赤澤", "x": 0.58, "y": 0.80 },
+    { "id": "fac_shaolin_branch", "displayName": "嵩山別院", "regionName": "中原嵩嶽", "x": 0.56, "y": 0.36 },
+    { "id": "fac_tang_clan", "displayName": "蜀中唐門", "regionName": "西川竹海", "x": 0.34, "y": 0.78 },
+    { "id": "fac_five_peaks", "displayName": "五嶽劍盟", "regionName": "華陰絕壁", "x": 0.74, "y": 0.48 },
+    { "id": "fac_imperial_guard", "displayName": "錦衣鎮撫司", "regionName": "京師神都", "x": 0.66, "y": 0.18 },
+    { "id": "fac_crimson_alliance", "displayName": "赤血教總壇", "regionName": "極西鬼哭", "x": 0.14, "y": 0.18 }
+  ],
+  "mapEdges": [
+    { "fromId": "player_sect", "toId": "fac_iron_bandits" },
+    { "fromId": "player_sect", "toId": "fac_qingcheng" },
+    { "fromId": "player_sect", "toId": "fac_shaolin_branch" },
+    { "fromId": "player_sect", "toId": "fac_tang_clan" },
+    { "fromId": "player_sect", "toId": "fac_five_peaks" },
+    { "fromId": "fac_iron_bandits", "toId": "fac_crimson_alliance" },
+    { "fromId": "fac_iron_bandits", "toId": "fac_qingcheng" },
+    { "fromId": "fac_qingcheng", "toId": "fac_tang_clan" },
+    { "fromId": "fac_tang_clan", "toId": "fac_blood_cult" },
+    { "fromId": "fac_blood_cult", "toId": "fac_five_peaks" },
+    { "fromId": "fac_shaolin_branch", "toId": "fac_imperial_guard" },
+    { "fromId": "fac_shaolin_branch", "toId": "fac_five_peaks" }
+  ],
+  "qiyuEvents": [
+    {
+      "id": "qy_wandering_master",
+      "title": "山亭偶遇灰衣老者",
+      "region": "山門外石亭",
+      "description": "雨夜石亭中，一名氣息淵深的老者獨自品茗，見本門弟子演練招式後微微點頭：「小友若能說出這套功夫的破綻，老夫便留下一卷殘篇。」",
+      "choices": [
+        {
+          "label": "恭敬請教並奉上茶資",
+          "requirement": { "minSilver": 80 },
+          "outcome": { "resultText": "老者欣然指點，留下殘卷與修為心得。", "silverDelta": -80, "manualScrollDelta": 2, "allRealmExpDelta": 55, "reputationDelta": 8 }
+        },
+        {
+          "label": "以悟性看破招意【特質：過目不忘】",
+          "requirement": { "requiredTraitId": "trt_scholar" },
+          "outcome": { "resultText": "老者撫掌大笑：「後生可畏！」當場傳授全部心得，分文不取！", "manualScrollDelta": 3, "allRealmExpDelta": 95, "reputationDelta": 18 }
+        },
+        {
+          "label": "抱拳告辭，不惹是非",
+          "requirement": {},
+          "outcome": { "resultText": "安然無恙返回山門，門風穩重。", "reputationDelta": 4 }
+        }
+      ]
+    },
+    {
+      "id": "qy_herb_valley",
+      "title": "幽谷異香藥泉",
+      "region": "後山雲霧谷",
+      "description": "巡山外門弟子在山谷裂縫中發現一處靈氣氤氳的藥泉，周圍生滿年份極高的奇草，但也隱有瘴氣。",
+      "choices": [
+        {
+          "label": "派人小心採摘藥材",
+          "requirement": {},
+          "outcome": { "resultText": "收穫頗豐，藥倉大為充實。", "herbDelta": 18, "silverDelta": 30 }
+        },
+        {
+          "label": "引藥泉熬煉【特質：懸壺濟世】",
+          "requirement": { "requiredTraitId": "trt_healer" },
+          "outcome": { "resultText": "弟子妙手去瘴成丹，竟額外煉出一顆破境丹並療癒門人！", "herbDelta": 14, "pillDelta": 1, "healAllDecades": 1 }
+        }
+      ]
+    },
+    {
+      "id": "qy_disciple_rivalry",
+      "title": "演武場弟子爭鋒",
+      "region": "本門演武場",
+      "description": "兩名年輕弟子因對劍意理解不同起爭執，請求掌門裁斷並准許一場全力切磋。",
+      "choices": [
+        {
+          "label": "准許比武，點到為止",
+          "requirement": {},
+          "outcome": { "resultText": "眾弟子觀摩受益良多，修為與聲望小幅提升。", "allRealmExpDelta": 45, "reputationDelta": 10 }
+        },
+        {
+          "label": "掌門親自講解劍理【特質：天生劍骨】",
+          "requirement": { "requiredTraitId": "trt_sword_heart" },
+          "outcome": { "resultText": "一語點醒夢中人，全員醍醐灌頂！", "allRealmExpDelta": 85, "reputationDelta": 15 }
+        }
+      ]
+    },
+    {
+      "id": "qy_black_market",
+      "title": "鬼市秘寶拍賣",
+      "region": "西川黑市",
+      "description": "一名神秘行商在夜市中拿出前朝鍛造圖紙與一批稀有礦石，急於脫手換取現銀。",
+      "choices": [
+        {
+          "label": "高價收購整批貨物 (-140銀)",
+          "requirement": { "minSilver": 140 },
+          "outcome": { "resultText": "獲得大量精鐵礦與一卷古老秘籍殘篇！", "silverDelta": -140, "oreDelta": 22, "manualScrollDelta": 2 }
+        },
+        {
+          "label": "討價還價壓低價碼【特質：精打細算】",
+          "requirement": { "requiredTraitId": "trt_merchant" },
+          "outcome": { "resultText": "行商佩服得五體投地，只收 60 銀兩便全數賣出！", "silverDelta": -60, "oreDelta": 24, "manualScrollDelta": 2, "reputationDelta": 6 }
+        },
+        {
+          "label": "轉身離去，不貪橫財",
+          "requirement": {},
+          "outcome": { "resultText": "避開可能的圈套，保全門派銀庫。", "silverDelta": 25 }
+        }
+      ]
+    },
+    {
+      "id": "qy_broken_forge",
+      "title": "古戰場殘鋒",
+      "region": "黑風谷北麓",
+      "description": "礦工在山壁鑿出數柄百年前遺留的斷劍，鋼質極佳，似是當年大戰名將遺物。",
+      "choices": [
+        {
+          "label": "熔煉為基礎礦材",
+          "requirement": {},
+          "outcome": { "resultText": "獲得一批上等精鐵礦。", "oreDelta": 16 }
+        },
+        {
+          "label": "巧手重鑄神兵【特質：巧手神匠】",
+          "requirement": { "requiredTraitId": "trt_artisan" },
+          "outcome": { "resultText": "重鑄出鋒利無比的《青冥追風劍》，轟動一時！", "grantEquipmentDefId": "eq_wind_sword", "reputationDelta": 16 }
+        }
+      ]
+    },
+    {
+      "id": "qy_imperial_tax",
+      "title": "鎮撫司徵調軍需",
+      "region": "中州驛道",
+      "description": "錦衣鎮撫司派員前來，稱邊關吃緊，要求地方門派協助繳納銀兩或出資助防。",
+      "choices": [
+        {
+          "label": "慷慨解囊 (-100銀)",
+          "requirement": { "minSilver": 100 },
+          "outcome": { "resultText": "朝廷官員滿意離去，錦衣司關係大幅改善。", "silverDelta": -100, "reputationDelta": 14, "targetFactionId": "fac_imperial_guard", "relationDelta": 22 }
+        },
+        {
+          "label": "以江湖聲望周旋【需聲望≥30】",
+          "requirement": { "minReputation": 30 },
+          "outcome": { "resultText": "對方忌憚本門名望，免除徵調並客氣相待。", "reputationDelta": 8, "targetFactionId": "fac_imperial_guard", "relationDelta": 8 }
+        },
+        {
+          "label": "強硬回絕來使",
+          "requirement": {},
+          "outcome": { "resultText": "來使怒甩衣袖而去，本門省下銀兩但開罪朝廷。", "silverDelta": 20, "targetFactionId": "fac_imperial_guard", "relationDelta": -15 }
+        }
+      ]
+    },
+    {
+      "id": "qy_blood_envoy",
+      "title": "血影密使夜訪",
+      "region": "山門後崖",
+      "description": "一名黑衣人擲來一封血書，聲稱若願暗中資助血影魔堂，便贈予一顆破境丹。",
+      "choices": [
+        {
+          "label": "暗中收下破境丹",
+          "requirement": {},
+          "outcome": { "resultText": "獲得破境丹 1 顆，血影魔堂好感上升，但五嶽劍盟略有微詞。", "pillDelta": 1, "targetFactionId": "fac_blood_cult", "relationDelta": 20 }
+        },
+        {
+          "label": "當場驅逐密使",
+          "requirement": {},
+          "outcome": { "resultText": "正氣凜然！本門聲望大漲，但血影魔堂視本門為眼中釘。", "reputationDelta": 20, "targetFactionId": "fac_blood_cult", "relationDelta": -18 }
+        }
+      ]
+    },
+    {
+      "id": "qy_scroll_insight",
+      "title": "藏經閣古壁殘刻",
+      "region": "本門藏經閣",
+      "description": "清掃藏經閣的老僕意外在牆灰後發現數行前人留下的運氣法門，似與各派內功暗合。",
+      "choices": [
+        {
+          "label": "拓印收錄為殘卷",
+          "requirement": {},
+          "outcome": { "resultText": "收錄 2 份殘卷，供日後解鎖與自創武學。", "manualScrollDelta": 2, "allRealmExpDelta": 35 }
+        },
+        {
+          "label": "立即召集弟子集體參悟",
+          "requirement": {},
+          "outcome": { "resultText": "全門上下境界修為大進！", "allRealmExpDelta": 75, "reputationDelta": 6 }
+        }
+      ]
+    }
+  ]
+}

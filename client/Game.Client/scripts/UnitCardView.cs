@@ -21,12 +21,14 @@ public partial class UnitCardView : PanelContainer
     private Label _hpText = null!;
     private ProgressBar _guardBar = null!;
     private ProgressBar _qiBar = null!;
+    private ProgressBar _actionBar = null!;
     private Control _contentBox = null!;
     private Label _emptyLabel = null!;
 
     private bool _selected;
     private bool _occupied;
     private bool _isDead;
+    private int _floatLane;
     private Vector2 _basePosition;
     private Color _teamBorder;
 
@@ -76,6 +78,10 @@ public partial class UnitCardView : PanelContainer
 
         _qiBar = ThemeHelper.CreateBar(ThemeHelper.QiCyan, 6, 100);
         root.AddChild(_qiBar);
+
+        _actionBar = ThemeHelper.CreateBar(Color.FromHtml("#E2E8F0"), 4, 100);
+        _actionBar.Value = 0;
+        root.AddChild(_actionBar);
 
         _statusLabel = new Label
         {
@@ -159,6 +165,7 @@ public partial class UnitCardView : PanelContainer
         _guardBar.Value = disc.MaxGuard;
         _qiBar.MaxValue = disc.MaxQi;
         _qiBar.Value = 20;
+        _actionBar.Value = 0;
         _statusLabel.Text = Row == 0 ? "前排" : "後排";
         _statusLabel.AddThemeColorOverride("font_color", Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan);
         _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
@@ -182,6 +189,8 @@ public partial class UnitCardView : PanelContainer
         _guardBar.Value = unit.Guard;
         _qiBar.MaxValue = unit.MaxQi;
         _qiBar.Value = unit.Qi;
+        _actionBar.MaxValue = 100;
+        _actionBar.Value = Math.Clamp(unit.ActionGauge, 0, 100);
 
         var tags = new List<string>();
         if (unit.IsGuardBroken) tags.Add("破韌!");
@@ -230,7 +239,9 @@ public partial class UnitCardView : PanelContainer
         lbl.AddThemeColorOverride("font_color", color);
         lbl.AddThemeColorOverride("font_outline_color", Colors.Black);
         lbl.AddThemeConstantOverride("outline_size", 4);
-        lbl.Position = new Vector2(Size.X * 0.2f + (GD.Randf() * 30f), large ? 14 : 36);
+        var laneOffset = _floatLane * 24f;
+        _floatLane = (_floatLane + 1) % 3;
+        lbl.Position = new Vector2(Size.X * 0.16f + (_floatLane * 14f), (large ? 14f : 30f) + laneOffset);
         AddChild(lbl);
 
         var tween = CreateTween();

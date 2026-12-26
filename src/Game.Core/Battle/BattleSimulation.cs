@@ -209,6 +209,7 @@ public sealed class BattleSimulation
                     var applierTeam = applier?.Team ?? GetOpponentSide(unit.Team);
                     var formationBonus = GetFormation(applierTeam).BleedDamageBonus;
                     var bleedDmg = unit.BleedStacks * BleedDamagePerStack * (1.0 + formationBonus) * GetSuddenDeathMultiplier();
+                    GetOrCreateSkillStat(applierTeam, "dot_bleed", "流血", "流血").TriggerCount++;
                     ApplyDirectDamage(
                         attacker: applier,
                         target: unit,
