@@ -1,0 +1,480 @@
+using Godot;
+using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
+
+namespace JiaHu.Client;
+
+public partial class DiscipleCultivationView : Control
+{
+    private GameCatalog _battleCatalog = null!;
+    private ProgressionCatalog _progCatalog = null!;
+    private DiscipleProgressionService _service = null!;
+    private GameState _state = null!;
+    private string _selectedDiscipleId = "";
+
+    private Label _resourcesLabel = null!;
+    private VBoxContainer _discipleList = null!;
+
+    private Label _discNameLabel = null!;
+    private Label _discTitleLabel = null!;
+    private Label _statsLabel = null!;
+    private Label _traitsLabel = null!;
+    private ProgressBar _realmBar = null!;
+    private Label _realmInfoLabel = null!;
+    private Button _cultivateBtn = null!;
+    private Button _breakthroughBtn = null!;
+
+    private OptionButton _weaponOption = null!;
+    private OptionButton _armorOption = null!;
+    private Label _weaponCurLabel = null!;
+    private Label _armorCurLabel = null!;
+    private readonly List<string> _weaponInstanceIds = [];
+    private readonly List<string> _armorInstanceIds = [];
+
+    private VBoxContainer _learnedList = null!;
+    private VBoxContainer _libraryList = null!;
+    private RichTextLabel _logLabel = null!;
+
+    public override void _Ready()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        BuildUi();
+    }
+
+    public void Initialize(
+        GameCatalog battleCatalog,
+        ProgressionCatalog progCatalog,
+        DiscipleProgressionService service,
+        GameState state)
+    {
+        _battleCatalog = battleCatalog;
+        _progCatalog = progCatalog;
+        _service = service;
+        _state = state;
+        _selectedDiscipleId = state.Disciples.FirstOrDefault()?.Id ?? "";
+
+        AppendLog($"[color=#E6B85C]已載入宗門【{state.Sect.Name}】（核心弟子 {state.Disciples.Count} 人、藏經閣秘籍 {state.Sect.UnlockedManualIds.Count} 本、倉庫裝備 {state.Sect.InventoryItems.Count} 件）。[/color]");
+        RefreshAll();
+    }
+
+    private void BuildUi()
+    {
+        var columns = new HBoxContainer
+        {
+            AnchorsPreset = (int)LayoutPreset.FullRect,
+            AnchorRight = 1,
+            AnchorBottom = 1
+        };
+        columns.AddThemeConstantOverride("separation", 12);
+        AddChild(columns);
+
+        // Left column: resources + disciple roster
+        var leftPanel = new PanelContainer { CustomMinimumSize = new Vector2(310, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
+        columns.AddChild(leftPanel);
+        var leftVBox = new VBoxContainer();
+        leftVBox.AddThemeConstantOverride("separation", 8);
+        leftPanel.AddChild(leftVBox);
+
+        var leftTitle = new Label { Text = "核心弟子名冊" };
+        leftTitle.AddThemeFontSizeOverride("font_size", 18);
+        leftTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        leftVBox.AddChild(leftTitle);
+
+        _resourcesLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _resourcesLabel.AddThemeFontSizeOverride("font_size", 13);
+        _resourcesLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        leftVBox.AddChild(_resourcesLabel);
+
+        var leftScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        leftVBox.AddChild(leftScroll);
+        _discipleList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _discipleList.AddThemeConstantOverride("separation", 8);
+        leftScroll.AddChild(_discipleList);
+
+        // Center column: selected disciple details, realm, equipment, injury sandbox
+        var centerPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        columns.AddChild(centerPanel);
+        var centerVBox = new VBoxContainer();
+        centerVBox.AddThemeConstantOverride("separation", 10);
+        centerPanel.AddChild(centerVBox);
+
+        _discNameLabel = new Label { Text = "" };
+        _discNameLabel.AddThemeFontSizeOverride("font_size", 24);
+        _discNameLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        centerVBox.AddChild(_discNameLabel);
+
+        _discTitleLabel = new Label { Text = "" };
+        _discTitleLabel.AddThemeFontSizeOverride("font_size", 14);
+        _discTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        centerVBox.AddChild(_discTitleLabel);
+
+        var statsBox = new PanelContainer();
+        statsBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 8, 12));
+        centerVBox.AddChild(statsBox);
+        _statsLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _statsLabel.AddThemeFontSizeOverride("font_size", 15);
+        statsBox.AddChild(_statsLabel);
+
+        var traitBox = new PanelContainer();
+        traitBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.PlayerAccent, 1, 8, 12));
+        centerVBox.AddChild(traitBox);
+        _traitsLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _traitsLabel.AddThemeFontSizeOverride("font_size", 13);
+        traitBox.AddChild(_traitsLabel);
+
+        // Realm breakthrough section
+        var realmPanel = new PanelContainer();
+        realmPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 1, 8, 12));
+        centerVBox.AddChild(realmPanel);
+        var realmVBox = new VBoxContainer();
+        realmVBox.AddThemeConstantOverride("separation", 6);
+        realmPanel.AddChild(realmVBox);
+
+        _realmInfoLabel = new Label { Text = "" };
+        _realmInfoLabel.AddThemeFontSizeOverride("font_size", 14);
+        realmVBox.AddChild(_realmInfoLabel);
+
+        _realmBar = ThemeHelper.CreateBar(ThemeHelper.GoldAccent, 14, 100);
+        realmVBox.AddChild(_realmBar);
+
+        var realmBtns = new HBoxContainer();
+        realmBtns.AddThemeConstantOverride("separation", 10);
+        realmVBox.AddChild(realmBtns);
+
+        _cultivateBtn = ThemeHelper.CreateAccentButton("閉關修煉 (+80修為)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        _cultivateBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _cultivateBtn.Pressed += () => ExecuteAction(_service.CultivateRealm(_state, _selectedDiscipleId, 80));
+        realmBtns.AddChild(_cultivateBtn);
+
+        _breakthroughBtn = ThemeHelper.CreateAccentButton("境界突破", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 14);
+        _breakthroughBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _breakthroughBtn.Pressed += () => ExecuteAction(_service.AttemptBreakthrough(_state, _selectedDiscipleId));
+        realmBtns.AddChild(_breakthroughBtn);
+
+        // Equipment section
+        var eqPanel = new PanelContainer();
+        eqPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 8, 12));
+        centerVBox.AddChild(eqPanel);
+        var eqVBox = new VBoxContainer();
+        eqVBox.AddThemeConstantOverride("separation", 8);
+        eqPanel.AddChild(eqVBox);
+
+        var eqTitle = new Label { Text = "裝備穿脫（倉庫守恆）" };
+        eqTitle.AddThemeFontSizeOverride("font_size", 15);
+        eqTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        eqVBox.AddChild(eqTitle);
+
+        _weaponCurLabel = new Label { Text = "兵器：無" };
+        eqVBox.AddChild(_weaponCurLabel);
+        var wRow = new HBoxContainer();
+        wRow.AddThemeConstantOverride("separation", 6);
+        eqVBox.AddChild(wRow);
+        _weaponOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        wRow.AddChild(_weaponOption);
+        var wEquip = new Button { Text = "裝備" };
+        wEquip.Pressed += () =>
+        {
+            if (_weaponOption.Selected >= 0 && _weaponOption.Selected < _weaponInstanceIds.Count)
+                ExecuteAction(_service.EquipItem(_state, _selectedDiscipleId, _weaponInstanceIds[_weaponOption.Selected]));
+        };
+        wRow.AddChild(wEquip);
+        var wRemove = new Button { Text = "卸下" };
+        wRemove.Pressed += () => ExecuteAction(_service.UnequipItem(_state, _selectedDiscipleId, EquipmentSlot.Weapon));
+        wRow.AddChild(wRemove);
+
+        _armorCurLabel = new Label { Text = "護甲：無" };
+        eqVBox.AddChild(_armorCurLabel);
+        var aRow = new HBoxContainer();
+        aRow.AddThemeConstantOverride("separation", 6);
+        eqVBox.AddChild(aRow);
+        _armorOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        aRow.AddChild(_armorOption);
+        var aEquip = new Button { Text = "裝備" };
+        aEquip.Pressed += () =>
+        {
+            if (_armorOption.Selected >= 0 && _armorOption.Selected < _armorInstanceIds.Count)
+                ExecuteAction(_service.EquipItem(_state, _selectedDiscipleId, _armorInstanceIds[_armorOption.Selected]));
+        };
+        aRow.AddChild(aEquip);
+        var aRemove = new Button { Text = "卸下" };
+        aRemove.Pressed += () => ExecuteAction(_service.UnequipItem(_state, _selectedDiscipleId, EquipmentSlot.Armor));
+        aRow.AddChild(aRemove);
+
+        // Injury test bar
+        var injRow = new HBoxContainer();
+        injRow.AddThemeConstantOverride("separation", 8);
+        centerVBox.AddChild(injRow);
+        var injLbl = new Label { Text = "傷勢測試：" };
+        injLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        injRow.AddChild(injLbl);
+        var healthyBtn = new Button { Text = "恢復健康" };
+        healthyBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.Healthy, 0));
+        injRow.AddChild(healthyBtn);
+        var lightBtn = new Button { Text = "模擬輕傷 (-15%)" };
+        lightBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.LightInjury, 2));
+        injRow.AddChild(lightBtn);
+        var severeBtn = new Button { Text = "模擬重傷 (-35% / 禁突破)" };
+        severeBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.SevereInjury, 3));
+        injRow.AddChild(severeBtn);
+
+        // Right column: Martial Arts mastery + Library + log
+        var rightPanel = new PanelContainer { CustomMinimumSize = new Vector2(540, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
+        columns.AddChild(rightPanel);
+        var rightVBox = new VBoxContainer();
+        rightVBox.AddThemeConstantOverride("separation", 8);
+        rightPanel.AddChild(rightVBox);
+
+        var learnedTitle = new Label { Text = "已習得武學（1～5 層熟練度）" };
+        learnedTitle.AddThemeFontSizeOverride("font_size", 16);
+        learnedTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        rightVBox.AddChild(learnedTitle);
+
+        var learnedScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.4f };
+        rightVBox.AddChild(learnedScroll);
+        _learnedList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _learnedList.AddThemeConstantOverride("separation", 6);
+        learnedScroll.AddChild(_learnedList);
+
+        var libTitle = new Label { Text = "藏經閣可修習秘籍" };
+        libTitle.AddThemeFontSizeOverride("font_size", 15);
+        libTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        rightVBox.AddChild(libTitle);
+
+        var libScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 140) };
+        rightVBox.AddChild(libScroll);
+        _libraryList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _libraryList.AddThemeConstantOverride("separation", 4);
+        libScroll.AddChild(_libraryList);
+
+        _logLabel = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            ScrollFollowing = true,
+            CustomMinimumSize = new Vector2(0, 120)
+        };
+        var logBox = new PanelContainer();
+        logBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#14171D"), ThemeHelper.BorderSubtle, 1, 6, 8));
+        logBox.AddChild(_logLabel);
+        rightVBox.AddChild(logBox);
+    }
+
+    private void ExecuteAction(ProgressionActionResult result)
+    {
+        if (!result.Success)
+        {
+            AppendLog($"[color=#E05A5A]• {result.Message}[/color]");
+            return;
+        }
+
+        foreach (var evt in result.Events)
+        {
+            var color = evt is RealmBreakthroughEvent or SkillTierUnlockedEvent ? "#E6B85C" : "#9AE6B4";
+            AppendLog($"[color={color}]• {evt.Message}[/color]");
+        }
+        RefreshAll();
+    }
+
+    private void RefreshAll()
+    {
+        if (_state is null) return;
+
+        var res = _state.Sect.Resources;
+        _resourcesLabel.Text =
+            $"宗門：{ _state.Sect.Name }  |  破境丹：{res.BreakthroughPills} 顆\n" +
+            $"藏經閣：{ _state.Sect.UnlockedManualIds.Count } 本  |  倉庫裝備：{ _state.Sect.InventoryItems.Count } 件";
+
+        ClearChildren(_discipleList);
+        foreach (var d in _state.Disciples)
+        {
+            var eff = _service.ComputeEffectiveStats(d);
+            var realm = _progCatalog.GetRealm(d.RealmId);
+            var selected = d.Id == _selectedDiscipleId;
+
+            var card = new Button
+            {
+                Text = $"{d.Name}  [{realm.Name}]\n戰力 {eff.CombatPowerScore}  |  {DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}  |  潛質 {d.Potential:F2}",
+                Alignment = HorizontalAlignment.Left
+            };
+            card.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(
+                selected ? Color.FromHtml("#2B3445") : ThemeHelper.PanelAlt,
+                selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
+                selected ? 2 : 1, 6, 8));
+            var id = d.Id;
+            card.Pressed += () =>
+            {
+                _selectedDiscipleId = id;
+                RefreshAll();
+            };
+            _discipleList.AddChild(card);
+        }
+
+        var disc = _state.Disciples.FirstOrDefault(d => d.Id == _selectedDiscipleId);
+        if (disc is null) return;
+
+        var stats = _service.ComputeEffectiveStats(disc);
+        var curRealm = _progCatalog.GetRealm(disc.RealmId);
+        _discNameLabel.Text = $"{disc.Name}  [{curRealm.Name}]  戰力 {stats.CombatPowerScore}";
+        _discTitleLabel.Text = $"{disc.Title}  |  潛質 {disc.Potential:F2}x  |  狀態：{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}" +
+                               (disc.InjuryDecadesLeft > 0 ? $"（餘 {disc.InjuryDecadesLeft} 旬）" : "");
+
+        _statsLabel.Text =
+            $"氣血 {stats.MaxHp:F0}    攻擊 {stats.Atk:F1}    防禦 {stats.Def:F1}\n" +
+            $"身法 {stats.Speed:F1}    韌性 {stats.MaxGuard:F0}    真氣上限 {stats.MaxQi:F0}\n" +
+            $"傷勢倍率 {(stats.InjuryMultiplier * 100):F0}%    武學倍率 外{stats.ActiveSkillPowerMult:F2}x / 內{stats.InternalPowerMult:F2}x / 心{stats.PassivePowerMult:F2}x";
+
+        var traitLines = disc.TraitIds.Select(tid =>
+        {
+            var t = _progCatalog.GetTrait(tid);
+            return $"• 【{t.Name} ({t.Category})】{t.Description}";
+        });
+        _traitsLabel.Text = "先天特質：\n" + string.Join("\n", traitLines);
+
+        if (curRealm.NextRealmId is null)
+        {
+            _realmInfoLabel.Text = $"境界：{curRealm.Name}（已達巔峰）";
+            _realmBar.MaxValue = 1;
+            _realmBar.Value = 1;
+            _breakthroughBtn.Disabled = true;
+            _breakthroughBtn.Text = "已達巔峰";
+        }
+        else
+        {
+            var next = _progCatalog.GetRealm(curRealm.NextRealmId);
+            _realmInfoLabel.Text = $"修為 {disc.RealmExp} / {curRealm.RequiredExpToNext} → 下一境【{next.Name}】（需破境丹 {curRealm.RequiredPillsToNext} 顆）";
+            _realmBar.MaxValue = Math.Max(1, curRealm.RequiredExpToNext);
+            _realmBar.Value = Math.Min(curRealm.RequiredExpToNext, disc.RealmExp);
+            _breakthroughBtn.Disabled = disc.InjuryStatus == InjuryStatus.SevereInjury
+                                        || disc.RealmExp < curRealm.RequiredExpToNext
+                                        || _state.Sect.Resources.BreakthroughPills < curRealm.RequiredPillsToNext;
+            _breakthroughBtn.Text = disc.InjuryStatus == InjuryStatus.SevereInjury ? "重傷禁止突破" : "境界突破";
+        }
+
+        // Equipment dropdowns
+        _weaponCurLabel.Text = disc.WeaponInstance is null
+            ? "兵器：未裝備"
+            : $"兵器：{ _progCatalog.GetEquipment(disc.WeaponInstance.EquipmentDefId).Name }";
+        _armorCurLabel.Text = disc.ArmorInstance is null
+            ? "護甲：未裝備"
+            : $"護甲：{ _progCatalog.GetEquipment(disc.ArmorInstance.EquipmentDefId).Name }";
+
+        _weaponOption.Clear();
+        _weaponInstanceIds.Clear();
+        _armorOption.Clear();
+        _armorInstanceIds.Clear();
+        foreach (var item in _state.Sect.InventoryItems)
+        {
+            var def = _progCatalog.GetEquipment(item.EquipmentDefId);
+            if (def.Slot == EquipmentSlot.Weapon)
+            {
+                _weaponOption.AddItem($"{def.Name} ({def.AtkBonus:+0;-#}攻)");
+                _weaponInstanceIds.Add(item.InstanceId);
+            }
+            else
+            {
+                _armorOption.AddItem($"{def.Name} ({def.HpBonus:+0;-#}血/{def.DefBonus:+0;-#}防)");
+                _armorInstanceIds.Add(item.InstanceId);
+            }
+        }
+
+        // Learned skills
+        ClearChildren(_learnedList);
+        foreach (var mastery in disc.LearnedSkills.Values.OrderBy(m => m.SkillId))
+        {
+            _service.TryGetSkillInfo(mastery.SkillId, out var sName, out var slot);
+            var tierDef = _progCatalog.GetMasteryTier(mastery.Level);
+            var isEquipped = disc.Loadout.ActiveSkillId == mastery.SkillId
+                             || disc.Loadout.InternalArtId == mastery.SkillId
+                             || disc.Loadout.PassiveRuleId == mastery.SkillId;
+            var box = new PanelContainer();
+            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                ThemeHelper.PanelAlt,
+                isEquipped ? ThemeHelper.PlayerAccent : ThemeHelper.BorderSubtle,
+                isEquipped ? 2 : 1, 6, 8));
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 4);
+            box.AddChild(v);
+
+            var top = new HBoxContainer();
+            v.AddChild(top);
+            var title = new Label
+            {
+                Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}  第 {mastery.Level}/5 層（{tierDef.TierTitle}）" +
+                       (isEquipped ? " ★出戰" : "") + (tierDef.EnablesFusion ? " ✦可自創" : ""),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            title.AddThemeFontSizeOverride("font_size", 14);
+            top.AddChild(title);
+
+            var trainBtn = new Button { Text = "演練 (+90)", Disabled = mastery.Level >= _progCatalog.MaxMasteryLevel };
+            var sid = mastery.SkillId;
+            trainBtn.Pressed += () => ExecuteAction(_service.TrainSkill(_state, _selectedDiscipleId, sid, 90));
+            top.AddChild(trainBtn);
+
+            if (!isEquipped)
+            {
+                var eqBtn = new Button { Text = "出戰" };
+                eqBtn.Pressed += () => ExecuteAction(_service.EquipSkill(_state, _selectedDiscipleId, slot, sid));
+                top.AddChild(eqBtn);
+            }
+
+            var bar = ThemeHelper.CreateBar(tierDef.EnablesFusion ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan, 8, Math.Max(1, tierDef.ExpToNext));
+            bar.Value = tierDef.ExpToNext <= 0 ? 1 : mastery.Exp;
+            v.AddChild(bar);
+
+            var bonus = _progCatalog.TryGetSkillTierBonus(mastery.SkillId);
+            if (bonus is not null)
+            {
+                var bLbl = new Label
+                {
+                    Text = mastery.Level >= 5 ? $"✓ {bonus.Tier5Summary}" :
+                           mastery.Level >= 3 ? $"✓ {bonus.Tier3Summary}  |  5層：{bonus.Tier5Summary}" :
+                           $"3層：{bonus.Tier3Summary}",
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                bLbl.AddThemeFontSizeOverride("font_size", 11);
+                bLbl.AddThemeColorOverride("font_color", mastery.Level >= 3 ? ThemeHelper.GoldAccent : ThemeHelper.TextMuted);
+                v.AddChild(bLbl);
+            }
+
+            _learnedList.AddChild(box);
+        }
+
+        // Unlearned manuals in Sect Library
+        ClearChildren(_libraryList);
+        foreach (var manualId in _state.Sect.UnlockedManualIds.Where(id => !disc.LearnedSkills.ContainsKey(id)))
+        {
+            _service.TryGetSkillInfo(manualId, out var sName, out var slot);
+            var row = new HBoxContainer();
+            var lbl = new Label
+            {
+                Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            row.AddChild(lbl);
+            var learnBtn = new Button { Text = "修習" };
+            var mid = manualId;
+            learnBtn.Pressed += () => ExecuteAction(_service.LearnSkill(_state, _selectedDiscipleId, mid));
+            row.AddChild(learnBtn);
+            _libraryList.AddChild(row);
+        }
+    }
+
+    private void AppendLog(string bbcodeLine)
+    {
+        _logLabel.AppendText(bbcodeLine + "\n");
+    }
+
+    private static void ClearChildren(Node parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+}

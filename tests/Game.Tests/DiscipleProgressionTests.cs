@@ -1,0 +1,207 @@
+using FluentAssertions;
+using JiaHu.Core.Data;
+using JiaHu.Core.Progression;
+
+namespace Game.Tests;
+
+public class DiscipleProgressionTests
+{
+    private static (DiscipleProgressionService Service, ProgressionCatalog ProgCatalog, GameState State) CreateFixture()
+    {
+        var battleCatalog = TestCatalogFixture.Load();
+        var progPath = Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json");
+        var progCatalog = ProgressionCatalogLoader.LoadFromFile(progPath, battleCatalog);
+        var service = new DiscipleProgressionService(battleCatalog, progCatalog);
+        var state = service.CreateStarterGameState();
+        return (service, progCatalog, state);
+    }
+
+    [Fact]
+    public void ProgressionCatalog_ShouldLoadAndCrossValidateWithBattleCatalog()
+    {
+        var (_, progCatalog, state) = CreateFixture();
+
+        progCatalog.Realms.Should().HaveCount(6);
+        progCatalog.Traits.Should().HaveCount(8);
+        progCatalog.MasteryTiers.Should().HaveCount(5);
+        progCatalog.EquipmentDefs.Should().HaveCount(6);
+        state.Disciples.Should().HaveCount(5);
+        state.Sect.Halls.Should().HaveCount(6);
+    }
+
+    [Fact]
+    public void LearnAndEquipSkill_ShouldEnforceLibraryAndMasteryInvariants()
+    {
+        var (service, _, state) = CreateFixture();
+        var disc = state.Disciples[0]; // ply_1
+
+        // Unowned manual (act_cloud_pierce is not in starter unlockedManualIds)
+        service.LearnSkill(state, disc.Id, "act_cloud_pierce").Success.Should().BeFalse();
+
+        // Equip unlearned skill
+        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade").Success.Should().BeFalse();
+
+        // Learn unlocked manual
+        service.LearnSkill(state, disc.Id, "act_blood_blade").Success.Should().BeTrue();
+        disc.LearnedSkills.Should().ContainKey("act_blood_blade");
+
+        // Wrong slot type
+        service.EquipSkill(state, disc.Id, SkillSlotType.Passive, "act_blood_blade").Success.Should().BeFalse();
+
+        // Matching slot type succeeds
+        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade").Success.Should().BeTrue();
+        disc.Loadout.ActiveSkillId.Should().Be("act_blood_blade");
+    }
+
+    [Fact]
+    public void TrainSkill_ShouldApplyTraitAndPotentialMultipliersAndUnlockTier3AndTier5()
+    {
+        var (service, _, state) = CreateFixture();
+        var scholar = state.Disciples.Single(d => d.Id == "ply_2"); // trt_scholar (+35%), potential 1.22
+        var baseline = state.Disciples.Single(d => d.Id == "ply_4"); // no scholar, potential 0.95
+
+        var resScholar = service.TrainSkill(state, scholar.Id, scholar.Loadout.InternalArtId, 50);
+        var resBaseline = service.TrainSkill(state, baseline.Id, baseline.Loadout.InternalArtId, 50);
+        var expScholar = ((SkillTrainedEvent)resScholar.Events[0]).ExpGained;
+        var expBaseline = ((SkillTrainedEvent)resBaseline.Events[0]).ExpGained;
+        expScholar.Should().BeGreaterThan(expBaseline);
+
+        // Push scholar's active skill to Tier 3 then Tier 5
+        var skillId = scholar.Loadout.ActiveSkillId;
+        var tierEvents = new List<SkillTierUnlockedEvent>();
+        for (var i = 0; i < 20; i++)
+        {
+            var r = service.TrainSkill(state, scholar.Id, skillId, 120);
+            tierEvents.AddRange(r.Events.OfType<SkillTierUnlockedEvent>());
+            if (scholar.LearnedSkills[skillId].Level >= 5) break;
+        }
+
+        scholar.LearnedSkills[skillId].Level.Should().Be(5);
+        scholar.LearnedSkills[skillId].Exp.Should().Be(0);
+        tierEvents.Should().Contain(e => e.Level == 3);
+        tierEvents.Should().Contain(e => e.Level == 5);
+
+        // Further training at max level is blocked
+        service.TrainSkill(state, scholar.Id, skillId, 100).Success.Should().BeFalse();
+
+        var stats = service.ComputeEffectiveStats(scholar);
+        stats.UnlockedTier3Skills.Should().Contain(skillId);
+        stats.UnlockedTier5Skills.Should().Contain(skillId);
+    }
+
+    [Fact]
+    public void RealmBreakthrough_ShouldConsumePillsBoostStatsAndBlockWhenSeverelyInjured()
+    {
+        var (service, _, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        var baseStats = service.ComputeEffectiveStats(disc);
+
+        // Insufficient exp blocks breakthrough
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeFalse();
+
+        // Cultivate to reach realm_2 (requires 100 exp, 0 pills)
+        service.CultivateRealm(state, disc.Id, 120).Success.Should().BeTrue();
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeTrue();
+        disc.RealmId.Should().Be("realm_2");
+
+        var realm2Stats = service.ComputeEffectiveStats(disc);
+        realm2Stats.MaxHp.Should().BeGreaterThan(baseStats.MaxHp);
+        realm2Stats.Atk.Should().BeGreaterThan(baseStats.Atk);
+
+        // Reach realm_3 (requires 250 exp, 1 pill)
+        service.CultivateRealm(state, disc.Id, 300);
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeTrue();
+        disc.RealmId.Should().Be("realm_3");
+
+        // Severe injury blocks breakthrough to realm_4 even with enough exp & pills
+        service.CultivateRealm(state, disc.Id, 800);
+        var pillsBefore = state.Sect.Resources.BreakthroughPills;
+        service.SetInjury(state, disc.Id, InjuryStatus.SevereInjury, 3);
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeFalse();
+        state.Sect.Resources.BreakthroughPills.Should().Be(pillsBefore);
+
+        // Heal and succeed breakthrough to realm_4 (consumes 1 pill)
+        service.SetInjury(state, disc.Id, InjuryStatus.Healthy, 0);
+        service.AttemptBreakthrough(state, disc.Id).Success.Should().BeTrue();
+        disc.RealmId.Should().Be("realm_4");
+        state.Sect.Resources.BreakthroughPills.Should().Be(pillsBefore - 1);
+    }
+
+    [Fact]
+    public void EquipmentSwap_ShouldConserveAllItemInstancesAndApplyArtisanTrait()
+    {
+        var (service, _, state) = CreateFixture();
+        int CountAllItems() =>
+            state.Sect.InventoryItems.Count
+            + state.Disciples.Count(d => d.WeaponInstance != null)
+            + state.Disciples.Count(d => d.ArmorInstance != null);
+
+        var totalBefore = CountAllItems();
+        var artisan = state.Disciples.Single(d => d.Id == "ply_1"); // has trt_artisan (+25% equip stat)
+        var nonArtisan = state.Disciples.Single(d => d.Id == "ply_3"); // no artisan
+
+        var blade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
+        var fang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk
+
+        var artisanAtkBefore = service.ComputeEffectiveStats(artisan).Atk;
+        service.EquipItem(state, artisan.Id, blade.InstanceId).Success.Should().BeTrue();
+        var artisanAtkDelta = service.ComputeEffectiveStats(artisan).Atk - artisanAtkBefore;
+        CountAllItems().Should().Be(totalBefore);
+
+        // Swap blade for fang (blade must return to inventory)
+        service.EquipItem(state, artisan.Id, fang.InstanceId).Success.Should().BeTrue();
+        state.Sect.InventoryItems.Should().Contain(i => i.InstanceId == blade.InstanceId);
+        CountAllItems().Should().Be(totalBefore);
+
+        // Compare artisan vs non-artisan bonus on eq_iron_blade (+12 atk base)
+        var nonArtisanAtkBefore = service.ComputeEffectiveStats(nonArtisan).Atk;
+        service.EquipItem(state, nonArtisan.Id, blade.InstanceId).Success.Should().BeTrue();
+        var nonArtisanAtkDelta = service.ComputeEffectiveStats(nonArtisan).Atk - nonArtisanAtkBefore;
+        artisanAtkDelta.Should().BeGreaterThan(nonArtisanAtkDelta);
+
+        // Unequip restores to inventory
+        service.UnequipItem(state, artisan.Id, EquipmentSlot.Weapon).Success.Should().BeTrue();
+        state.Sect.InventoryItems.Should().Contain(i => i.InstanceId == fang.InstanceId);
+        CountAllItems().Should().Be(totalBefore);
+    }
+
+    [Fact]
+    public void InjuryPenalty_ShouldReduceEffectiveStatsAndTraitShouldShortenDuration()
+    {
+        var (service, _, state) = CreateFixture();
+        var ironWill = state.Disciples.Single(d => d.Id == "ply_1"); // trt_iron_will (-1 decade)
+
+        var healthy = service.ComputeEffectiveStats(ironWill);
+        service.SetInjury(state, ironWill.Id, InjuryStatus.LightInjury, 2);
+        ironWill.InjuryDecadesLeft.Should().Be(1);
+        var light = service.ComputeEffectiveStats(ironWill);
+        light.Atk.Should().BeLessThan(healthy.Atk);
+        light.InjuryMultiplier.Should().Be(0.85);
+
+        service.SetInjury(state, ironWill.Id, InjuryStatus.SevereInjury, 3);
+        ironWill.InjuryDecadesLeft.Should().Be(2);
+        var severe = service.ComputeEffectiveStats(ironWill);
+        severe.Atk.Should().BeLessThan(light.Atk);
+        severe.InjuryMultiplier.Should().Be(0.65);
+    }
+
+    [Fact]
+    public void GameState_JsonRoundTrip_ShouldBeFullyEquivalent()
+    {
+        var (service, _, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        service.LearnSkill(state, disc.Id, "act_blood_blade");
+        service.TrainSkill(state, disc.Id, "act_blood_blade", 250);
+        service.CultivateRealm(state, disc.Id, 150);
+        service.AttemptBreakthrough(state, disc.Id);
+        service.EquipItem(state, disc.Id, state.Sect.InventoryItems[0].InstanceId);
+
+        var json = GameStateSerializer.Serialize(state);
+        var loaded = GameStateSerializer.Deserialize(json);
+
+        loaded.Should().BeEquivalentTo(state);
+
+        var badAct = () => GameStateSerializer.Deserialize("""{ "schemaVersion": 999 }""");
+        badAct.Should().Throw<InvalidDataException>().WithMessage("*SchemaVersion*");
+    }
+}

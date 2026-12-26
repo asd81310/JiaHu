@@ -1,6 +1,6 @@
 # Slice 0：核心機制總架構與資料契約 Spec
 
-- **狀態**：Draft for Review
+- **狀態**：Approved
 - **SchemaVersion**：`1`
 - **所屬層級**：`Game.Core`（純 C#，零 Godot 依賴）/ `data/` / `Game.Client`（表現層）
 - **適用範圍**：Slice 1 ～ Slice 4 全專案開發藍圖

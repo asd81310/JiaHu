@@ -1,0 +1,408 @@
+{
+  "schemaVersion": 1,
+  "realms": [
+    {
+      "id": "realm_1",
+      "name": "三流武夫",
+      "statMultiplier": 1.0,
+      "requiredExpToNext": 100,
+      "requiredPillsToNext": 0,
+      "nextRealmId": "realm_2"
+    },
+    {
+      "id": "realm_2",
+      "name": "二流好手",
+      "statMultiplier": 1.18,
+      "requiredExpToNext": 250,
+      "requiredPillsToNext": 0,
+      "nextRealmId": "realm_3"
+    },
+    {
+      "id": "realm_3",
+      "name": "一流高手",
+      "statMultiplier": 1.38,
+      "requiredExpToNext": 500,
+      "requiredPillsToNext": 1,
+      "nextRealmId": "realm_4"
+    },
+    {
+      "id": "realm_4",
+      "name": "絕頂名宿",
+      "statMultiplier": 1.62,
+      "requiredExpToNext": 900,
+      "requiredPillsToNext": 2,
+      "nextRealmId": "realm_5"
+    },
+    {
+      "id": "realm_5",
+      "name": "一代宗師",
+      "statMultiplier": 1.9,
+      "requiredExpToNext": 1500,
+      "requiredPillsToNext": 3,
+      "nextRealmId": "realm_6"
+    },
+    {
+      "id": "realm_6",
+      "name": "武林神話",
+      "statMultiplier": 2.25,
+      "requiredExpToNext": 0,
+      "requiredPillsToNext": 0,
+      "nextRealmId": null
+    }
+  ],
+  "traits": [
+    {
+      "id": "trt_sword_heart",
+      "name": "天生劍骨",
+      "description": "外功修習速度 +20%，攻擊力 +8%。",
+      "category": "戰鬥",
+      "statBonus": { "atkPercent": 0.08 },
+      "progressionMod": { "activeSkillExpBonusRate": 0.2 },
+      "combatRule": null
+    },
+    {
+      "id": "trt_blood_frenzy",
+      "name": "嗜血狂徒",
+      "description": "普攻時有 35% 機率額外附加 1 層流血，攻擊力 +6%。",
+      "category": "戰鬥",
+      "statBonus": { "atkPercent": 0.06 },
+      "progressionMod": {},
+      "combatRule": {
+        "id": "trait_rule_blood_frenzy",
+        "name": "嗜血狂徒",
+        "description": "普攻命中時 35% 機率附加 1 層流血。",
+        "tags": ["bleed"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "probabilityPercent", "threshold": 35 },
+        "effect": { "type": "applyBleed", "value": 1, "target": "attacker" },
+        "cooldownSeconds": 1.5,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "trt_iron_will",
+      "name": "金剛不壞",
+      "description": "防禦 +12%、韌性上限 +20，且輕/重傷恢復旬數 -1（最低 1 旬）。",
+      "category": "生存",
+      "statBonus": { "defPercent": 0.12, "guard": 20 },
+      "progressionMod": { "injuryReductionDecades": 1 },
+      "combatRule": null
+    },
+    {
+      "id": "trt_scholar",
+      "name": "過目不忘",
+      "description": "所有武學熟練度獲取 +35%，閉關修為 +15%。",
+      "category": "悟性",
+      "statBonus": {},
+      "progressionMod": { "skillExpBonusRate": 0.35, "realmExpBonusRate": 0.15 },
+      "combatRule": null
+    },
+    {
+      "id": "trt_artisan",
+      "name": "巧手神匠",
+      "description": "穿戴裝備提供的屬性加成額外 +25%，工坊堂口效率 +20%。",
+      "category": "百藝",
+      "statBonus": {},
+      "progressionMod": { "equipmentStatBonusRate": 0.25, "hallOutputBonusRate": 0.2 },
+      "combatRule": null
+    },
+    {
+      "id": "trt_merchant",
+      "name": "精打細算",
+      "description": "擔任商號堂主時銀兩產出 +25%，身法 +4。",
+      "category": "經營",
+      "statBonus": { "speed": 4 },
+      "progressionMod": { "hallOutputBonusRate": 0.25 },
+      "combatRule": null
+    },
+    {
+      "id": "trt_healer",
+      "name": "懸壺濟世",
+      "description": "每秒自動回血 8 點，擔任醫館堂主時療傷效率 +25%。",
+      "category": "輔助",
+      "statBonus": { "hp": 40 },
+      "progressionMod": { "hallOutputBonusRate": 0.25 },
+      "combatRule": {
+        "id": "trait_rule_healer",
+        "name": "懸壺濟世",
+        "description": "每秒回復自身 8 點氣血。",
+        "tags": ["sustain"],
+        "trigger": "onTickSecond",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "heal", "value": 8, "target": "self" },
+        "cooldownSeconds": 0.0,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "trt_lone_wolf",
+      "name": "孤傲求敗",
+      "description": "氣血低於 50% 時反震攻擊者；閉關修為額外 +25%。",
+      "category": "戰鬥",
+      "statBonus": { "atk": 6 },
+      "progressionMod": { "realmExpBonusRate": 0.25 },
+      "combatRule": {
+        "id": "trait_rule_lone_wolf",
+        "name": "孤傲求敗",
+        "description": "自身氣血低於 50% 受擊時，以 40% 攻擊力反震。",
+        "tags": ["counter"],
+        "trigger": "onTakingDamage",
+        "condition": { "type": "selfHpBelowPercent", "threshold": 50 },
+        "effect": { "type": "dealDamage", "value": 0.4, "target": "attacker" },
+        "cooldownSeconds": 2.0,
+        "maxTriggersPerBattle": 0
+      }
+    }
+  ],
+  "masteryTiers": [
+    { "level": 1, "expToNext": 100, "powerMultiplier": 1.0, "tierTitle": "初窺門徑", "unlocksTier3Bonus": false, "unlocksTier5Bonus": false, "enablesFusion": false },
+    { "level": 2, "expToNext": 220, "powerMultiplier": 1.12, "tierTitle": "駕輕就熟", "unlocksTier3Bonus": false, "unlocksTier5Bonus": false, "enablesFusion": false },
+    { "level": 3, "expToNext": 400, "powerMultiplier": 1.25, "tierTitle": "小成", "unlocksTier3Bonus": true, "unlocksTier5Bonus": false, "enablesFusion": false },
+    { "level": 4, "expToNext": 650, "powerMultiplier": 1.4, "tierTitle": "爐火純青", "unlocksTier3Bonus": true, "unlocksTier5Bonus": false, "enablesFusion": false },
+    { "level": 5, "expToNext": 0, "powerMultiplier": 1.6, "tierTitle": "登峰造極", "unlocksTier3Bonus": true, "unlocksTier5Bonus": true, "enablesFusion": true }
+  ],
+  "skillTierBonuses": [
+    { "skillId": "act_blood_blade", "tier3Summary": "小成：冷卻 -0.4s，傷害倍率 +10%", "tier5Summary": "圓滿：冷卻 -0.8s，解鎖融會自創母本", "tier3CooldownDelta": -0.4, "tier5CooldownDelta": -0.8, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "act_blood_mist", "tier3Summary": "小成：冷卻 -0.3s，流血滲透 +10%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "act_shatter_palm", "tier3Summary": "小成：削韌威力 +15%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.25 },
+    { "skillId": "act_rapid_sword", "tier3Summary": "小成：破韌追傷強化 +15%", "tier5Summary": "圓滿：冷卻 -0.5s，解鎖融會自創母本", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.5, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.25 },
+    { "skillId": "act_iron_sweep", "tier3Summary": "小成：回復韌性效率 +15%", "tier5Summary": "圓滿：冷卻 -0.5s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.5, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.22 },
+    { "skillId": "act_cloud_pierce", "tier3Summary": "小成：範圍削韌威力 +15%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.25 },
+    { "skillId": "int_blood_sutra", "tier3Summary": "小成：內功屬性加成 +12%", "tier5Summary": "圓滿：內功屬性加成 +25%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.25 },
+    { "skillId": "int_taiji_sutra", "tier3Summary": "小成：防禦與氣血轉換 +12%", "tier5Summary": "圓滿：內功效率 +25%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.25 },
+    { "skillId": "int_gale_sutra", "tier3Summary": "小成：回氣速度與身法 +12%", "tier5Summary": "圓滿：內功效率 +25%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.25 },
+    { "skillId": "int_pure_yang", "tier3Summary": "小成：每息回血效率 +12%", "tier5Summary": "圓滿：生息效率 +25%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.25 },
+    { "skillId": "pas_bleed_detonate", "tier3Summary": "小成：引爆威力 +15%", "tier5Summary": "圓滿：冷卻 -0.4s，可融會自創", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.4, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.28 },
+    { "skillId": "pas_combo_chase", "tier3Summary": "小成：追擊威力 +12%", "tier5Summary": "圓滿：冷卻 -0.3s，可融會自創", "tier3CooldownDelta": -0.15, "tier5CooldownDelta": -0.3, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.24 },
+    { "skillId": "pas_guard_counter", "tier3Summary": "小成：反擊威力 +15%", "tier5Summary": "圓滿：冷卻 -0.2s，可融會自創", "tier3CooldownDelta": -0.1, "tier5CooldownDelta": -0.2, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.26 },
+    { "skillId": "pas_thorn_counter", "tier3Summary": "小成：反震傷害 +15%", "tier5Summary": "圓滿：冷卻 -0.3s，可融會自創", "tier3CooldownDelta": -0.15, "tier5CooldownDelta": -0.3, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.28 },
+    { "skillId": "pas_execute_bleed", "tier3Summary": "小成：嗜血回血效率 +15%", "tier5Summary": "圓滿：冷卻 -0.4s，可融會自創", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.4, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.25 },
+    { "skillId": "pas_breaker_frenzy", "tier3Summary": "小成：連擊傷害 +12%", "tier5Summary": "圓滿：冷卻 -0.4s，可融會自創", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.4, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.25 }
+  ],
+  "equipmentDefs": [
+    {
+      "id": "eq_iron_blade",
+      "name": "百煉鋼刀",
+      "description": "工坊量產制式兵器，穩健提升攻擊力。",
+      "slot": "weapon",
+      "rarity": "common",
+      "hpBonus": 0,
+      "atkBonus": 12,
+      "defBonus": 0,
+      "speedBonus": 0,
+      "guardBonus": 0,
+      "combatRule": null
+    },
+    {
+      "id": "eq_blood_fang",
+      "name": "血飲狂刀",
+      "description": "刀鋒浸潤寒煞；攻擊 +22，普攻有 30% 機率附加流血。",
+      "slot": "weapon",
+      "rarity": "rare",
+      "hpBonus": 0,
+      "atkBonus": 22,
+      "defBonus": 0,
+      "speedBonus": 2,
+      "guardBonus": 0,
+      "combatRule": {
+        "id": "eq_rule_blood_fang",
+        "name": "血飲狂刀·噬血",
+        "description": "普攻時 30% 機率附加 1 層流血。",
+        "tags": ["bleed"],
+        "trigger": "onBasicAttack",
+        "condition": { "type": "probabilityPercent", "threshold": 30 },
+        "effect": { "type": "applyBleed", "value": 1, "target": "attacker" },
+        "cooldownSeconds": 1.8,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_wind_sword",
+      "name": "青冥追風劍",
+      "description": "輕靈鋒銳之劍；攻擊 +18、速度 +8。",
+      "slot": "weapon",
+      "rarity": "fine",
+      "hpBonus": 0,
+      "atkBonus": 18,
+      "defBonus": 0,
+      "speedBonus": 8,
+      "guardBonus": 0,
+      "combatRule": null
+    },
+    {
+      "id": "eq_cloth_robe",
+      "name": "青布道袍",
+      "description": "弟子日常勁裝，提供基礎防護。",
+      "slot": "armor",
+      "rarity": "common",
+      "hpBonus": 60,
+      "atkBonus": 0,
+      "defBonus": 8,
+      "speedBonus": 0,
+      "guardBonus": 10,
+      "combatRule": null
+    },
+    {
+      "id": "eq_xuan_armor",
+      "name": "玄鐵重鎧",
+      "description": "厚重鎧甲；氣血 +140、防禦 +18、韌性 +25，受擊時反震 30% 攻擊。",
+      "slot": "armor",
+      "rarity": "rare",
+      "hpBonus": 140,
+      "atkBonus": 0,
+      "defBonus": 18,
+      "speedBonus": -2,
+      "guardBonus": 25,
+      "combatRule": {
+        "id": "eq_rule_xuan_armor",
+        "name": "玄鐵重鎧·反震",
+        "description": "受到攻擊時反震 30% 攻擊力。",
+        "tags": ["counter"],
+        "trigger": "onTakingDamage",
+        "condition": { "type": "none", "threshold": 0 },
+        "effect": { "type": "dealDamage", "value": 0.3, "target": "attacker" },
+        "cooldownSeconds": 2.2,
+        "maxTriggersPerBattle": 0
+      }
+    },
+    {
+      "id": "eq_cloud_cloak",
+      "name": "流雲輕甲",
+      "description": "兼顧防護與輕靈；氣血 +85、防禦 +10、速度 +6。",
+      "slot": "armor",
+      "rarity": "fine",
+      "hpBonus": 85,
+      "atkBonus": 0,
+      "defBonus": 10,
+      "speedBonus": 6,
+      "guardBonus": 10,
+      "combatRule": null
+    }
+  ],
+  "starterCampaign": {
+    "sectName": "青嵐劍派",
+    "seed": 20261226,
+    "silver": 600,
+    "ore": 25,
+    "herb": 25,
+    "manualScroll": 3,
+    "breakthroughPills": 5,
+    "reputation": 10,
+    "outerDisciples": 6,
+    "unlockedManualIds": [
+      "act_blood_blade",
+      "act_blood_mist",
+      "act_shatter_palm",
+      "act_rapid_sword",
+      "act_iron_sweep",
+      "int_blood_sutra",
+      "int_taiji_sutra",
+      "int_gale_sutra",
+      "int_pure_yang",
+      "pas_bleed_detonate",
+      "pas_combo_chase",
+      "pas_guard_counter",
+      "pas_thorn_counter"
+    ],
+    "starterInventoryEquipmentDefIds": [
+      "eq_iron_blade",
+      "eq_blood_fang",
+      "eq_wind_sword",
+      "eq_cloth_robe",
+      "eq_xuan_armor",
+      "eq_cloud_cloak"
+    ],
+    "starterDisciples": [
+      {
+        "id": "ply_1",
+        "name": "沈無咎",
+        "title": "大弟子·玄鐵重鋒",
+        "realmId": "realm_1",
+        "potential": 1.1,
+        "maxHp": 720,
+        "atk": 58,
+        "def": 38,
+        "speed": 48,
+        "maxGuard": 120,
+        "maxQi": 100,
+        "traitIds": ["trt_iron_will", "trt_artisan"],
+        "defaultRole": "vanguard",
+        "activeSkillId": "act_iron_sweep",
+        "internalArtId": "int_taiji_sutra",
+        "passiveRuleId": "pas_guard_counter"
+      },
+      {
+        "id": "ply_2",
+        "name": "柳如煙",
+        "title": "二弟子·赤練暗香",
+        "realmId": "realm_1",
+        "potential": 1.22,
+        "maxHp": 540,
+        "atk": 68,
+        "def": 24,
+        "speed": 60,
+        "maxGuard": 85,
+        "maxQi": 100,
+        "traitIds": ["trt_blood_frenzy", "trt_scholar"],
+        "defaultRole": "assassin",
+        "activeSkillId": "act_blood_mist",
+        "internalArtId": "int_blood_sutra",
+        "passiveRuleId": "pas_bleed_detonate"
+      },
+      {
+        "id": "ply_3",
+        "name": "顧長風",
+        "title": "三弟子·疾風快劍",
+        "realmId": "realm_1",
+        "potential": 1.28,
+        "maxHp": 580,
+        "atk": 70,
+        "def": 26,
+        "speed": 58,
+        "maxGuard": 95,
+        "maxQi": 100,
+        "traitIds": ["trt_sword_heart", "trt_lone_wolf"],
+        "defaultRole": "striker",
+        "activeSkillId": "act_rapid_sword",
+        "internalArtId": "int_gale_sutra",
+        "passiveRuleId": "pas_combo_chase"
+      },
+      {
+        "id": "ply_4",
+        "name": "石撼山",
+        "title": "四弟子·裂嶽掌門徒",
+        "realmId": "realm_1",
+        "potential": 0.95,
+        "maxHp": 680,
+        "atk": 62,
+        "def": 34,
+        "speed": 49,
+        "maxGuard": 115,
+        "maxQi": 100,
+        "traitIds": ["trt_iron_will", "trt_merchant"],
+        "defaultRole": "vanguard",
+        "activeSkillId": "act_shatter_palm",
+        "internalArtId": "int_gale_sutra",
+        "passiveRuleId": "pas_combo_chase"
+      },
+      {
+        "id": "ply_5",
+        "name": "蘇念慈",
+        "title": "五弟子·丹心刀客",
+        "realmId": "realm_1",
+        "potential": 1.15,
+        "maxHp": 600,
+        "atk": 64,
+        "def": 29,
+        "speed": 54,
+        "maxGuard": 98,
+        "maxQi": 100,
+        "traitIds": ["trt_healer", "trt_scholar"],
+        "defaultRole": "support",
+        "activeSkillId": "act_blood_blade",
+        "internalArtId": "int_pure_yang",
+        "passiveRuleId": "pas_thorn_counter"
+      }
+    ]
+  }
+}

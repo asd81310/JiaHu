@@ -2,12 +2,16 @@ using Godot;
 using JiaHu.Core.Battle;
 using JiaHu.Core.Data;
 using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
 public partial class Main : Control
 {
     private GameCatalog _catalog = null!;
+    private ProgressionCatalog _progCatalog = null!;
+    private DiscipleProgressionService _progService = null!;
+    private GameState _gameState = null!;
     private BattleSimulation? _sim;
     private readonly List<SlotAssignment> _playerSlots = [];
     private string _playerFormationId = "";
@@ -50,11 +54,21 @@ public partial class Main : Control
     private PanelContainer _logPanel = null!;
     private ResultBreakdownPanel _resultPanel = null!;
 
+    private Control _battleModeRoot = null!;
+    private DiscipleCultivationView _cultivationView = null!;
+    private Button _tabBattleBtn = null!;
+    private Button _tabCultivationBtn = null!;
+
     public override void _Ready()
     {
         Theme = ThemeHelper.CreateWuxiaTheme();
         _catalog = LoadCatalog();
+        _progCatalog = LoadProgressionCatalog(_catalog);
+        _progService = new DiscipleProgressionService(_catalog, _progCatalog);
+        _gameState = _progService.CreateStarterGameState();
+
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
+        GD.Print($"JiaHu Slice01 progression loaded: {_progCatalog.Realms.Count} realms, {_progCatalog.Traits.Count} traits, {_progCatalog.EquipmentDefs.Count} equipment.");
 
         BuildLayout();
         LoadPreset(_catalog.PlayerPresets[0]);
@@ -88,6 +102,15 @@ public partial class Main : Control
 
         var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "spike01_catalog.json");
         return CatalogLoader.LoadFromFile(candidate2);
+    }
+
+    private static ProgressionCatalog LoadProgressionCatalog(GameCatalog battleCatalog)
+    {
+        var candidate1 = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "data", "slice01_progression.json"));
+        if (File.Exists(candidate1)) return ProgressionCatalogLoader.LoadFromFile(candidate1, battleCatalog);
+
+        var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json");
+        return ProgressionCatalogLoader.LoadFromFile(candidate2, battleCatalog);
     }
 
     private void BuildLayout()
@@ -128,10 +151,18 @@ public partial class Main : Control
         topBar.AddThemeConstantOverride("separation", 10);
         topPanel.AddChild(topBar);
 
-        var title = new Label { Text = "江湖錄·演武雛型 (Spike 01)" };
+        var title = new Label { Text = "江湖錄" };
         title.AddThemeFontSizeOverride("font_size", 20);
         title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topBar.AddChild(title);
+
+        _tabBattleBtn = ThemeHelper.CreateAccentButton("陣法演武 (Spike 01)", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 14);
+        _tabBattleBtn.Pressed += () => SwitchMode(showCultivation: false);
+        topBar.AddChild(_tabBattleBtn);
+
+        _tabCultivationBtn = ThemeHelper.CreateAccentButton("弟子養成 (Slice 1)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        _tabCultivationBtn.Pressed += () => SwitchMode(showCultivation: true);
+        topBar.AddChild(_tabCultivationBtn);
 
         _stageOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
         foreach (var st in _catalog.Stages) _stageOption.AddItem(st.Name);
@@ -197,10 +228,11 @@ public partial class Main : Control
         _formationDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         outer.AddChild(_formationDescLabel);
 
-        // Main Split
+        // Main Split (Battle Mode Root)
         var mainSplit = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         mainSplit.AddThemeConstantOverride("separation", 14);
         outer.AddChild(mainSplit);
+        _battleModeRoot = mainSplit;
 
         // Left: Arena + Commander Bar
         var arenaColumn = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -331,7 +363,25 @@ public partial class Main : Control
         };
         AddChild(_resultPanel);
 
+        // Slice 1: Disciple Cultivation View
+        _cultivationView = new DiscipleCultivationView { Visible = false };
+        outer.AddChild(_cultivationView);
+        _cultivationView.Initialize(_catalog, _progCatalog, _progService, _gameState);
+
         SetCommanderButtonsEnabled(false);
+    }
+
+    private void SwitchMode(bool showCultivation)
+    {
+        if (showCultivation && _inBattle && !_paused)
+        {
+            _paused = true;
+            _pauseBtn.Text = "繼續";
+        }
+
+        _battleModeRoot.Visible = !showCultivation;
+        _formationDescLabel.Visible = !showCultivation;
+        _cultivationView.Visible = showCultivation;
     }
 
     private Control BuildTeamGrid(TeamSide side, string headerText)

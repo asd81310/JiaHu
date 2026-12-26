@@ -1,0 +1,442 @@
+using JiaHu.Core.Models;
+
+namespace JiaHu.Core.Progression;
+
+public sealed class DiscipleProgressionService(GameCatalog battleCatalog, ProgressionCatalog progCatalog)
+{
+    private static readonly string[] CoreHallIds =
+    [
+        "MainHall",
+        "TrainingHall",
+        "LibraryHall",
+        "WorkshopHall",
+        "CommerceHall",
+        "InfirmaryHall"
+    ];
+
+    public GameState CreateStarterGameState(int? seedOverride = null)
+    {
+        var starter = progCatalog.StarterCampaign;
+        var state = new GameState
+        {
+            SchemaVersion = CoreInfo.SchemaVersion,
+            CampaignSeed = seedOverride ?? starter.Seed,
+            Clock = new CampaignClockState { Year = 1, Month = 1, Decade = 1, Phase = CampaignPhase.AssignPhase },
+            Sect = new SectState
+            {
+                Name = starter.SectName,
+                Tier = SectTier.Unranked,
+                Resources = new SectResources
+                {
+                    Silver = starter.Silver,
+                    Ore = starter.Ore,
+                    Herb = starter.Herb,
+                    ManualScroll = starter.ManualScroll,
+                    BreakthroughPills = starter.BreakthroughPills,
+                    Reputation = starter.Reputation,
+                    OuterDisciples = starter.OuterDisciples
+                },
+                UnlockedManualIds = [.. starter.UnlockedManualIds]
+            }
+        };
+
+        foreach (var hallId in CoreHallIds)
+        {
+            state.Sect.Halls[hallId] = new HallState { HallId = hallId, Level = 1 };
+        }
+
+        for (var i = 0; i < starter.StarterInventoryEquipmentDefIds.Count; i++)
+        {
+            var eqDefId = starter.StarterInventoryEquipmentDefIds[i];
+            state.Sect.InventoryItems.Add(new EquipmentItemState
+            {
+                InstanceId = $"item_{i + 1}_{eqDefId}",
+                EquipmentDefId = eqDefId
+            });
+        }
+
+        foreach (var d in starter.StarterDisciples)
+        {
+            var disciple = new DiscipleState
+            {
+                Id = d.Id,
+                Name = d.Name,
+                Title = d.Title,
+                RealmId = d.RealmId,
+                RealmExp = 0,
+                Potential = d.Potential,
+                MaxHp = d.MaxHp,
+                Atk = d.Atk,
+                Def = d.Def,
+                Speed = d.Speed,
+                MaxGuard = d.MaxGuard,
+                MaxQi = d.MaxQi,
+                InjuryStatus = InjuryStatus.Healthy,
+                InjuryDecadesLeft = 0,
+                TraitIds = [.. d.TraitIds],
+                Loadout = new DiscipleLoadout
+                {
+                    Role = d.DefaultRole,
+                    ActiveSkillId = d.ActiveSkillId,
+                    InternalArtId = d.InternalArtId,
+                    PassiveRuleId = d.PassiveRuleId
+                }
+            };
+
+            disciple.LearnedSkills[d.ActiveSkillId] = new SkillMasteryState { SkillId = d.ActiveSkillId, Level = 1, Exp = 0 };
+            disciple.LearnedSkills[d.InternalArtId] = new SkillMasteryState { SkillId = d.InternalArtId, Level = 1, Exp = 0 };
+            disciple.LearnedSkills[d.PassiveRuleId] = new SkillMasteryState { SkillId = d.PassiveRuleId, Level = 1, Exp = 0 };
+
+            state.Disciples.Add(disciple);
+        }
+
+        return state;
+    }
+
+    public ProgressionActionResult LearnSkill(GameState state, string discipleId, string skillId)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+        if (disc.InjuryStatus == InjuryStatus.Dead) return ProgressionActionResult.Fail("陣亡弟子無法修習武學。");
+
+        if (!state.Sect.UnlockedManualIds.Contains(skillId))
+        {
+            return ProgressionActionResult.Fail("宗門藏經閣尚未收錄此秘籍。");
+        }
+
+        if (disc.LearnedSkills.ContainsKey(skillId))
+        {
+            return ProgressionActionResult.Fail("該弟子已習得此武學。");
+        }
+
+        if (!TryGetSkillInfo(skillId, out var name, out _))
+        {
+            return ProgressionActionResult.Fail($"未知的武學 ID：{skillId}");
+        }
+
+        disc.LearnedSkills[skillId] = new SkillMasteryState { SkillId = skillId, Level = 1, Exp = 0 };
+        var msg = $"{disc.Name} 習得【{name}】（第 1 層）。";
+        return ProgressionActionResult.Ok(msg, new SkillLearnedEvent(disc.Id, skillId, name, msg));
+    }
+
+    public ProgressionActionResult EquipSkill(GameState state, string discipleId, SkillSlotType slot, string skillId)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+        if (!disc.LearnedSkills.ContainsKey(skillId))
+        {
+            return ProgressionActionResult.Fail("弟子尚未習得此武學，無法裝備。");
+        }
+
+        if (!TryGetSkillInfo(skillId, out var name, out var actualSlot))
+        {
+            return ProgressionActionResult.Fail($"未知的武學 ID：{skillId}");
+        }
+
+        if (actualSlot != slot)
+        {
+            return ProgressionActionResult.Fail($"【{name}】類型不符，無法裝入 {slot} 槽位。");
+        }
+
+        switch (slot)
+        {
+            case SkillSlotType.Active: disc.Loadout.ActiveSkillId = skillId; break;
+            case SkillSlotType.Internal: disc.Loadout.InternalArtId = skillId; break;
+            case SkillSlotType.Passive: disc.Loadout.PassiveRuleId = skillId; break;
+        }
+
+        var msg = $"{disc.Name} 已將【{name}】設為出戰配置。";
+        return ProgressionActionResult.Ok(msg, new SkillEquippedEvent(disc.Id, slot, skillId, name, msg));
+    }
+
+    public ProgressionActionResult TrainSkill(GameState state, string discipleId, string skillId, int baseExp)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+        if (disc.InjuryStatus == InjuryStatus.Dead) return ProgressionActionResult.Fail("陣亡弟子無法演練武學。");
+        if (!disc.LearnedSkills.TryGetValue(skillId, out var mastery))
+        {
+            return ProgressionActionResult.Fail("弟子尚未習得此武學。");
+        }
+        if (baseExp <= 0) return ProgressionActionResult.Fail("修習經驗必須大於 0。");
+
+        var maxLv = progCatalog.MaxMasteryLevel;
+        if (mastery.Level >= maxLv)
+        {
+            return ProgressionActionResult.Fail("此武學已達登峰造極（第 5 層）。");
+        }
+
+        TryGetSkillInfo(skillId, out var name, out var slot);
+        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.SkillExpBonusRate);
+        if (slot == SkillSlotType.Active)
+        {
+            bonusRate += disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.ActiveSkillExpBonusRate);
+        }
+
+        var expGain = Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+        mastery.Exp += expGain;
+
+        var events = new List<ProgressionEvent>();
+        while (mastery.Level < maxLv)
+        {
+            var tierDef = progCatalog.GetMasteryTier(mastery.Level);
+            if (tierDef.ExpToNext <= 0 || mastery.Exp < tierDef.ExpToNext) break;
+
+            mastery.Exp -= tierDef.ExpToNext;
+            mastery.Level++;
+
+            if (mastery.Level == 3)
+            {
+                var summary = progCatalog.TryGetSkillTierBonus(skillId)?.Tier3Summary ?? "小成效果解鎖";
+                events.Add(new SkillTierUnlockedEvent(disc.Id, skillId, name, 3, summary, $"{disc.Name}【{name}】突破至小成（第 3 層）：{summary}"));
+            }
+            else if (mastery.Level == maxLv)
+            {
+                mastery.Exp = 0;
+                var summary = progCatalog.TryGetSkillTierBonus(skillId)?.Tier5Summary ?? "圓滿效果解鎖，可參與融會自創";
+                events.Add(new SkillTierUnlockedEvent(disc.Id, skillId, name, maxLv, summary, $"{disc.Name}【{name}】臻至登峰造極（第 {maxLv} 層）：{summary}"));
+            }
+        }
+
+        var trainMsg = $"{disc.Name} 演練【{name}】+{expGain} 熟練（目前第 {mastery.Level} 層）。";
+        events.Insert(0, new SkillTrainedEvent(disc.Id, skillId, name, expGain, mastery.Level, mastery.Exp, trainMsg));
+        return new ProgressionActionResult(true, trainMsg, events);
+    }
+
+    public ProgressionActionResult CultivateRealm(GameState state, string discipleId, int baseExp)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+        if (disc.InjuryStatus == InjuryStatus.Dead) return ProgressionActionResult.Fail("陣亡弟子無法閉關。");
+        if (baseExp <= 0) return ProgressionActionResult.Fail("修為經驗必須大於 0。");
+
+        var bonusRate = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.RealmExpBonusRate);
+        var expGain = Math.Max(1, (int)Math.Round(baseExp * disc.Potential * (1.0 + bonusRate)));
+        disc.RealmExp += expGain;
+
+        var msg = $"{disc.Name} 閉關潛修，境界修為 +{expGain}（累積 {disc.RealmExp}）。";
+        return ProgressionActionResult.Ok(msg, new RealmCultivatedEvent(disc.Id, expGain, disc.RealmExp, msg));
+    }
+
+    public ProgressionActionResult AttemptBreakthrough(GameState state, string discipleId)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+        if (disc.InjuryStatus == InjuryStatus.Dead) return ProgressionActionResult.Fail("陣亡弟子無法突破。");
+        if (disc.InjuryStatus == InjuryStatus.SevereInjury) return ProgressionActionResult.Fail("弟子身負重傷，無法強行突破。");
+
+        var curRealm = progCatalog.GetRealm(disc.RealmId);
+        if (curRealm.NextRealmId is null)
+        {
+            return ProgressionActionResult.Fail("已達武林神話之境，無可再破。");
+        }
+
+        if (disc.RealmExp < curRealm.RequiredExpToNext)
+        {
+            return ProgressionActionResult.Fail($"修為不足（需 {curRealm.RequiredExpToNext}，目前 {disc.RealmExp}）。");
+        }
+
+        if (state.Sect.Resources.BreakthroughPills < curRealm.RequiredPillsToNext)
+        {
+            return ProgressionActionResult.Fail($"破境丹不足（需 {curRealm.RequiredPillsToNext} 顆，目前 {state.Sect.Resources.BreakthroughPills} 顆）。");
+        }
+
+        var nextRealm = progCatalog.GetRealm(curRealm.NextRealmId);
+        disc.RealmExp -= curRealm.RequiredExpToNext;
+        state.Sect.Resources.BreakthroughPills -= curRealm.RequiredPillsToNext;
+        disc.RealmId = nextRealm.Id;
+
+        var msg = $"{disc.Name} 成功由【{curRealm.Name}】突破至【{nextRealm.Name}】！";
+        return ProgressionActionResult.Ok(msg, new RealmBreakthroughEvent(disc.Id, curRealm.Name, nextRealm.Name, msg));
+    }
+
+    public ProgressionActionResult EquipItem(GameState state, string discipleId, string itemInstanceId)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+
+        var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
+        if (item is null) return ProgressionActionResult.Fail("倉庫中找不到該裝備實例。");
+
+        var eqDef = progCatalog.GetEquipment(item.EquipmentDefId);
+        state.Sect.InventoryItems.Remove(item);
+
+        if (eqDef.Slot == EquipmentSlot.Weapon)
+        {
+            if (disc.WeaponInstance is not null) state.Sect.InventoryItems.Add(disc.WeaponInstance);
+            disc.WeaponInstance = item;
+        }
+        else
+        {
+            if (disc.ArmorInstance is not null) state.Sect.InventoryItems.Add(disc.ArmorInstance);
+            disc.ArmorInstance = item;
+        }
+
+        var msg = $"{disc.Name} 裝備了【{eqDef.Name}】。";
+        return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, eqDef.Slot, eqDef.Id, msg));
+    }
+
+    public ProgressionActionResult UnequipItem(GameState state, string discipleId, EquipmentSlot slot)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+
+        var current = slot == EquipmentSlot.Weapon ? disc.WeaponInstance : disc.ArmorInstance;
+        if (current is null) return ProgressionActionResult.Fail("該欄位目前未穿戴裝備。");
+
+        if (slot == EquipmentSlot.Weapon) disc.WeaponInstance = null;
+        else disc.ArmorInstance = null;
+        state.Sect.InventoryItems.Add(current);
+
+        var eqDef = progCatalog.GetEquipment(current.EquipmentDefId);
+        var msg = $"{disc.Name} 卸下了【{eqDef.Name}】（已歸還倉庫）。";
+        return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, slot, null, msg));
+    }
+
+    public ProgressionActionResult SetInjury(GameState state, string discipleId, InjuryStatus status, int baseDecades)
+    {
+        var disc = FindDisciple(state, discipleId);
+        if (disc is null) return ProgressionActionResult.Fail("找不到指定弟子。");
+
+        int finalDecades;
+        if (status == InjuryStatus.Healthy || status == InjuryStatus.Dead)
+        {
+            finalDecades = 0;
+        }
+        else
+        {
+            var reduction = disc.TraitIds.Sum(id => progCatalog.GetTrait(id).ProgressionMod.InjuryReductionDecades);
+            finalDecades = Math.Max(1, baseDecades - reduction);
+        }
+
+        disc.InjuryStatus = status;
+        disc.InjuryDecadesLeft = finalDecades;
+
+        var msg = status == InjuryStatus.Healthy
+            ? $"{disc.Name} 已恢復健康。"
+            : $"{disc.Name} 狀態更新為 {GetInjuryDisplayName(status)}（剩餘 {finalDecades} 旬）。";
+        return ProgressionActionResult.Ok(msg, new InjuryUpdatedEvent(disc.Id, status, finalDecades, msg));
+    }
+
+    public EffectiveDiscipleStats ComputeEffectiveStats(DiscipleState disc)
+    {
+        var realm = progCatalog.GetRealm(disc.RealmId);
+        var traits = disc.TraitIds.Select(progCatalog.GetTrait).ToList();
+
+        var traitHp = traits.Sum(t => t.StatBonus.Hp);
+        var traitAtk = traits.Sum(t => t.StatBonus.Atk);
+        var traitDef = traits.Sum(t => t.StatBonus.Def);
+        var traitSpd = traits.Sum(t => t.StatBonus.Speed);
+        var traitGuard = traits.Sum(t => t.StatBonus.Guard);
+        var traitAtkPct = traits.Sum(t => t.StatBonus.AtkPercent);
+        var traitDefPct = traits.Sum(t => t.StatBonus.DefPercent);
+        var artisanBonus = traits.Sum(t => t.ProgressionMod.EquipmentStatBonusRate);
+
+        double eqHp = 0, eqAtk = 0, eqDef = 0, eqSpd = 0, eqGuard = 0;
+        var extraRules = new List<PassiveRuleDef>();
+
+        foreach (var t in traits)
+        {
+            if (t.CombatRule is not null) extraRules.Add(t.CombatRule);
+        }
+
+        foreach (var item in new[] { disc.WeaponInstance, disc.ArmorInstance })
+        {
+            if (item is null) continue;
+            var def = progCatalog.GetEquipment(item.EquipmentDefId);
+            eqHp += def.HpBonus * (1.0 + artisanBonus);
+            eqAtk += def.AtkBonus * (1.0 + artisanBonus);
+            eqDef += def.DefBonus * (1.0 + artisanBonus);
+            eqSpd += def.SpeedBonus * (1.0 + artisanBonus);
+            eqGuard += def.GuardBonus * (1.0 + artisanBonus);
+            if (def.CombatRule is not null) extraRules.Add(def.CombatRule);
+        }
+
+        var internalArt = battleCatalog.GetInternalArt(disc.Loadout.InternalArtId);
+        var activeMult = GetSkillPowerMultiplier(disc, disc.Loadout.ActiveSkillId);
+        var internalMult = GetSkillPowerMultiplier(disc, disc.Loadout.InternalArtId);
+        var passiveMult = GetSkillPowerMultiplier(disc, disc.Loadout.PassiveRuleId);
+
+        var injuryMult = disc.InjuryStatus switch
+        {
+            InjuryStatus.Healthy => 1.0,
+            InjuryStatus.LightInjury => 0.85,
+            InjuryStatus.SevereInjury => 0.65,
+            InjuryStatus.Dead => 0.0,
+            _ => 1.0
+        };
+
+        var maxHp = Math.Round((disc.MaxHp * realm.StatMultiplier + internalArt.HpBonus * internalMult + traitHp + eqHp) * injuryMult, 1);
+        var atk = Math.Round((disc.Atk * realm.StatMultiplier + internalArt.AtkBonus * internalMult + traitAtk + eqAtk) * (1.0 + traitAtkPct) * injuryMult, 1);
+        var defVal = Math.Round((disc.Def * realm.StatMultiplier + internalArt.DefBonus * internalMult + traitDef + eqDef) * (1.0 + traitDefPct) * injuryMult, 1);
+        var spd = Math.Round((disc.Speed * Math.Min(1.25, 1.0 + (realm.StatMultiplier - 1.0) * 0.25) + internalArt.SpeedBonus * internalMult + traitSpd + eqSpd) * injuryMult, 1);
+        var guard = Math.Round((disc.MaxGuard * Math.Min(1.5, 1.0 + (realm.StatMultiplier - 1.0) * 0.4) + traitGuard + eqGuard) * injuryMult, 1);
+        var maxQi = disc.MaxQi;
+
+        var powerScore = (int)Math.Round(maxHp * 0.4 + atk * 4.5 + defVal * 3.0 + spd * 2.5 + guard * 1.5 + (activeMult + passiveMult - 2.0) * 180.0);
+
+        var tier3 = disc.LearnedSkills.Values.Where(s => s.Level >= 3).Select(s => s.SkillId).OrderBy(x => x).ToList();
+        var tier5 = disc.LearnedSkills.Values.Where(s => s.Level >= 5).Select(s => s.SkillId).OrderBy(x => x).ToList();
+
+        return new EffectiveDiscipleStats(
+            maxHp, atk, defVal, spd, guard, maxQi,
+            injuryMult,
+            Math.Round(activeMult, 3),
+            Math.Round(internalMult, 3),
+            Math.Round(passiveMult, 3),
+            Math.Max(0, powerScore),
+            tier3,
+            tier5,
+            extraRules);
+    }
+
+    public bool TryGetSkillInfo(string skillId, out string name, out SkillSlotType slot)
+    {
+        var act = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == skillId);
+        if (act is not null) { name = act.Name; slot = SkillSlotType.Active; return true; }
+
+        var art = battleCatalog.InternalArts.FirstOrDefault(x => x.Id == skillId);
+        if (art is not null) { name = art.Name; slot = SkillSlotType.Internal; return true; }
+
+        var pas = battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == skillId);
+        if (pas is not null) { name = pas.Name; slot = SkillSlotType.Passive; return true; }
+
+        name = skillId;
+        slot = SkillSlotType.Active;
+        return false;
+    }
+
+    public double GetSkillPowerMultiplier(DiscipleState disc, string skillId)
+    {
+        if (!disc.LearnedSkills.TryGetValue(skillId, out var mastery)) return 1.0;
+        var tier = progCatalog.GetMasteryTier(mastery.Level);
+        var bonus = progCatalog.TryGetSkillTierBonus(skillId);
+        var extra = 0.0;
+        if (bonus is not null)
+        {
+            if (tier.UnlocksTier5Bonus) extra = bonus.Tier5PowerBonus;
+            else if (tier.UnlocksTier3Bonus) extra = bonus.Tier3PowerBonus;
+        }
+        return tier.PowerMultiplier + extra;
+    }
+
+    public static string GetInjuryDisplayName(InjuryStatus status) => status switch
+    {
+        InjuryStatus.Healthy => "健康",
+        InjuryStatus.LightInjury => "輕傷",
+        InjuryStatus.SevereInjury => "重傷",
+        InjuryStatus.Dead => "陣亡",
+        _ => status.ToString()
+    };
+
+    public static string GetSlotDisplayName(SkillSlotType slot) => slot switch
+    {
+        SkillSlotType.Active => "外功",
+        SkillSlotType.Internal => "內功",
+        SkillSlotType.Passive => "心法",
+        _ => slot.ToString()
+    };
+
+    private static DiscipleState? FindDisciple(GameState state, string id) =>
+        state.Disciples.FirstOrDefault(d => d.Id == id);
+}

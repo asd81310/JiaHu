@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\data\spike01_catalog.json" Link="data\spike01_catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\data\slice01_progression.json" Link="data\slice01_progression.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
