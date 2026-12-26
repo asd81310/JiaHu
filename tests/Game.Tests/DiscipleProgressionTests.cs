@@ -39,19 +39,22 @@ public class DiscipleProgressionTests
         // Unowned manual (act_cloud_pierce is not in starter unlockedManualIds)
         service.LearnSkill(state, disc.Id, "act_cloud_pierce").Success.Should().BeFalse();
 
-        // Equip unlearned skill
-        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade").Success.Should().BeFalse();
+        // Equip unlearned skill (use a starter Basic manual not yet learned by ply_1)
+        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_basic_blade").Success.Should().BeFalse();
 
-        // Learn unlocked manual
-        service.LearnSkill(state, disc.Id, "act_blood_blade").Success.Should().BeTrue();
-        disc.LearnedSkills.Should().ContainKey("act_blood_blade");
+        // Learn unlocked Basic manual
+        service.LearnSkill(state, disc.Id, "act_basic_blade").Success.Should().BeTrue();
+        disc.LearnedSkills.Should().ContainKey("act_basic_blade");
 
         // Wrong slot type
-        service.EquipSkill(state, disc.Id, SkillSlotType.Passive, "act_blood_blade").Success.Should().BeFalse();
+        service.EquipSkill(state, disc.Id, SkillSlotType.Passive, "act_basic_blade").Success.Should().BeFalse();
 
         // Matching slot type succeeds
-        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade").Success.Should().BeTrue();
-        disc.Loadout.ActiveSkillId.Should().Be("act_blood_blade");
+        service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_basic_blade").Success.Should().BeTrue();
+        disc.Loadout.ActiveSkillId.Should().Be("act_basic_blade");
+
+        // Advanced manual cannot be learned before unlocking
+        service.LearnSkill(state, disc.Id, "act_blood_blade").Success.Should().BeFalse();
     }
 
     [Fact]
@@ -142,7 +145,9 @@ public class DiscipleProgressionTests
         var nonArtisan = state.Disciples.Single(d => d.Id == "ply_3"); // no artisan
 
         var blade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
-        var fang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk
+        var fang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" }; // +22 atk
+        state.Sect.InventoryItems.Add(fang);
+        totalBefore = CountAllItems();
 
         var artisanAtkBefore = service.ComputeEffectiveStats(artisan).Atk;
         service.EquipItem(state, artisan.Id, blade.InstanceId).Success.Should().BeTrue();
@@ -191,8 +196,8 @@ public class DiscipleProgressionTests
     {
         var (service, _, state) = CreateFixture();
         var disc = state.Disciples[0];
-        service.LearnSkill(state, disc.Id, "act_blood_blade");
-        service.TrainSkill(state, disc.Id, "act_blood_blade", 250);
+        service.LearnSkill(state, disc.Id, "act_basic_blade");
+        service.TrainSkill(state, disc.Id, "act_basic_blade", 250);
         service.CultivateRealm(state, disc.Id, 150);
         service.AttemptBreakthrough(state, disc.Id);
         service.EquipItem(state, disc.Id, state.Sect.InventoryItems[0].InstanceId);
@@ -246,7 +251,7 @@ public class DiscipleProgressionTests
     {
         var (service, _, state) = CreateFixture();
         var ironBlade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
-        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk +2 spd
+        var bloodFang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" }; // +22 atk +2 spd
 
         service.GetItemDeltaSummary(ironBlade, null).Should().Be("攻+12");
         service.GetItemDeltaSummary(bloodFang, ironBlade).Should().Contain("攻+10").And.Contain("速+2");
@@ -322,7 +327,8 @@ public class DiscipleProgressionTests
         var expansion = EquipmentAffixCatalogLoader.LoadFromFile(eqPath);
         service.AttachEquipmentExpansion(expansion);
 
-        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang");
+        var bloodFang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" };
+        state.Sect.InventoryItems.Add(bloodFang);
         var desc = service.GetItemEffectDescription(bloodFang);
         desc.Should().NotBeNullOrWhiteSpace();
 
@@ -365,7 +371,9 @@ public class DiscipleProgressionTests
         var disc = state.Disciples.Single(d => d.Id == "ply_1");
 
         // Equip a bleed weapon & ensure near-ready fusion state
-        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang");
+        var bloodFang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" };
+        state.Sect.InventoryItems.Add(bloodFang);
+        state.Sect.UnlockedManualIds.Add("act_blood_blade");
         service.EquipItem(state, disc.Id, bloodFang.InstanceId);
         service.LearnSkill(state, disc.Id, "act_blood_blade");
         service.EquipSkill(state, disc.Id, SkillSlotType.Active, "act_blood_blade");
@@ -458,7 +466,7 @@ public class DiscipleProgressionTests
         artisanRate.Should().BeApproximately(0.25, 0.001);
 
         var ironBlade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
-        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk +2 spd
+        var bloodFang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" }; // +22 atk +2 spd
 
         // +12 * 1.25 = +15
         service.GetItemDeltaSummary(ironBlade, null, artisanRate).Should().Be("攻+15");

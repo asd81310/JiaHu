@@ -102,9 +102,18 @@ public class CampaignAndWorldLoopTests
 
         // Boost disciples high enough to clear all 3 waves of Endgame Crisis
         state.Sect.Resources.BreakthroughPills = 20;
+        state.Sect.UnlockedManualIds.Add("act_cloud_pierce");
+        state.Sect.UnlockedManualIds.Add("int_jiuyang_sutra");
+        state.Sect.UnlockedManualIds.Add("pas_combo_chase");
         foreach (var d in state.Disciples)
         {
             progSvc.SetInjury(state, d.Id, InjuryStatus.Healthy, 0);
+            progSvc.LearnSkill(state, d.Id, "act_cloud_pierce");
+            progSvc.EquipSkill(state, d.Id, SkillSlotType.Active, "act_cloud_pierce");
+            progSvc.LearnSkill(state, d.Id, "int_jiuyang_sutra");
+            progSvc.EquipSkill(state, d.Id, SkillSlotType.Internal, "int_jiuyang_sutra");
+            progSvc.LearnSkill(state, d.Id, "pas_combo_chase");
+            progSvc.EquipSkill(state, d.Id, SkillSlotType.Passive, "pas_combo_chase");
             progSvc.CultivateRealm(state, d.Id, 5000);
             while (progSvc.AttemptBreakthrough(state, d.Id).Success) { }
             progSvc.TrainSkill(state, d.Id, d.Loadout.ActiveSkillId, 3000);

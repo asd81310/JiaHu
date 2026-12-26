@@ -856,12 +856,13 @@ public partial class SectDashboardView : Control
         else if (res.ManualScroll < 2)
         {
             _scrollBtn.Disabled = true;
-            _scrollBtn.TooltipText = FormatShortfallTooltip("殘卷不足", 0, 0, 0, Math.Max(0, 2 - res.ManualScroll));
+            _scrollBtn.TooltipText = FormatShortfallTooltip("殘卷不足", 0, 0, 0, Math.Max(0, 2 - res.ManualScroll))
+                                     + "\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）";
         }
         else
         {
             _scrollBtn.Disabled = false;
-            _scrollBtn.TooltipText = "消耗 2 殘卷復原未收錄之秘籍。";
+            _scrollBtn.TooltipText = "消耗 2 殘卷復原未收錄之秘籍。\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）";
         }
 
         // Selected inventory item for Enhance / Reforge

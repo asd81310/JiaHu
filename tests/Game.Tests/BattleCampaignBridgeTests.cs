@@ -39,7 +39,9 @@ public class BattleCampaignBridgeTests
             progSvc.AttemptBreakthrough(state, d.Id); // -> realm_3
             progSvc.TrainSkill(state, d.Id, d.Loadout.ActiveSkillId, 1500); // -> Lv5
         }
-        progSvc.EquipItem(state, state.Disciples[0].Id, state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang").InstanceId);
+        var bloodFang = new EquipmentItemState { InstanceId = "test_eq_blood_fang", EquipmentDefId = "eq_blood_fang" };
+        state.Sect.InventoryItems.Add(bloodFang);
+        progSvc.EquipItem(state, state.Disciples[0].Id, bloodFang.InstanceId);
 
         var boostedSetup = adapter.CompileSetup(state, picks, "frm_spearhead", stage.EnemyTeam, 1234);
         boostedSetup.CustomPlayerUnits![0].MaxHp.Should().BeGreaterThan(baselineSetup.CustomPlayerUnits![0].MaxHp);

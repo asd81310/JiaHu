@@ -162,6 +162,14 @@
     { "level": 5, "expToNext": 0, "powerMultiplier": 1.6, "tierTitle": "登峰造極", "unlocksTier3Bonus": true, "unlocksTier5Bonus": true, "enablesFusion": true }
   ],
   "skillTierBonuses": [
+    { "skillId": "act_basic_sword", "tier3Summary": "小成：冷卻 -0.3s，傷害 +10%", "tier5Summary": "圓滿：冷卻 -0.5s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.5, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "act_basic_blade", "tier3Summary": "小成：冷卻 -0.3s，劈砍威力 +10%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "act_basic_palm", "tier3Summary": "小成：基礎削韌 +12%", "tier5Summary": "圓滿：冷卻 -0.5s，解鎖融會自創母本", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.5, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.22 },
+    { "skillId": "act_basic_spear", "tier3Summary": "小成：回復韌性效率 +12%", "tier5Summary": "圓滿：冷卻 -0.5s，解鎖融會自創母本", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.5, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.22 },
+    { "skillId": "int_basic_breath", "tier3Summary": "小成：調息效率 +10%", "tier5Summary": "圓滿：吐納效率 +20%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "int_basic_body", "tier3Summary": "小成：煉體防禦 +10%", "tier5Summary": "圓滿：煉體屬性 +20%，可融會自創", "tier3CooldownDelta": 0, "tier5CooldownDelta": 0, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "pas_basic_footwork", "tier3Summary": "小成：追加打擊 +10%", "tier5Summary": "圓滿：冷卻 -0.3s，可融會自創", "tier3CooldownDelta": -0.15, "tier5CooldownDelta": -0.3, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
+    { "skillId": "pas_basic_focus", "tier3Summary": "小成：穩架回韌 +12%", "tier5Summary": "圓滿：冷卻 -0.4s，可融會自創", "tier3CooldownDelta": -0.2, "tier5CooldownDelta": -0.4, "tier3PowerBonus": 0.12, "tier5PowerBonus": 0.22 },
     { "skillId": "act_blood_blade", "tier3Summary": "小成：冷卻 -0.4s，傷害倍率 +10%", "tier5Summary": "圓滿：冷卻 -0.8s，解鎖融會自創母本", "tier3CooldownDelta": -0.4, "tier5CooldownDelta": -0.8, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
     { "skillId": "act_blood_mist", "tier3Summary": "小成：冷卻 -0.3s，流血滲透 +10%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.1, "tier5PowerBonus": 0.2 },
     { "skillId": "act_shatter_palm", "tier3Summary": "小成：削韌威力 +15%", "tier5Summary": "圓滿：冷卻 -0.6s，解鎖融會自創母本", "tier3CooldownDelta": -0.3, "tier5CooldownDelta": -0.6, "tier3PowerBonus": 0.15, "tier5PowerBonus": 0.25 },
@@ -290,27 +298,20 @@
     "reputation": 10,
     "outerDisciples": 6,
     "unlockedManualIds": [
-      "act_blood_blade",
-      "act_blood_mist",
-      "act_shatter_palm",
-      "act_rapid_sword",
-      "act_iron_sweep",
-      "int_blood_sutra",
-      "int_taiji_sutra",
-      "int_gale_sutra",
-      "int_pure_yang",
-      "pas_bleed_detonate",
-      "pas_combo_chase",
-      "pas_guard_counter",
-      "pas_thorn_counter"
+      "act_basic_sword",
+      "act_basic_blade",
+      "act_basic_palm",
+      "act_basic_spear",
+      "int_basic_breath",
+      "int_basic_body",
+      "pas_basic_footwork",
+      "pas_basic_focus"
     ],
     "starterInventoryEquipmentDefIds": [
       "eq_iron_blade",
-      "eq_blood_fang",
-      "eq_wind_sword",
+      "eq_iron_blade",
       "eq_cloth_robe",
-      "eq_xuan_armor",
-      "eq_cloud_cloak"
+      "eq_cloth_robe"
     ],
     "starterDisciples": [
       {
@@ -327,9 +328,9 @@
         "maxQi": 100,
         "traitIds": ["trt_iron_will", "trt_artisan"],
         "defaultRole": "vanguard",
-        "activeSkillId": "act_iron_sweep",
-        "internalArtId": "int_taiji_sutra",
-        "passiveRuleId": "pas_guard_counter"
+        "activeSkillId": "act_basic_spear",
+        "internalArtId": "int_basic_body",
+        "passiveRuleId": "pas_basic_focus"
       },
       {
         "id": "ply_2",
@@ -345,9 +346,9 @@
         "maxQi": 100,
         "traitIds": ["trt_blood_frenzy", "trt_scholar"],
         "defaultRole": "assassin",
-        "activeSkillId": "act_blood_mist",
-        "internalArtId": "int_blood_sutra",
-        "passiveRuleId": "pas_bleed_detonate"
+        "activeSkillId": "act_basic_blade",
+        "internalArtId": "int_basic_breath",
+        "passiveRuleId": "pas_basic_footwork"
       },
       {
         "id": "ply_3",
@@ -363,9 +364,9 @@
         "maxQi": 100,
         "traitIds": ["trt_sword_heart", "trt_lone_wolf"],
         "defaultRole": "striker",
-        "activeSkillId": "act_rapid_sword",
-        "internalArtId": "int_gale_sutra",
-        "passiveRuleId": "pas_combo_chase"
+        "activeSkillId": "act_basic_sword",
+        "internalArtId": "int_basic_breath",
+        "passiveRuleId": "pas_basic_footwork"
       },
       {
         "id": "ply_4",
@@ -381,9 +382,9 @@
         "maxQi": 100,
         "traitIds": ["trt_iron_will", "trt_merchant"],
         "defaultRole": "vanguard",
-        "activeSkillId": "act_shatter_palm",
-        "internalArtId": "int_gale_sutra",
-        "passiveRuleId": "pas_combo_chase"
+        "activeSkillId": "act_basic_palm",
+        "internalArtId": "int_basic_body",
+        "passiveRuleId": "pas_basic_focus"
       },
       {
         "id": "ply_5",
@@ -399,9 +400,9 @@
         "maxQi": 100,
         "traitIds": ["trt_healer", "trt_scholar"],
         "defaultRole": "support",
-        "activeSkillId": "act_blood_blade",
-        "internalArtId": "int_pure_yang",
-        "passiveRuleId": "pas_thorn_counter"
+        "activeSkillId": "act_basic_blade",
+        "internalArtId": "int_basic_breath",
+        "passiveRuleId": "pas_basic_focus"
       }
     ]
   }

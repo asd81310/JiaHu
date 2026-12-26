@@ -179,7 +179,7 @@ public partial class PrepInspectorPanel : PanelContainer
         _activeIds.Clear();
         foreach (var s in _catalog.ActiveSkills)
         {
-            _activeOption.AddItem(s.Name);
+            _activeOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name}");
             _activeIds.Add(s.Id);
         }
 
@@ -187,7 +187,7 @@ public partial class PrepInspectorPanel : PanelContainer
         _internalIds.Clear();
         foreach (var s in _catalog.InternalArts)
         {
-            _internalOption.AddItem(s.Name);
+            _internalOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name}");
             _internalIds.Add(s.Id);
         }
 
@@ -195,7 +195,7 @@ public partial class PrepInspectorPanel : PanelContainer
         _passiveIds.Clear();
         foreach (var s in _catalog.PassiveRules)
         {
-            _passiveOption.AddItem(s.Name);
+            _passiveOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name}");
             _passiveIds.Add(s.Id);
         }
 
@@ -218,7 +218,7 @@ public partial class PrepInspectorPanel : PanelContainer
         foreach (var s in _catalog.ActiveSkills.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.ActiveSkillId))
         {
             var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
-            _activeOption.AddItem($"{s.Name} (Lv.{lv})");
+            _activeOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name} (Lv.{lv})");
             _activeIds.Add(s.Id);
         }
 
@@ -227,7 +227,7 @@ public partial class PrepInspectorPanel : PanelContainer
         foreach (var s in _catalog.InternalArts.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.InternalArtId))
         {
             var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
-            _internalOption.AddItem($"{s.Name} (Lv.{lv})");
+            _internalOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name} (Lv.{lv})");
             _internalIds.Add(s.Id);
         }
 
@@ -236,7 +236,7 @@ public partial class PrepInspectorPanel : PanelContainer
         foreach (var s in _catalog.PassiveRules.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.PassiveRuleId))
         {
             var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
-            _passiveOption.AddItem($"{s.Name} (Lv.{lv})");
+            _passiveOption.AddItem($"[{DiscipleProgressionService.GetMartialTierDisplayName(s.Tier)}] {s.Name} (Lv.{lv})");
             _passiveIds.Add(s.Id);
         }
 
@@ -315,9 +315,9 @@ public partial class PrepInspectorPanel : PanelContainer
         var tacticSummary = BattleSimulation.GetTacticEffectSummary(_currentSlot.Tactic);
         _descLabel.Text =
             $"• 戰術：{tacticName} — {tacticSummary}\n\n" +
-            $"• 外功：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
-            $"• 內功：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
-            $"• 心法：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
+            $"• 外功 [{DiscipleProgressionService.GetMartialTierDisplayName(act.Tier)}]：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
+            $"• 內功 [{DiscipleProgressionService.GetMartialTierDisplayName(art.Tier)}]：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
+            $"• 心法 [{DiscipleProgressionService.GetMartialTierDisplayName(pas.Tier)}]：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
 
         if (!_isReadOnly && _teamSlots is not null)
         {

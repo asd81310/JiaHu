@@ -1232,24 +1232,43 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult UnlockManualFromScrolls(GameState state)
     {
-        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+        var libLv = state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0;
+        if (libLv < 1)
             return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
         const int scrollCost = 2;
         if (state.Sect.Resources.ManualScroll < scrollCost)
             return CampaignActionResult.Fail($"殘卷不足（需 {scrollCost} 份）。");
 
-        var locked = battleCatalog.ActiveSkills.Select(x => x.Id)
-            .Concat(battleCatalog.InternalArts.Select(x => x.Id))
-            .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
-            .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+        var lockedPool = battleCatalog.ActiveSkills.Select(x => (x.Id, x.Tier))
+            .Concat(battleCatalog.InternalArts.Select(x => (x.Id, x.Tier)))
+            .Concat(battleCatalog.PassiveRules.Select(x => (x.Id, x.Tier)))
+            .Where(x => !state.Sect.UnlockedManualIds.Contains(x.Id))
+            .ToList();
 
-        if (locked is null)
-            return CampaignActionResult.Fail("藏經閣已收錄現有全部基礎秘籍！");
+        if (lockedPool.Count == 0)
+            return CampaignActionResult.Fail("藏經閣已收錄現有全部秘籍！");
+
+        var canUnlockMaster = libLv >= 2 || state.Sect.Tier >= SectTier.SecondRate;
+        var chosen = lockedPool.FirstOrDefault(x => x.Tier == MartialTier.Basic);
+        if (string.IsNullOrEmpty(chosen.Id))
+        {
+            chosen = lockedPool.FirstOrDefault(x => x.Tier == MartialTier.Advanced);
+        }
+        if (string.IsNullOrEmpty(chosen.Id))
+        {
+            if (!canUnlockMaster)
+                return CampaignActionResult.Fail("需將【藏經閣】升至 Lv.2 或晉升【二流門派】後方可復原鎮派絕學。");
+            chosen = lockedPool.FirstOrDefault(x => x.Tier == MartialTier.Master);
+        }
+
+        if (string.IsNullOrEmpty(chosen.Id))
+            return CampaignActionResult.Fail("藏經閣已收錄現有全部秘籍！");
 
         state.Sect.Resources.ManualScroll -= scrollCost;
-        state.Sect.UnlockedManualIds.Add(locked);
-        progService.TryGetSkillInfo(locked, out var name, out _);
-        var msg = $"藏經閣研讀殘卷，成功復原秘籍【{name}】！";
+        state.Sect.UnlockedManualIds.Add(chosen.Id);
+        progService.TryGetSkillInfo(chosen.Id, out var name, out _);
+        var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(chosen.Tier);
+        var msg = $"藏經閣研讀殘卷，成功復原[{tierLabel}]秘籍【{name}】！";
         AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }
@@ -1369,6 +1388,7 @@ public sealed class CampaignEngine(
             Id = customId,
             Name = finalName,
             Description = $"由【{disc.Name}】以《{baseActive.Name}》為本融會自創之絕學（繼承副武學特性）。",
+            Tier = MartialTier.Master,
             Tags = mergedTags,
             QiCost = Math.Max(35, baseActive.QiCost - 4),
             CooldownSeconds = Math.Max(1.6, baseActive.CooldownSeconds - 0.3),

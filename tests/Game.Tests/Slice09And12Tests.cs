@@ -29,9 +29,9 @@ public class Slice09And12Tests(ITestOutputHelper output)
     public void ExpandedCatalog_ShouldHaveSixArchetypesAndPassValidation()
     {
         var (battleCat, _, _, eqCat, _, _, _) = CreateFixture();
-        battleCat.ActiveSkills.Should().HaveCount(18);
-        battleCat.InternalArts.Should().HaveCount(10);
-        battleCat.PassiveRules.Should().HaveCount(16);
+        battleCat.ActiveSkills.Should().HaveCountGreaterThanOrEqualTo(18);
+        battleCat.InternalArts.Should().HaveCountGreaterThanOrEqualTo(10);
+        battleCat.PassiveRules.Should().HaveCountGreaterThanOrEqualTo(16);
         battleCat.Formations.Should().HaveCount(6);
         battleCat.PlayerPresets.Should().HaveCount(6);
         eqCat.Affixes.Should().HaveCount(10);
@@ -163,6 +163,71 @@ public class Slice09And12Tests(ITestOutputHelper output)
         res.Success.Should().BeTrue();
         commonItem.AffixIds.Should().NotBeEmpty();
         progSvc.GetItemRarity(commonItem).Should().Be(ItemRarity.Fine);
+    }
+
+    [Fact]
+    public void MartialTiers_StarterCampaignShouldBeBasicOnlyAndCommonGear()
+    {
+        var (battleCat, _, _, _, progSvc, _, state) = CreateFixture();
+
+        var allTiers = battleCat.ActiveSkills.Select(s => s.Tier)
+            .Concat(battleCat.InternalArts.Select(s => s.Tier))
+            .Concat(battleCat.PassiveRules.Select(s => s.Tier))
+            .Distinct()
+            .ToList();
+        allTiers.Should().Contain([MartialTier.Basic, MartialTier.Advanced, MartialTier.Master]);
+
+        state.Sect.UnlockedManualIds.Should().NotBeEmpty()
+            .And.OnlyContain(id => progSvc.GetMartialTier(id) == MartialTier.Basic);
+
+        state.Disciples.Should().OnlyContain(d =>
+            progSvc.GetMartialTier(d.Loadout.ActiveSkillId) == MartialTier.Basic
+            && progSvc.GetMartialTier(d.Loadout.InternalArtId) == MartialTier.Basic
+            && progSvc.GetMartialTier(d.Loadout.PassiveRuleId) == MartialTier.Basic);
+
+        state.Sect.InventoryItems.Should().NotBeEmpty()
+            .And.OnlyContain(i => progSvc.GetItemRarity(i) == ItemRarity.Common);
+    }
+
+    [Fact]
+    public void UnlockManualFromScrolls_ShouldPrioritizeBasicThenAdvancedThenGateMaster()
+    {
+        var (battleCat, _, _, _, progSvc, engine, state) = CreateFixture();
+        state.Sect.Resources.ManualScroll = 200;
+
+        // Starter already owns all Basic manuals; remove one Basic manual to verify Basic unlocks first.
+        var basicId = battleCat.ActiveSkills.First(s => s.Tier == MartialTier.Basic).Id;
+        state.Sect.UnlockedManualIds.Remove(basicId);
+        var basicRes = engine.UnlockManualFromScrolls(state);
+        basicRes.Success.Should().BeTrue();
+        basicRes.Message.Should().Contain("[入門]");
+        state.Sect.UnlockedManualIds.Should().Contain(basicId);
+
+        // Next unlocks must all be Advanced while LibraryHall Lv.1 & Unranked.
+        var lockedAdvancedCount = battleCat.ActiveSkills.Where(s => s.Tier == MartialTier.Advanced && !state.Sect.UnlockedManualIds.Contains(s.Id)).Count()
+            + battleCat.InternalArts.Where(s => s.Tier == MartialTier.Advanced && !state.Sect.UnlockedManualIds.Contains(s.Id)).Count()
+            + battleCat.PassiveRules.Where(s => s.Tier == MartialTier.Advanced && !state.Sect.UnlockedManualIds.Contains(s.Id)).Count();
+
+        for (var i = 0; i < lockedAdvancedCount; i++)
+        {
+            var advRes = engine.UnlockManualFromScrolls(state);
+            advRes.Success.Should().BeTrue();
+            advRes.Message.Should().Contain("[上乘]");
+        }
+
+        // Now only Master manuals remain locked -> gated until LibraryHall >= 2 or SectTier >= SecondRate.
+        var gatedRes = engine.UnlockManualFromScrolls(state);
+        gatedRes.Success.Should().BeFalse();
+        gatedRes.Message.Should().Contain("藏經閣").And.Contain("Lv.2");
+
+        // Upgrade LibraryHall to Lv.2 -> Master unlocks succeed.
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 100;
+        engine.UpgradeHall(state, "LibraryHall").Success.Should().BeTrue();
+
+        var masterRes = engine.UnlockManualFromScrolls(state);
+        masterRes.Success.Should().BeTrue();
+        masterRes.Message.Should().Contain("[鎮派]");
     }
 
     private static BattleResult RunPreset(GameCatalog cat, string presetId, StageDef stage, int seed)

@@ -6,6 +6,13 @@ public enum TeamSide
     Enemy
 }
 
+public enum MartialTier
+{
+    Basic,    // 入門粗淺
+    Advanced, // 上乘武學
+    Master    // 鎮派絕學
+}
+
 public enum CombatTag
 {
     Bleed,

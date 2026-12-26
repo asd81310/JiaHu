@@ -1001,6 +1001,57 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         _ => status.ToString()
     };
 
+    public MartialTier GetMartialTier(string skillId)
+    {
+        var act = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == skillId);
+        if (act is not null) return act.Tier;
+
+        var art = battleCatalog.InternalArts.FirstOrDefault(x => x.Id == skillId);
+        if (art is not null) return art.Tier;
+
+        var pas = battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == skillId);
+        if (pas is not null) return pas.Tier;
+
+        return MartialTier.Basic;
+    }
+
+    public static string GetMartialTierDisplayName(MartialTier tier) => tier switch
+    {
+        MartialTier.Basic => "入門",
+        MartialTier.Advanced => "上乘",
+        MartialTier.Master => "鎮派",
+        _ => "入門"
+    };
+
+    public static string GetMartialTierColorHex(MartialTier tier) => tier switch
+    {
+        MartialTier.Basic => "#9AA6B8",
+        MartialTier.Advanced => "#68D391",
+        MartialTier.Master => "#E6B85C",
+        _ => "#9AA6B8"
+    };
+
+    public IReadOnlyList<string> GetLockedHigherTierSourceHints(GameState state)
+    {
+        var lockedHigher = battleCatalog.ActiveSkills.Select(x => (x.Id, x.Tier))
+            .Concat(battleCatalog.InternalArts.Select(x => (x.Id, x.Tier)))
+            .Concat(battleCatalog.PassiveRules.Select(x => (x.Id, x.Tier)))
+            .Where(x => x.Tier > MartialTier.Basic && !state.Sect.UnlockedManualIds.Contains(x.Id))
+            .ToList();
+
+        if (lockedHigher.Count == 0) return [];
+
+        var hasAdv = lockedHigher.Any(x => x.Tier == MartialTier.Advanced);
+        var hasMaster = lockedHigher.Any(x => x.Tier == MartialTier.Master);
+        var hints = new List<string>();
+        if (hasAdv) hints.Add("藏經閣殘卷研習（優先復原上乘）");
+        if (hasMaster) hints.Add("藏經閣 Lv.2 / 二流門派解鎖鎮派");
+        hints.Add("門派換藝（關係≥30）");
+        hints.Add("江湖委託掉落 / 奇遇事件");
+        hints.Add("Lv.5 融會自創");
+        return hints;
+    }
+
     public static string GetSlotDisplayName(SkillSlotType slot) => slot switch
     {
         SkillSlotType.Active => "外功",

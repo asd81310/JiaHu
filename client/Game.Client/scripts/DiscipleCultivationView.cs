@@ -45,6 +45,7 @@ public partial class DiscipleCultivationView : Control
 
     private VBoxContainer _learnedList = null!;
     private VBoxContainer _libraryList = null!;
+    private Label _lockedManualHintLabel = null!;
     private RichTextLabel _logLabel = null!;
 
     public override void _Ready()
@@ -295,11 +296,21 @@ public partial class DiscipleCultivationView : Control
         libTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         rightVBox.AddChild(libTitle);
 
-        var libScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 195), SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 0.85f };
+        var libScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 175), SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 0.85f };
         rightVBox.AddChild(libScroll);
         _libraryList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _libraryList.AddThemeConstantOverride("separation", 6);
         libScroll.AddChild(_libraryList);
+
+        _lockedManualHintLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Visible = false
+        };
+        _lockedManualHintLabel.AddThemeFontSizeOverride("font_size", 11);
+        _lockedManualHintLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        rightVBox.AddChild(_lockedManualHintLabel);
 
         _logLabel = new RichTextLabel
         {
@@ -595,7 +606,16 @@ public partial class DiscipleCultivationView : Control
             box.AddChild(v);
 
             var top = new HBoxContainer();
+            top.AddThemeConstantOverride("separation", 4);
             v.AddChild(top);
+            var mTier = _service.GetMartialTier(mastery.SkillId);
+            var tierBadge = new Label
+            {
+                Text = $"[{DiscipleProgressionService.GetMartialTierDisplayName(mTier)}]"
+            };
+            tierBadge.AddThemeFontSizeOverride("font_size", 13);
+            tierBadge.AddThemeColorOverride("font_color", Color.FromHtml(DiscipleProgressionService.GetMartialTierColorHex(mTier)));
+            top.AddChild(tierBadge);
             var title = new Label
             {
                 Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}{tagBadges}  Lv.{mastery.Level}/5 · {tierDef.TierTitle}" +
@@ -694,8 +714,16 @@ public partial class DiscipleCultivationView : Control
             card.AddChild(v);
 
             var top = new HBoxContainer();
-            top.AddThemeConstantOverride("separation", 8);
+            top.AddThemeConstantOverride("separation", 6);
             v.AddChild(top);
+            var mTier = _service.GetMartialTier(manualId);
+            var tierBadge = new Label
+            {
+                Text = $"[{DiscipleProgressionService.GetMartialTierDisplayName(mTier)}]"
+            };
+            tierBadge.AddThemeFontSizeOverride("font_size", 13);
+            tierBadge.AddThemeColorOverride("font_color", Color.FromHtml(DiscipleProgressionService.GetMartialTierColorHex(mTier)));
+            top.AddChild(tierBadge);
             var lbl = new Label
             {
                 Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}{tagBadges}",
@@ -728,6 +756,22 @@ public partial class DiscipleCultivationView : Control
             v.AddChild(detailLbl);
 
             _libraryList.AddChild(card);
+        }
+
+        // Muted guide for locked higher-tier manuals
+        var lockedHigherCount = _battleCatalog.ActiveSkills.Select(x => (x.Id, x.Tier))
+            .Concat(_battleCatalog.InternalArts.Select(x => (x.Id, x.Tier)))
+            .Concat(_battleCatalog.PassiveRules.Select(x => (x.Id, x.Tier)))
+            .Count(x => x.Tier > MartialTier.Basic && !_state.Sect.UnlockedManualIds.Contains(x.Id));
+        var sourceHints = _service.GetLockedHigherTierSourceHints(_state);
+        if (lockedHigherCount > 0 && sourceHints.Count > 0)
+        {
+            _lockedManualHintLabel.Text = $"尚有 {lockedHigherCount} 本 [上乘]/[鎮派] 秘籍未收錄：{string.Join(" / ", sourceHints)}。";
+            _lockedManualHintLabel.Visible = true;
+        }
+        else
+        {
+            _lockedManualHintLabel.Visible = false;
         }
     }
 

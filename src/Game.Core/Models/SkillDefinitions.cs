@@ -13,6 +13,7 @@ public sealed class ActiveSkillDef
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+    public MartialTier Tier { get; init; } = MartialTier.Basic;
     public List<CombatTag> Tags { get; init; } = [];
     public double QiCost { get; init; }
     public double CooldownSeconds { get; init; }
@@ -28,6 +29,7 @@ public sealed class PassiveRuleDef
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+    public MartialTier Tier { get; init; } = MartialTier.Basic;
     public List<CombatTag> Tags { get; init; } = [];
     public TriggerType Trigger { get; init; }
     public ConditionDef Condition { get; init; } = new();
@@ -41,6 +43,7 @@ public sealed class InternalArtDef
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+    public MartialTier Tier { get; init; } = MartialTier.Basic;
     public List<CombatTag> Tags { get; init; } = [];
     public double HpBonus { get; init; }
     public double AtkBonus { get; init; }

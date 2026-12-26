@@ -118,6 +118,34 @@ public class BalanceSoakTests(ITestOutputHelper output)
             if (state.Sect.Halls["InfirmaryHall"].Level == 0)
                 engine.BuildStructureOnTile(state, 0, 2, "InfirmaryHall");
 
+            // Opportunistically upgrade LibraryHall to Lv.2 so Master manuals can unlock
+            if (state.Sect.Halls["LibraryHall"].Level == 1 && state.Sect.Resources.Silver >= 400 && state.Sect.Resources.Ore >= 15)
+                engine.UpgradeHall(state, "LibraryHall");
+
+            // Unlock higher-tier manuals with scrolls and equip best available tiers on disciples
+            while (state.Sect.Halls["LibraryHall"].Level >= 1 && state.Sect.Resources.ManualScroll >= 2)
+            {
+                if (!engine.UnlockManualFromScrolls(state).Success) break;
+            }
+            foreach (var d in state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
+            {
+                foreach (var mid in state.Sect.UnlockedManualIds)
+                {
+                    if (!progSvc.TryGetSkillInfo(mid, out _, out var slot)) continue;
+                    var curId = slot switch
+                    {
+                        SkillSlotType.Active => d.Loadout.ActiveSkillId,
+                        SkillSlotType.Internal => d.Loadout.InternalArtId,
+                        _ => d.Loadout.PassiveRuleId
+                    };
+                    if (progSvc.GetMartialTier(mid) > progSvc.GetMartialTier(curId))
+                    {
+                        if (!d.LearnedSkills.ContainsKey(mid)) progSvc.LearnSkill(state, d.Id, mid);
+                        progSvc.EquipSkill(state, d.Id, slot, mid);
+                    }
+                }
+            }
+
             // Opportunistically refine pills if short
             if (state.Sect.Halls["WorkshopHall"].Level >= 1 && state.Sect.Resources.BreakthroughPills < 4 && state.Sect.Resources.Herb >= 10)
                 engine.RefineBreakthroughPill(state);
