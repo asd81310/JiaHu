@@ -18,6 +18,7 @@ public partial class UnitCardView : PanelContainer
     private Label _headerLabel = null!;
     private Label _roleBadge = null!;
     private Label _statusLabel = null!;
+    private HFlowContainer _statusPillRow = null!;
     private Label _skillSummaryLabel = null!;
     private ProgressBar _hpBar = null!;
     private ProgressBar _shieldBar = null!;
@@ -30,10 +31,15 @@ public partial class UnitCardView : PanelContainer
 
     private bool _selected;
     private bool _occupied;
+    private bool _isLive;
     private bool _isDead;
+    private bool _isGuardBroken;
+    private bool _isStunned;
+    private string _lastStatusSignature = "";
     private int _tagLane;
     private int _numLane;
     private Vector2 _basePosition;
+    private Tween? _motionTween;
     private Color _teamBorder;
 
     public void Initialize(TeamSide team, int row, int col)
@@ -49,7 +55,7 @@ public partial class UnitCardView : PanelContainer
         MouseFilter = MouseFilterEnum.Stop;
 
         var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 4);
+        root.AddThemeConstantOverride("separation", 3);
         AddChild(root);
         _contentBox = root;
 
@@ -69,12 +75,15 @@ public partial class UnitCardView : PanelContainer
         _roleBadge.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topRow.AddChild(_roleBadge);
 
-        _hpBar = ThemeHelper.CreateBar(_teamBorder, 14, 100);
-        root.AddChild(_hpBar);
+        _hpBar = ThemeHelper.CreateBar(_teamBorder, 13, 100);
+        _hpBar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _hpBar.TooltipText = "氣血（HP）";
+        root.AddChild(CreateLabeledBarRow("血", _hpBar, ThemeHelper.TextMuted));
 
         _shieldBar = ThemeHelper.CreateBar(Color.FromHtml("#90CDF4"), 5, 100);
         _shieldBar.Value = 0;
         _shieldBar.Visible = false;
+        _shieldBar.TooltipText = "護盾";
         root.AddChild(_shieldBar);
 
         _hpText = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Right };
@@ -83,14 +92,20 @@ public partial class UnitCardView : PanelContainer
         root.AddChild(_hpText);
 
         _guardBar = ThemeHelper.CreateBar(ThemeHelper.GoldAccent, 7, 100);
-        root.AddChild(_guardBar);
+        _guardBar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _guardBar.TooltipText = "韌性（歸零時破韌，承受傷害 +35%）";
+        root.AddChild(CreateLabeledBarRow("韌", _guardBar, ThemeHelper.GoldAccent));
 
         _qiBar = ThemeHelper.CreateBar(ThemeHelper.QiCyan, 6, 100);
-        root.AddChild(_qiBar);
+        _qiBar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _qiBar.TooltipText = "內力／真氣（施展外功所需）";
+        root.AddChild(CreateLabeledBarRow("氣", _qiBar, ThemeHelper.QiCyan));
 
-        _actionBar = ThemeHelper.CreateBar(Color.FromHtml("#E2E8F0"), 4, 100);
+        _actionBar = ThemeHelper.CreateBar(Color.FromHtml("#E2E8F0"), 6, 100);
+        _actionBar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _actionBar.Value = 0;
-        root.AddChild(_actionBar);
+        _actionBar.TooltipText = "行動條／蓄勢（滿格即出手）";
+        root.AddChild(CreateLabeledBarRow("蓄", _actionBar, Color.FromHtml("#CBD5E0")));
 
         _statusLabel = new Label
         {
@@ -100,6 +115,15 @@ public partial class UnitCardView : PanelContainer
         _statusLabel.AddThemeFontSizeOverride("font_size", 12);
         _statusLabel.AddThemeColorOverride("font_color", ThemeHelper.BleedRed);
         root.AddChild(_statusLabel);
+
+        _statusPillRow = new HFlowContainer
+        {
+            Visible = false,
+            CustomMinimumSize = new Vector2(0, 18)
+        };
+        _statusPillRow.AddThemeConstantOverride("h_separation", 4);
+        _statusPillRow.AddThemeConstantOverride("v_separation", 3);
+        root.AddChild(_statusPillRow);
 
         _skillSummaryLabel = new Label
         {
@@ -112,9 +136,7 @@ public partial class UnitCardView : PanelContainer
 
         _emptyLabel = new Label
         {
-            Text = team == TeamSide.Player
-                ? (row == 0 ? "前排空位\n(點選換位)" : "後排空位\n(點選換位)")
-                : (row == 0 ? "前排空位" : "後排空位"),
+            Text = "",
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             SizeFlagsVertical = SizeFlags.ExpandFill,
@@ -124,7 +146,55 @@ public partial class UnitCardView : PanelContainer
         _emptyLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         AddChild(_emptyLabel);
 
+        UpdateEmptyLabelText();
         ApplyCardStyle();
+    }
+
+    private static HBoxContainer CreateLabeledBarRow(string tag, ProgressBar bar, Color tagColor)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 4);
+        row.Alignment = BoxContainer.AlignmentMode.Center;
+
+        var lbl = new Label
+        {
+            Text = tag,
+            CustomMinimumSize = new Vector2(14, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        lbl.AddThemeFontSizeOverride("font_size", 10);
+        lbl.AddThemeColorOverride("font_color", tagColor with { A = 0.85f });
+        row.AddChild(lbl);
+        row.AddChild(bar);
+        return row;
+    }
+
+    public void SetLiveMode(bool isLive)
+    {
+        _isLive = isLive;
+        if (!isLive)
+        {
+            _isGuardBroken = false;
+            _isStunned = false;
+            _lastStatusSignature = "";
+        }
+        UpdateEmptyLabelText();
+        _statusLabel.Visible = !isLive;
+        _statusPillRow.Visible = isLive;
+        ApplyCardStyle();
+    }
+
+    private void UpdateEmptyLabelText()
+    {
+        if (Team == TeamSide.Player && !_isLive)
+        {
+            _emptyLabel.Text = Row == 0 ? "前排空位\n(點選換位)" : "後排空位\n(點選換位)";
+        }
+        else
+        {
+            _emptyLabel.Text = Row == 0 ? "前排空位" : "後排空位";
+        }
     }
 
     public override void _GuiInput(InputEvent @event)
@@ -145,10 +215,14 @@ public partial class UnitCardView : PanelContainer
     {
         _occupied = false;
         _isDead = false;
+        _isGuardBroken = false;
+        _isStunned = false;
+        _lastStatusSignature = "";
         RuntimeId = null;
         Modulate = Colors.White;
         _contentBox.Visible = false;
         _emptyLabel.Visible = true;
+        UpdateEmptyLabelText();
         ApplyCardStyle();
     }
 
@@ -156,10 +230,15 @@ public partial class UnitCardView : PanelContainer
     {
         _occupied = true;
         _isDead = false;
+        _isGuardBroken = false;
+        _isStunned = false;
+        _lastStatusSignature = "";
         RuntimeId = null;
         Modulate = Colors.White;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
+        _statusLabel.Visible = true;
+        _statusPillRow.Visible = false;
 
         var disc = catalog.GetDisciple(slot.DiscipleId);
         var act = catalog.GetActiveSkill(slot.ActiveSkillId);
@@ -197,10 +276,15 @@ public partial class UnitCardView : PanelContainer
     {
         _occupied = true;
         _isDead = false;
+        _isGuardBroken = false;
+        _isStunned = false;
+        _lastStatusSignature = "";
         RuntimeId = null;
         Modulate = Colors.White;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
+        _statusLabel.Visible = true;
+        _statusPillRow.Visible = false;
 
         var eff = progService.ComputeEffectiveStats(disc);
         var realm = progCatalog.GetRealm(disc.RealmId);
@@ -231,10 +315,15 @@ public partial class UnitCardView : PanelContainer
     public void BindBattleUnit(BattleUnit unit)
     {
         _occupied = true;
+        _isLive = true;
         _isDead = !unit.IsAlive;
+        _isGuardBroken = unit.IsAlive && unit.IsGuardBroken;
+        _isStunned = unit.IsAlive && unit.StunRemaining > 0;
         RuntimeId = unit.RuntimeId;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
+        _statusLabel.Visible = false;
+        _statusPillRow.Visible = true;
 
         _headerLabel.Text = unit.Name;
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(unit.Role)}]";
@@ -243,7 +332,7 @@ public partial class UnitCardView : PanelContainer
         _shieldBar.Visible = unit.Shield > 0;
         _shieldBar.MaxValue = Math.Max(unit.MaxHp * 0.5, unit.Shield);
         _shieldBar.Value = unit.Shield;
-        _hpText.Text = unit.IsAlive ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp}" : "重傷退場";
+        _hpText.Text = unit.IsAlive ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp}" : "陣亡";
         _guardBar.MaxValue = unit.MaxGuard;
         _guardBar.Value = unit.Guard;
         _qiBar.MaxValue = unit.MaxQi;
@@ -251,34 +340,73 @@ public partial class UnitCardView : PanelContainer
         _actionBar.MaxValue = 100;
         _actionBar.Value = Math.Clamp(unit.ActionGauge, 0, 100);
 
-        var tags = new List<string>();
-        if (unit.Shield > 0) tags.Add($"盾{(int)Math.Ceiling(unit.Shield)}");
-        if (unit.StunRemaining > 0) tags.Add("點穴!");
-        if (unit.IsGuardBroken) tags.Add("破韌!");
-        if (unit.BleedStacks > 0) tags.Add($"血x{unit.BleedStacks}");
-        if (unit.PoisonStacks > 0) tags.Add($"毒x{unit.PoisonStacks}");
-        if (unit.InternalInjuryStacks > 0) tags.Add($"內傷x{unit.InternalInjuryStacks}");
-        _statusLabel.Text = tags.Count > 0 ? string.Join(" ", tags) : (unit.IsAlive ? "穩健" : "敗陣");
-        _statusLabel.AddThemeColorOverride("font_color",
-            unit.StunRemaining > 0 || unit.IsGuardBroken ? ThemeHelper.GoldAccent :
-            unit.PoisonStacks > 0 ? Color.FromHtml("#9AE6B4") :
-            unit.BleedStacks > 0 || unit.InternalInjuryStacks > 0 ? ThemeHelper.BleedRed :
-            unit.Shield > 0 ? ThemeHelper.QiCyan :
-            ThemeHelper.TextMuted);
+        UpdateStatusPills(unit);
 
         _skillSummaryLabel.Text = $"{unit.EquippedActive.Name} / {unit.EquippedPassive.Name}";
-        Modulate = unit.IsAlive ? Colors.White : new Color(0.55f, 0.55f, 0.58f, 0.72f);
+        Modulate = unit.IsAlive ? Colors.White : new Color(0.50f, 0.50f, 0.54f, 0.72f);
         ApplyCardStyle();
+    }
+
+    private void UpdateStatusPills(BattleUnit unit)
+    {
+        var badges = new List<(string Text, Color Border, Color Bg)>();
+        if (!unit.IsAlive)
+        {
+            badges.Add(("陣亡", Color.FromHtml("#718096"), Color.FromHtml("#23262E")));
+        }
+        else
+        {
+            if (unit.Shield > 0)
+                badges.Add(($"盾{(int)Math.Ceiling(unit.Shield)}", ThemeHelper.QiCyan, Color.FromHtml("#162B38")));
+            if (unit.StunRemaining > 0)
+                badges.Add(("點穴", Color.FromHtml("#63B3ED"), Color.FromHtml("#1A2D42")));
+            if (unit.IsGuardBroken)
+                badges.Add(("破韌", Color.FromHtml("#F6AD55"), Color.FromHtml("#3A2816")));
+            if (unit.BleedStacks > 0)
+                badges.Add(($"流血×{unit.BleedStacks}", ThemeHelper.BleedRed, Color.FromHtml("#3B1C20")));
+            if (unit.PoisonStacks > 0)
+                badges.Add(($"劇毒×{unit.PoisonStacks}", Color.FromHtml("#68D391"), Color.FromHtml("#183024")));
+            if (unit.InternalInjuryStacks > 0)
+                badges.Add(($"內傷×{unit.InternalInjuryStacks}", Color.FromHtml("#F687B3"), Color.FromHtml("#351C2B")));
+        }
+
+        var sig = badges.Count == 0 ? "" : string.Join("|", badges.Select(b => b.Text));
+        if (sig == _lastStatusSignature) return;
+        _lastStatusSignature = sig;
+
+        foreach (var child in _statusPillRow.GetChildren())
+        {
+            child.QueueFree();
+        }
+
+        foreach (var (text, border, bg) in badges)
+        {
+            var pill = new PanelContainer();
+            pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bg, border, 1, 4, 3));
+            var lbl = new Label { Text = text };
+            lbl.AddThemeFontSizeOverride("font_size", 10);
+            lbl.AddThemeColorOverride("font_color", border.Lightened(0.22f));
+            pill.AddChild(lbl);
+            _statusPillRow.AddChild(pill);
+        }
     }
 
     public void PlayAttackLunge(bool facingRight)
     {
         if (!IsInsideTree()) return;
-        _basePosition = Position;
+        if (_motionTween is not null && _motionTween.IsValid())
+        {
+            _motionTween.Kill();
+            Position = _basePosition;
+        }
+        else
+        {
+            _basePosition = Position;
+        }
         var offset = facingRight ? 18f : -18f;
-        var tween = CreateTween();
-        tween.TweenProperty(this, "position:x", _basePosition.X + offset, 0.09);
-        tween.TweenProperty(this, "position:x", _basePosition.X, 0.11);
+        _motionTween = CreateTween();
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X + offset, 0.09);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.11);
     }
 
     public void PlayHitFlash()
@@ -287,6 +415,29 @@ public partial class UnitCardView : PanelContainer
         var tween = CreateTween();
         Modulate = new Color(1.35f, 0.75f, 0.75f, 1f);
         tween.TweenProperty(this, "modulate", Colors.White, 0.18);
+    }
+
+    public void PlayGuardBreakShake()
+    {
+        if (!IsInsideTree() || _isDead) return;
+        if (_motionTween is not null && _motionTween.IsValid())
+        {
+            _motionTween.Kill();
+            Position = _basePosition;
+        }
+        else
+        {
+            _basePosition = Position;
+        }
+        _motionTween = CreateTween();
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X - 7f, 0.04);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X + 7f, 0.04);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X - 4f, 0.04);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.05);
+
+        var flash = CreateTween();
+        Modulate = new Color(1.55f, 1.32f, 0.65f, 1f);
+        flash.TweenProperty(this, "modulate", Colors.White, 0.24);
     }
 
     public void SpawnFloatingText(string text, Color color, bool large = false)
@@ -314,18 +465,19 @@ public partial class UnitCardView : PanelContainer
             var tagWidth = Math.Max(Size.X - 16f, 120f);
             lbl.CustomMinimumSize = new Vector2(tagWidth, 0);
             lbl.Size = new Vector2(tagWidth, 26f);
-            localPos = new Vector2(8f, 12f + lane * 26f);
+            localPos = new Vector2(8f, 8f + lane * 24f);
         }
         else
         {
-            // Dedicated lower band for damage / heal numbers (3 staggered rows x 2 columns).
+            // Middle-lower clear band of the card (below bars/pills/skill text) to avoid collisions.
             var lane = _numLane;
-            _numLane = (_numLane + 1) % 3;
+            _numLane = (_numLane + 1) % 2;
             var colWidth = Math.Max(Size.X * 0.44f, 96f);
-            var localX = (lane % 2 == 0) ? 10f : Math.Max(10f, Size.X - colWidth - 10f);
+            var localX = (lane == 0) ? 10f : Math.Max(10f, Size.X - colWidth - 10f);
+            var localY = lane == 0 ? Size.Y * 0.74f : Size.Y * 0.85f;
             lbl.CustomMinimumSize = new Vector2(colWidth, 0);
             lbl.Size = new Vector2(colWidth, 22f);
-            localPos = new Vector2(localX, 72f + lane * 28f);
+            localPos = new Vector2(localX, localY);
         }
 
         // TopLevel = true prevents PanelContainer from overriding Position/Size during layout sorting.
@@ -333,7 +485,7 @@ public partial class UnitCardView : PanelContainer
         AddChild(lbl);
 
         var duration = large ? 0.90 : 0.72;
-        var rise = large ? 22f : 18f;
+        var rise = large ? 22f : 12f;
         var tween = CreateTween();
         tween.SetParallel(true);
         tween.TweenProperty(lbl, "global_position:y", lbl.GlobalPosition.Y - rise, duration);
@@ -361,6 +513,24 @@ public partial class UnitCardView : PanelContainer
             bg = Color.FromHtml("#171B22");
             border = Color.FromHtml("#2E3746");
             width = 1;
+        }
+        else if (_isLive && _isDead)
+        {
+            bg = Color.FromHtml("#15181F");
+            border = Color.FromHtml("#39404E");
+            width = 1;
+        }
+        else if (_isLive && _isGuardBroken)
+        {
+            bg = Color.FromHtml("#2A221A");
+            border = Color.FromHtml("#F6AD55");
+            width = 3;
+        }
+        else if (_isLive && _isStunned)
+        {
+            bg = Color.FromHtml("#1A2633");
+            border = Color.FromHtml("#4FC3F7");
+            width = 3;
         }
         else
         {

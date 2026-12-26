@@ -102,4 +102,33 @@ public class SimulationInvariantsTests(ITestOutputHelper output)
             totalWins.Should().BeGreaterThan(0, $"preset {preset.Name} should be able to win at least some matchups");
         }
     }
+
+    [Fact]
+    public void GetStanceEffectSummary_ShouldReturnAccurateDescriptionsForAllStances()
+    {
+        foreach (var stance in Enum.GetValues<StanceType>())
+        {
+            var summary = BattleSimulation.GetStanceEffectSummary(stance);
+            summary.Should().NotBeNullOrWhiteSpace();
+        }
+
+        BattleSimulation.GetStanceEffectSummary(StanceType.Assault).Should().Be("傷害 +18%、防禦 -12%");
+        BattleSimulation.GetStanceEffectSummary(StanceType.Guard).Should().Be("傷害 -10%、防禦 +22%、反擊傷害 +25%");
+        BattleSimulation.GetStanceEffectSummary(StanceType.Spread).Should().Be("行動速度 +10%、承受群攻傷害 -30%");
+    }
+
+    [Fact]
+    public void GetCommanderSkillEffectSummary_ShouldReturnAccurateDescriptionsForAllSkills()
+    {
+        foreach (var skill in Enum.GetValues<CommanderSkillType>())
+        {
+            var summary = BattleSimulation.GetCommanderSkillEffectSummary(skill);
+            summary.Should().NotBeNullOrWhiteSpace();
+        }
+
+        BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.TenThousandSwords)
+            .Should().Be("氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻）");
+        BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.MountainBell)
+            .Should().Be("氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性");
+    }
 }

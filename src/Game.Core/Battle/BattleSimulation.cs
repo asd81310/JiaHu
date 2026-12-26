@@ -1166,6 +1166,21 @@ public sealed class BattleSimulation
         _ => stance.ToString()
     };
 
+    public static string GetStanceEffectSummary(StanceType stance) => stance switch
+    {
+        StanceType.Assault => "傷害 +18%、防禦 -12%",
+        StanceType.Guard => "傷害 -10%、防禦 +22%、反擊傷害 +25%",
+        StanceType.Spread => "行動速度 +10%、承受群攻傷害 -30%",
+        _ => string.Empty
+    };
+
+    public static string GetCommanderSkillEffectSummary(CommanderSkillType skillType) => skillType switch
+    {
+        CommanderSkillType.TenThousandSwords => "氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻）",
+        CommanderSkillType.MountainBell => "氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性",
+        _ => string.Empty
+    };
+
     public static string GetRoleDisplayName(RoleTemplate role) => role switch
     {
         RoleTemplate.Vanguard => "護衛",

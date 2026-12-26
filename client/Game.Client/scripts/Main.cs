@@ -64,6 +64,9 @@ public partial class Main : Control
     private readonly Dictionary<string, UnitCardView> _runtimeCardMap = [];
 
     private PanelContainer _commanderPanel = null!;
+    private HBoxContainer _arenaHBox = null!;
+    private Vector2 _arenaRestPos;
+    private Tween? _arenaShakeTween;
     private HBoxContainer _commanderBar = null!;
     private Button _pauseBtn = null!;
     private Button _spd1Btn = null!;
@@ -614,6 +617,7 @@ public partial class Main : Control
         var arenaHBox = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         arenaHBox.AddThemeConstantOverride("separation", 24);
         arenaPanel.AddChild(arenaHBox);
+        _arenaHBox = arenaHBox;
 
         // Player grid (Back Col on left, Front Col facing center)
         arenaHBox.AddChild(BuildTeamGrid(TeamSide.Player, "我方陣營（右列前排）"));
@@ -639,33 +643,47 @@ public partial class Main : Control
         _commanderBar.AddThemeConstantOverride("separation", 8);
         _commanderPanel.AddChild(_commanderBar);
 
-        _pauseBtn = new Button { Text = "暫停" };
+        _pauseBtn = new Button { Text = "暫停", TooltipText = "暫停／繼續演武（空白鍵）" };
         _pauseBtn.Pressed += () =>
         {
             _paused = !_paused;
             _pauseBtn.Text = _paused ? "繼續" : "暫停";
+            UpdateSpeedButtonStyles();
         };
         _commanderBar.AddChild(_pauseBtn);
 
-        _spd1Btn = new Button { Text = "1x" };
-        _spd2Btn = new Button { Text = "2x" };
-        _spd4Btn = new Button { Text = "4x" };
-        _spd1Btn.Pressed += () => _speedMultiplier = 1.0;
-        _spd2Btn.Pressed += () => _speedMultiplier = 2.0;
-        _spd4Btn.Pressed += () => _speedMultiplier = 4.0;
+        _spd1Btn = new Button { Text = "1x", TooltipText = "1倍速演武（按鍵 1）" };
+        _spd2Btn = new Button { Text = "2x", TooltipText = "2倍速演武（按鍵 2）" };
+        _spd4Btn = new Button { Text = "4x", TooltipText = "4倍速演武（按鍵 3）" };
+        _spd1Btn.Pressed += () => { _speedMultiplier = 1.0; UpdateSpeedButtonStyles(); };
+        _spd2Btn.Pressed += () => { _speedMultiplier = 2.0; UpdateSpeedButtonStyles(); };
+        _spd4Btn.Pressed += () => { _speedMultiplier = 4.0; UpdateSpeedButtonStyles(); };
         _commanderBar.AddChild(_spd1Btn);
         _commanderBar.AddChild(_spd2Btn);
         _commanderBar.AddChild(_spd4Btn);
+        UpdateSpeedButtonStyles();
 
-        _skipBtn = new Button { Text = "跳過結算" };
+        _skipBtn = new Button { Text = "跳過結算", TooltipText = "立即模擬至本場演武結束" };
         _skipBtn.Pressed += SkipBattleToEnd;
         _commanderBar.AddChild(_skipBtn);
 
         _commanderBar.AddChild(new VSeparator());
 
-        _stanceAssaultBtn = new Button { Text = "鋒矢強攻" };
-        _stanceGuardBtn = new Button { Text = "龜甲守禦" };
-        _stanceSpreadBtn = new Button { Text = "散陣避鋒" };
+        _stanceAssaultBtn = new Button
+        {
+            Text = "鋒矢強攻",
+            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Assault)
+        };
+        _stanceGuardBtn = new Button
+        {
+            Text = "龜甲守禦",
+            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Guard)
+        };
+        _stanceSpreadBtn = new Button
+        {
+            Text = "散陣避鋒",
+            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Spread)
+        };
         _stanceAssaultBtn.Pressed += () => TryChangeStance(StanceType.Assault);
         _stanceGuardBtn.Pressed += () => TryChangeStance(StanceType.Guard);
         _stanceSpreadBtn.Pressed += () => TryChangeStance(StanceType.Spread);
@@ -675,18 +693,27 @@ public partial class Main : Control
 
         _commanderBar.AddChild(new VSeparator());
 
-        _momentumLabel = new Label { Text = "氣勢 0%" };
+        const string momentumTooltip = "施展外功、觸發連攜、援護與承受傷害皆可累積氣勢；達 100% 時可施放掌門絕學（萬劍歸宗 / 護山金鐘）";
+        _momentumLabel = new Label
+        {
+            Text = "氣勢 0%",
+            TooltipText = momentumTooltip,
+            MouseFilter = MouseFilterEnum.Pass
+        };
         _commanderBar.AddChild(_momentumLabel);
         _momentumBar = ThemeHelper.CreateBar(Color.FromHtml("#B794F4"), 16, 100);
         _momentumBar.CustomMinimumSize = new Vector2(120, 16);
         _momentumBar.Value = 0;
+        _momentumBar.TooltipText = momentumTooltip;
         _commanderBar.AddChild(_momentumBar);
 
         _cmdSwordsBtn = ThemeHelper.CreateAccentButton("萬劍歸宗", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 14);
+        _cmdSwordsBtn.TooltipText = BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.TenThousandSwords);
         _cmdSwordsBtn.Pressed += () => TryCastUltimate(CommanderSkillType.TenThousandSwords);
         _commanderBar.AddChild(_cmdSwordsBtn);
 
         _cmdBellBtn = ThemeHelper.CreateAccentButton("護山金鐘", ThemeHelper.GoldAccent, Color.FromHtml("#3A311E"), 14);
+        _cmdBellBtn.TooltipText = BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.MountainBell);
         _cmdBellBtn.Pressed += () => TryCastUltimate(CommanderSkillType.MountainBell);
         _commanderBar.AddChild(_cmdBellBtn);
 
@@ -928,6 +955,7 @@ public partial class Main : Control
             {
                 _paused = true;
                 _pauseBtn.Text = "繼續";
+                UpdateSpeedButtonStyles();
             }
         }
     }
@@ -954,6 +982,7 @@ public partial class Main : Control
         {
             _paused = true;
             _pauseBtn.Text = "繼續";
+            UpdateSpeedButtonStyles();
         }
 
         _currentTabIndex = tabIndex;
@@ -1081,15 +1110,19 @@ public partial class Main : Control
             case Key.Space:
                 _paused = !_paused;
                 _pauseBtn.Text = _paused ? "繼續" : "暫停";
+                UpdateSpeedButtonStyles();
                 break;
             case Key.Key1:
                 _speedMultiplier = 1.0;
+                UpdateSpeedButtonStyles();
                 break;
             case Key.Key2:
                 _speedMultiplier = 2.0;
+                UpdateSpeedButtonStyles();
                 break;
             case Key.Key3:
                 _speedMultiplier = 4.0;
+                UpdateSpeedButtonStyles();
                 break;
         }
     }
@@ -1203,7 +1236,11 @@ public partial class Main : Control
         RefreshCardSelections();
 
         _runtimeCardMap.Clear();
-        foreach (var card in _cardGrid.Values) card.BindEmpty();
+        foreach (var card in _cardGrid.Values)
+        {
+            card.SetLiveMode(true);
+            card.BindEmpty();
+        }
         foreach (var u in _sim.PlayerUnits.Concat(_sim.EnemyUnits))
         {
             if (_cardGrid.TryGetValue((u.Team, u.Row, u.Col), out var card))
@@ -1213,6 +1250,7 @@ public partial class Main : Control
             }
         }
 
+        UpdateSpeedButtonStyles();
         SetCommanderButtonsEnabled(true);
         RefreshBattleHud();
     }
@@ -1370,6 +1408,7 @@ public partial class Main : Control
 
         foreach (var (key, card) in _cardGrid)
         {
+            card.SetLiveMode(false);
             var list = key.Team == TeamSide.Player ? activeSlots : enemyTeam.Slots;
             var slot = list.FirstOrDefault(s => s.Row == key.Row && s.Col == key.Col);
             if (slot is null)
@@ -1504,6 +1543,8 @@ public partial class Main : Control
         _logPanel.Visible = false;
         _resultPanel.Visible = false;
         SetCommanderButtonsEnabled(false);
+        UpdateSpeedButtonStyles();
+        foreach (var card in _cardGrid.Values) card.SetLiveMode(false);
         RefreshPrepView();
     }
 
@@ -1556,7 +1597,10 @@ public partial class Main : Control
                             foreach (var tid in acted.TargetIds)
                             {
                                 if (_runtimeCardMap.TryGetValue(tid, out var tc))
-                                    SpawnSwordQiLine(attackerCard, tc, fxColor);
+                                {
+                                    SpawnWuxiaArc(attackerCard, tc, fxColor);
+                                    SpawnImpactBurst(tc, fxColor, isGuardBreak: false);
+                                }
                             }
                         }
                     }
@@ -1591,7 +1635,7 @@ public partial class Main : Control
                                 synTargetCard = fallbackCard;
                         }
                         if (synTargetCard is not null && synTargetCard != synCard)
-                            SpawnSwordQiLine(synCard, synTargetCard, ThemeHelper.GoldAccent);
+                            SpawnWuxiaArc(synCard, synTargetCard, ThemeHelper.GoldAccent, isSynergy: true);
                     }
                     break;
 
@@ -1600,6 +1644,9 @@ public partial class Main : Control
                     if (animate && _runtimeCardMap.TryGetValue(gb.TargetId, out var gbCard))
                     {
                         gbCard.SpawnFloatingText("破韌!", ThemeHelper.GoldAccent, large: true);
+                        gbCard.PlayGuardBreakShake();
+                        SpawnImpactBurst(gbCard, ThemeHelper.GoldAccent, isGuardBreak: true);
+                        PlayArenaShake(6f, 0.18);
                     }
                     break;
 
@@ -1620,10 +1667,12 @@ public partial class Main : Control
                     {
                         if (cs.SkillName.Contains("萬劍"))
                         {
+                            PlayArenaShake(7f, 0.20);
                             var origin = _runtimeCardMap.Values.FirstOrDefault(c => c.Team == TeamSide.Player && c.Visible);
                             foreach (var ec in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Enemy && c.Visible))
                             {
-                                if (origin is not null) SpawnSwordQiLine(origin, ec, Color.FromHtml("#B794F4"));
+                                if (origin is not null) SpawnWuxiaArc(origin, ec, Color.FromHtml("#B794F4"), isHeavy: true);
+                                SpawnImpactBurst(ec, Color.FromHtml("#B794F4"), isGuardBreak: false);
                                 ec.PlayHitFlash();
                             }
                         }
@@ -1631,6 +1680,7 @@ public partial class Main : Control
                         {
                             foreach (var pc in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Player && c.Visible))
                             {
+                                SpawnImpactBurst(pc, ThemeHelper.GoldAccent, isGuardBreak: false);
                                 pc.SpawnFloatingText("護山金鐘!", ThemeHelper.GoldAccent, large: true);
                             }
                         }
@@ -1690,23 +1740,31 @@ public partial class Main : Control
         }
 
         _momentumBar.Value = _sim.PlayerMomentum;
-        _momentumLabel.Text = $"氣勢 {(int)_sim.PlayerMomentum}%";
+        var canUlt = !_sim.IsEnded && _sim.PlayerMomentum >= 100.0;
+        _momentumLabel.Text = canUlt ? "氣勢 滿（可施放絕學）" : $"氣勢 {(int)_sim.PlayerMomentum}%";
+        _momentumLabel.AddThemeColorOverride("font_color", canUlt ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
 
         var pAlive = _sim.PlayerUnits.Count(u => u.IsAlive);
         var eAlive = _sim.EnemyUnits.Count(u => u.IsAlive);
-        var stanceName = _sim.PlayerStance switch
-        {
-            StanceType.Assault => "鋒矢強攻",
-            StanceType.Guard => "龜甲守禦",
-            StanceType.Spread => "散陣避鋒",
-            _ => _sim.PlayerStance.ToString()
-        };
+        var stanceName = BattleSimulation.GetStanceDisplayName(_sim.PlayerStance);
         _liveBattleStatusLabel.Text =
             $"戰時 {_sim.ElapsedSeconds:F1}s  |  我方存活 {pAlive}/{_sim.PlayerUnits.Count} vs 敵方存活 {eAlive}/{_sim.EnemyUnits.Count}  |  連攜觸發 {_liveSynergyCount} 次  |  當前陣勢：{stanceName}";
 
-        var canUlt = !_sim.IsEnded && _sim.PlayerMomentum >= 100.0;
         _cmdSwordsBtn.Disabled = !canUlt;
         _cmdBellBtn.Disabled = !canUlt;
+        if (canUlt)
+        {
+            var pulse = 0.85f + 0.15f * (float)Math.Sin(Time.GetTicksMsec() * 0.008);
+            var swordsBorder = Color.FromHtml("#D6BCFA").Lightened(pulse * 0.25f);
+            var bellBorder = ThemeHelper.GoldAccent.Lightened(pulse * 0.25f);
+            _cmdSwordsBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#443063"), swordsBorder, 2, 6, 8));
+            _cmdBellBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#574620"), bellBorder, 2, 6, 8));
+        }
+        else
+        {
+            _cmdSwordsBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#2D2140"), Color.FromHtml("#B794F4"), 2, 6, 8));
+            _cmdBellBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#3A311E"), ThemeHelper.GoldAccent, 2, 6, 8));
+        }
 
         var cd = _sim.PlayerStanceCooldown;
         var cdSuffix = cd > 0 ? $" ({cd:F1}s)" : "";
@@ -1720,25 +1778,175 @@ public partial class Main : Control
         _stanceSpreadBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Spread;
     }
 
-    private void SpawnSwordQiLine(Control fromCard, Control toCard, Color color)
+    private void UpdateSpeedButtonStyles()
+    {
+        if (_pauseBtn is null || _spd1Btn is null || _spd2Btn is null || _spd4Btn is null) return;
+
+        static void ApplySpeedStyle(Button btn, bool active)
+        {
+            var bg = active ? Color.FromHtml("#3B3019") : ThemeHelper.PanelAlt;
+            var border = active ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle;
+            var width = active ? 2 : 1;
+            btn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(bg, border, width, 6, 8));
+            btn.AddThemeColorOverride("font_color", active ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+        }
+
+        ApplySpeedStyle(_spd1Btn, Math.Abs(_speedMultiplier - 1.0) < 0.01);
+        ApplySpeedStyle(_spd2Btn, Math.Abs(_speedMultiplier - 2.0) < 0.01);
+        ApplySpeedStyle(_spd4Btn, Math.Abs(_speedMultiplier - 4.0) < 0.01);
+
+        if (_paused)
+        {
+            var amber = Color.FromHtml("#F6AD55");
+            _pauseBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#3D2B17"), amber, 2, 6, 8));
+            _pauseBtn.AddThemeColorOverride("font_color", amber);
+        }
+        else
+        {
+            _pauseBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            _pauseBtn.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
+        }
+    }
+
+    private void PlayArenaShake(float intensity = 5f, double duration = 0.16)
+    {
+        if (!IsInsideTree() || !IsInstanceValid(_arenaHBox)) return;
+        if (_arenaShakeTween is not null && _arenaShakeTween.IsValid())
+        {
+            _arenaShakeTween.Kill();
+            _arenaHBox.Position = _arenaRestPos;
+        }
+        else
+        {
+            _arenaRestPos = _arenaHBox.Position;
+        }
+
+        var step = duration / 4.0;
+        _arenaShakeTween = CreateTween();
+        _arenaShakeTween.TweenProperty(_arenaHBox, "position", _arenaRestPos + new Vector2(-intensity, intensity * 0.45f), step);
+        _arenaShakeTween.TweenProperty(_arenaHBox, "position", _arenaRestPos + new Vector2(intensity, -intensity * 0.35f), step);
+        _arenaShakeTween.TweenProperty(_arenaHBox, "position", _arenaRestPos + new Vector2(-intensity * 0.5f, -intensity * 0.25f), step);
+        _arenaShakeTween.TweenProperty(_arenaHBox, "position", _arenaRestPos, step);
+    }
+
+    private void SpawnWuxiaArc(Control fromCard, Control toCard, Color color, bool isHeavy = false, bool isSynergy = false)
     {
         if (!IsInsideTree() || !IsInstanceValid(_fxLayer)) return;
-        var p1 = fromCard.GlobalPosition + fromCard.Size * 0.5f;
+        var p0 = fromCard.GlobalPosition + fromCard.Size * 0.5f;
         var p2 = toCard.GlobalPosition + toCard.Size * 0.5f;
-        var line = new Line2D
+        var delta = p2 - p0;
+        var dist = Math.Max(delta.Length(), 40f);
+        var mid = (p0 + p2) * 0.5f;
+
+        // Curve upward/outward for wuxia sword-qi silhouette
+        var archLift = Math.Clamp(dist * (isHeavy ? 0.24f : (isSynergy ? 0.28f : 0.18f)), 32f, 130f);
+        var p1 = new Vector2(mid.X, mid.Y - archLift);
+
+        const int segments = 12;
+        var points = new Vector2[segments + 1];
+        for (var i = 0; i <= segments; i++)
         {
-            Points = [p1, p2],
-            Width = 5f,
-            DefaultColor = color
+            var t = i / (float)segments;
+            var u = 1f - t;
+            points[i] = u * u * p0 + 2f * u * t * p1 + t * t * p2;
+        }
+
+        var curve = new Curve();
+        curve.AddPoint(new Vector2(0f, 0.22f));
+        curve.AddPoint(new Vector2(0.55f, 1.0f));
+        curve.AddPoint(new Vector2(1.0f, 0.15f));
+
+        var coreWidth = isHeavy ? 7.5f : (isSynergy ? 6.0f : 4.5f);
+        var glowWidth = coreWidth * 2.4f;
+        var duration = isHeavy ? 0.36 : 0.28;
+
+        var glow = new Line2D
+        {
+            Points = points,
+            Width = glowWidth,
+            WidthCurve = curve,
+            DefaultColor = color with { A = 0.28f },
+            Antialiased = true,
+            JointMode = Line2D.LineJointMode.Round,
+            BeginCapMode = Line2D.LineCapMode.Round,
+            EndCapMode = Line2D.LineCapMode.Round
         };
-        _fxLayer.AddChild(line);
+        var core = new Line2D
+        {
+            Points = points,
+            Width = coreWidth,
+            WidthCurve = curve,
+            DefaultColor = color.Lightened(0.20f),
+            Antialiased = true,
+            JointMode = Line2D.LineJointMode.Round,
+            BeginCapMode = Line2D.LineCapMode.Round,
+            EndCapMode = Line2D.LineCapMode.Round
+        };
+
+        _fxLayer.AddChild(glow);
+        _fxLayer.AddChild(core);
+
         var tween = CreateTween();
-        tween.TweenProperty(line, "modulate:a", 0.0f, 0.28);
-        tween.TweenProperty(line, "width", 1.0f, 0.28);
+        tween.SetParallel(true);
+        tween.TweenProperty(core, "modulate:a", 0.0f, duration);
+        tween.TweenProperty(core, "width", 1.0f, duration);
+        tween.TweenProperty(glow, "modulate:a", 0.0f, duration);
+        tween.TweenProperty(glow, "width", 2.0f, duration);
         tween.Chain().TweenCallback(Callable.From(() =>
         {
-            if (IsInstanceValid(line)) line.QueueFree();
+            if (IsInstanceValid(glow)) glow.QueueFree();
+            if (IsInstanceValid(core)) core.QueueFree();
         }));
+    }
+
+    private void SpawnImpactBurst(Control targetCard, Color color, bool isGuardBreak = false)
+    {
+        if (!IsInsideTree() || !IsInstanceValid(_fxLayer)) return;
+        var center = targetCard.GlobalPosition + targetCard.Size * 0.5f;
+        var burst = new ImpactBurstNode(color, isGuardBreak)
+        {
+            Position = center
+        };
+        _fxLayer.AddChild(burst);
+
+        var duration = isGuardBreak ? 0.32 : 0.24;
+        var targetScale = isGuardBreak ? 1.45f : 1.15f;
+        var tween = CreateTween();
+        tween.SetParallel(true);
+        tween.TweenProperty(burst, "scale", Vector2.One * targetScale, duration).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+        tween.TweenProperty(burst, "modulate:a", 0.0f, duration);
+        tween.Chain().TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(burst)) burst.QueueFree();
+        }));
+    }
+
+    private sealed partial class ImpactBurstNode(Color color, bool isGuardBreak) : Node2D
+    {
+        public override void _Draw()
+        {
+            var radius = isGuardBreak ? 34f : 22f;
+            var ringWidth = isGuardBreak ? 3.5f : 2.2f;
+            var coreCol = color.Lightened(0.32f);
+
+            DrawArc(Vector2.Zero, radius, 0f, Mathf.Tau, 24, color with { A = 0.85f }, ringWidth, antialiased: true);
+
+            var arm = isGuardBreak ? 42f : 26f;
+            var thin = isGuardBreak ? 4.5f : 3.0f;
+            DrawLine(new Vector2(-arm, -arm * 0.28f), new Vector2(arm, arm * 0.28f), coreCol, thin, antialiased: true);
+            DrawLine(new Vector2(-arm * 0.28f, arm), new Vector2(arm * 0.28f, -arm), coreCol, thin, antialiased: true);
+
+            // Center diamond glint
+            var d = isGuardBreak ? 12f : 8f;
+            var diamond = new[]
+            {
+                new Vector2(0, -d),
+                new Vector2(d, 0),
+                new Vector2(0, d),
+                new Vector2(-d, 0)
+            };
+            DrawColoredPolygon(diamond, Colors.White with { A = 0.9f });
+        }
     }
 
     private void SetCommanderButtonsEnabled(bool enabled)
