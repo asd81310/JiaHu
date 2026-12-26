@@ -1,0 +1,260 @@
+using Godot;
+using JiaHu.Core.Campaign;
+using JiaHu.Core.Progression;
+
+namespace JiaHu.Client;
+
+public partial class SectMountainView : Control
+{
+    public event Action? StateChanged;
+
+    private ConstructionCatalog _catalog = null!;
+    private CampaignEngine _engine = null!;
+    private GameState _state = null!;
+    private int _selectedX = 2;
+    private int _selectedY = 1;
+
+    private SectGridCanvas _gridCanvas = null!;
+    private Label _feedbackLabel = null!;
+    private Label _tileTitleLabel = null!;
+    private Label _tileHintLabel = null!;
+    private VBoxContainer _tileActionsBox = null!;
+    private RichTextLabel _synergySummary = null!;
+
+    public override void _Ready()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        BuildUi();
+    }
+
+    public void Initialize(ConstructionCatalog catalog, CampaignEngine engine, GameState state)
+    {
+        _catalog = catalog;
+        _engine = engine;
+        _state = state;
+        RefreshAll();
+    }
+
+    public void BindState(GameState state)
+    {
+        _state = state;
+        RefreshAll();
+    }
+
+    private void BuildUi()
+    {
+        var root = new VBoxContainer
+        {
+            AnchorsPreset = (int)LayoutPreset.FullRect,
+            AnchorRight = 1,
+            AnchorBottom = 1
+        };
+        root.AddThemeConstantOverride("separation", 10);
+        AddChild(root);
+
+        _feedbackLabel = new Label { Text = "白手起家：點擊 6×4 山門地塊建造堂口與輔助設施，相鄰建築或天然靈地將觸發風水金線加成！" };
+        _feedbackLabel.AddThemeFontSizeOverride("font_size", 14);
+        _feedbackLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        root.AddChild(_feedbackLabel);
+
+        var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        cols.AddThemeConstantOverride("separation", 12);
+        root.AddChild(cols);
+
+        // Left: 6x4 Grid Canvas + Legend
+        var leftCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.55f, SizeFlagsVertical = SizeFlags.ExpandFill };
+        leftCol.AddThemeConstantOverride("separation", 6);
+        cols.AddChild(leftCol);
+
+        var gridPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        gridPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#141820"), ThemeHelper.BorderSubtle, 2, 10, 4));
+        leftCol.AddChild(gridPanel);
+        _gridCanvas = new SectGridCanvas();
+        _gridCanvas.TileSelected += (x, y) =>
+        {
+            _selectedX = x;
+            _selectedY = y;
+            RefreshInspector();
+        };
+        gridPanel.AddChild(_gridCanvas);
+
+        var legend = new Label
+        {
+            Text = "圖例：■ 藍底=靈泉  ■ 琥珀=礦脈  ■ 翠綠=竹林  ■ 荒石=可開墾(+4礦)  │  金框=核心堂口  青框=輔助設施  金色連線=風水相鄰羈絆",
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        legend.AddThemeFontSizeOverride("font_size", 12);
+        legend.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        leftCol.AddChild(legend);
+
+        // Right: Tile Inspector + Synergy Summary
+        var rightCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.0f, SizeFlagsVertical = SizeFlags.ExpandFill };
+        rightCol.AddThemeConstantOverride("separation", 10);
+        cols.AddChild(rightCol);
+
+        var inspPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.6f };
+        inspPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelBg, ThemeHelper.GoldAccent, 1, 8, 12));
+        rightCol.AddChild(inspPanel);
+        var inspVBox = new VBoxContainer();
+        inspVBox.AddThemeConstantOverride("separation", 6);
+        inspPanel.AddChild(inspVBox);
+
+        _tileTitleLabel = new Label { Text = "" };
+        _tileTitleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _tileTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        inspVBox.AddChild(_tileTitleLabel);
+
+        _tileHintLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _tileHintLabel.AddThemeFontSizeOverride("font_size", 12);
+        _tileHintLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        inspVBox.AddChild(_tileHintLabel);
+
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        inspVBox.AddChild(scroll);
+        _tileActionsBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _tileActionsBox.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(_tileActionsBox);
+
+        var synPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 0.85f };
+        synPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.PlayerAccent, 1, 8, 10));
+        rightCol.AddChild(synPanel);
+        var synVBox = new VBoxContainer();
+        synVBox.AddThemeConstantOverride("separation", 4);
+        synPanel.AddChild(synVBox);
+        var synTitle = new Label { Text = "目前風水羈絆與額外產出總覽" };
+        synTitle.AddThemeFontSizeOverride("font_size", 15);
+        synTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        synVBox.AddChild(synTitle);
+        _synergySummary = new RichTextLabel { BbcodeEnabled = true, SizeFlagsVertical = SizeFlags.ExpandFill };
+        synVBox.AddChild(_synergySummary);
+    }
+
+    public void RefreshAll()
+    {
+        if (_state is null || _catalog is null) return;
+        _gridCanvas.Bind(_catalog, _engine, _state, _selectedX, _selectedY);
+        RefreshInspector();
+        RefreshSynergySummary();
+    }
+
+    public void SelectTile(int x, int y)
+    {
+        _selectedX = x;
+        _selectedY = y;
+        RefreshAll();
+    }
+
+    private void RefreshInspector()
+    {
+        ClearChildren(_tileActionsBox);
+        var tile = _state.Sect.MountainGrid.GetTile(_selectedX, _selectedY);
+        if (tile is null) return;
+
+        var terrainName = SectGridCanvas.GetTerrainDisplayName(tile.Terrain);
+        if (!tile.Cleared)
+        {
+            _tileTitleLabel.Text = $"地塊 ({tile.X},{tile.Y}) · {terrainName}";
+            _tileHintLabel.Text = "此處堆滿荒石，開墾後可變為可建造平地並額外回收 4 份精鐵礦材。";
+            var clearBtn = ThemeHelper.CreateAccentButton("開墾荒石 (-60 銀兩 / +4 礦材)", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 14);
+            clearBtn.Pressed += () => Notify(_engine.ClearMountainBoulders(_state, tile.X, tile.Y));
+            _tileActionsBox.AddChild(clearBtn);
+            return;
+        }
+
+        if (tile.BuildingDefId is not null)
+        {
+            var def = _catalog.GetBuilding(tile.BuildingDefId);
+            _tileTitleLabel.Text = $"({tile.X},{tile.Y}) 【{def.Name}】 Lv.{tile.Level}/{def.MaxLevel}";
+            _tileHintLabel.Text = $"{def.Description}\n地形：{terrainName}";
+
+            var canUp = tile.Level < def.MaxLevel;
+            var upBtn = ThemeHelper.CreateAccentButton(
+                canUp ? $"升級至 Lv.{tile.Level + 1} ({def.UpgradeSilverCosts[tile.Level]}銀 / {def.UpgradeOreCosts[tile.Level]}礦)" : "已達最高等級",
+                ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+            upBtn.Disabled = !canUp;
+            upBtn.Pressed += () => Notify(_engine.UpgradeTileBuilding(_state, tile.X, tile.Y));
+            _tileActionsBox.AddChild(upBtn);
+
+            if (def.Id != "MainHall")
+            {
+                var demoBtn = new Button { Text = $"拆除退還半價 (+{def.BuildSilverCost / 2}銀 / +{def.BuildOreCost / 2}礦)" };
+                demoBtn.Pressed += () => Notify(_engine.DemolishTileBuilding(_state, tile.X, tile.Y));
+                _tileActionsBox.AddChild(demoBtn);
+            }
+            return;
+        }
+
+        _tileTitleLabel.Text = $"空地 ({tile.X},{tile.Y}) · {terrainName}";
+        _tileHintLabel.Text = "可在此建造核心堂口（解鎖對應功能）或輔助設施（湊風水加成）。";
+
+        foreach (var def in _catalog.Buildings)
+        {
+            var builtCount = _state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id);
+            if (builtCount >= def.MaxCount) continue;
+
+            var card = new PanelContainer();
+            card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                ThemeHelper.PanelAlt,
+                def.IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
+                def.IsCoreHall ? 2 : 1, 6, 8));
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 3);
+            card.AddChild(v);
+
+            var top = new HBoxContainer();
+            v.AddChild(top);
+            var tag = def.IsCoreHall ? "[核心堂口]" : $"[輔助 {builtCount}/{def.MaxCount}]";
+            var lbl = new Label { Text = $"{tag} {def.Name}", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            lbl.AddThemeFontSizeOverride("font_size", 14);
+            top.AddChild(lbl);
+
+            var buildBtn = new Button { Text = $"建造 ({def.BuildSilverCost}銀/{def.BuildOreCost}礦)" };
+            var bid = def.Id;
+            buildBtn.Pressed += () => Notify(_engine.BuildStructureOnTile(_state, tile.X, tile.Y, bid));
+            top.AddChild(buildBtn);
+
+            var desc = new Label { Text = def.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            desc.AddThemeFontSizeOverride("font_size", 11);
+            desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            v.AddChild(desc);
+
+            _tileActionsBox.AddChild(card);
+        }
+    }
+
+    private void RefreshSynergySummary()
+    {
+        var b = _engine.EvaluateMountainBonuses(_state);
+        _synergySummary.Clear();
+        _synergySummary.AppendText($"[color=#E6B85C]輔助與風水總加成：[/color]每旬 銀+{b.FlatSilverPerDecade}（+{b.SilverPercentBonus * 100:F0}%） / 礦+{b.FlatOrePerDecade} / 藥+{b.FlatHerbPerDecade}  |  修為+{b.RealmExpBonusRate * 100:F0}%  |  熟練+{b.SkillExpBonusRate * 100:F0}%  |  編制+{b.ExtraMaxDisciples}\n");
+
+        if (b.ActiveLinks.Count == 0)
+        {
+            _synergySummary.AppendText("[color=#9AA6B8]尚未觸發任何風水羈絆。試著將「藏經閣」蓋在「演武場」旁，或將「外務商號」蓋在「議事殿」旁！[/color]\n");
+            return;
+        }
+
+        foreach (var g in b.ActiveLinks.GroupBy(x => x.SynergyId))
+        {
+            var first = g.First();
+            _synergySummary.AppendText($"[color=#68D391]★ 【{first.Name}】×{g.Count()}：{first.Description}[/color]\n");
+        }
+    }
+
+    private void Notify(CampaignActionResult res)
+    {
+        _feedbackLabel.Text = res.Message;
+        RefreshAll();
+        StateChanged?.Invoke();
+    }
+
+    private static void ClearChildren(Node parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+}

@@ -266,18 +266,20 @@ public partial class SectDashboardView : Control
 
             var top = new HBoxContainer();
             v.AddChild(top);
+            var isBuilt = hs.Level > 0;
             var lbl = new Label
             {
-                Text = $"{def.Name}  Lv.{hs.Level}/{def.MaxLevel}",
+                Text = isBuilt ? $"{def.Name}  Lv.{hs.Level}/{def.MaxLevel}" : $"{def.Name}  [未建造 — 請至「山門建設」]",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
             lbl.AddThemeFontSizeOverride("font_size", 15);
+            if (!isBuilt) lbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             top.AddChild(lbl);
 
-            var canUp = hs.Level < def.MaxLevel;
+            var canUp = isBuilt && hs.Level < def.MaxLevel;
             var upBtn = new Button
             {
-                Text = canUp ? $"升級 ({def.UpgradeSilverCosts[hs.Level]}銀/{def.UpgradeOreCosts[hs.Level]}礦)" : "已滿級",
+                Text = !isBuilt ? "需先建造" : (canUp ? $"升級 ({def.UpgradeSilverCosts[hs.Level]}銀/{def.UpgradeOreCosts[hs.Level]}礦)" : "已滿級"),
                 Disabled = !canUp
             };
             var hid = def.Id;

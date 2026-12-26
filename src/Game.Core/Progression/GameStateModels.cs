@@ -1,4 +1,5 @@
 using JiaHu.Core.Bridge;
+using JiaHu.Core.Campaign;
 using JiaHu.Core.Models;
 
 namespace JiaHu.Core.Progression;
@@ -58,6 +59,7 @@ public sealed class SectState
     public List<EquipmentItemState> InventoryItems { get; set; } = [];
     public List<ActiveSkillDef> CustomActiveSkills { get; set; } = [];
     public List<string> ForgedLegendaryIds { get; set; } = [];
+    public SectGridState MountainGrid { get; set; } = new();
 }
 
 public sealed class SkillMasteryState

@@ -15,6 +15,7 @@ public partial class Main : Control
     private WorldCatalog _worldCatalog = null!;
     private NarrativeCatalog _narrativeCatalog = null!;
     private EquipmentExpansionCatalog _equipmentExpansion = null!;
+    private ConstructionCatalog _constructionCatalog = null!;
     private DiscipleProgressionService _progService = null!;
     private BattleAdapter _battleAdapter = null!;
     private CampaignEngine _campaignEngine = null!;
@@ -73,6 +74,7 @@ public partial class Main : Control
     private Node2D _fxLayer = null!;
     private Control _battleModeRoot = null!;
     private PanelContainer _battleToolbarPanel = null!;
+    private SectMountainView _mountainView = null!;
     private SectDashboardView _sectView = null!;
     private DiscipleCultivationView _cultivationView = null!;
     private WorldFactionsView _worldView = null!;
@@ -86,16 +88,19 @@ public partial class Main : Control
         _worldCatalog = LoadWorldCatalog(_catalog, _progCatalog);
         _narrativeCatalog = LoadNarrativeCatalog(_catalog, _progCatalog, _worldCatalog);
         _equipmentExpansion = LoadEquipmentExpansion();
+        _constructionCatalog = LoadConstructionCatalog();
         _progService = new DiscipleProgressionService(_catalog, _progCatalog);
         _battleAdapter = new BattleAdapter(_catalog, _progCatalog, _progService);
         _campaignEngine = new CampaignEngine(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter);
         _campaignEngine.AttachEquipmentExpansion(_equipmentExpansion);
+        _campaignEngine.AttachConstructionCatalog(_constructionCatalog);
         _gameState = _campaignEngine.CreateNewCampaign();
 
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
         GD.Print($"JiaHu Slice01 progression loaded: {_progCatalog.Realms.Count} realms, {_progCatalog.Traits.Count} traits, {_progCatalog.EquipmentDefs.Count} equipment.");
         GD.Print($"JiaHu Slices02-04 world loaded: {_worldCatalog.Halls.Count} halls, {_worldCatalog.Factions.Count} factions, {_worldCatalog.MissionTemplates.Count} missions, {_worldCatalog.EndgameCrisis.Waves.Count} crisis waves.");
         GD.Print($"JiaHu Slices05-07 narrative loaded: {_narrativeCatalog.Origins.Count} origins, {_narrativeCatalog.MapNodes.Count} map nodes, {_narrativeCatalog.QiyuEvents.Count} qiyu events.");
+        GD.Print($"JiaHu Slice10 construction loaded: {_constructionCatalog.Buildings.Count} buildings, {_constructionCatalog.Synergies.Count} synergies.");
         GD.Print($"JiaHu Slice12 equipment loaded: {_equipmentExpansion.Affixes.Count} affixes, {_equipmentExpansion.LegendaryEquipment.Count} legendaries.");
 
         BuildLayout();
@@ -128,25 +133,30 @@ public partial class Main : Control
 
             // Start campaign with Origin
             _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, "青嵐劍派", "ori_orthodox", 20261226);
+            _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
             _cultivationView.BindState(_gameState);
             _worldView.BindState(_gameState);
             ShowTitleOverlay(false);
+
+            // 2. Mountain Construction Grid (build Library/Commerce/Workshop to light up feng-shui lines!)
+            _campaignEngine.BuildStructureOnTile(_gameState, 2, 2, "LibraryHall");
+            _campaignEngine.BuildStructureOnTile(_gameState, 1, 1, "CommerceHall");
+            _campaignEngine.BuildStructureOnTile(_gameState, 1, 0, "WorkshopHall");
+            _campaignEngine.BuildStructureOnTile(_gameState, 2, 0, "MineShaft");
+            _campaignEngine.BuildStructureOnTile(_gameState, 0, 2, "InfirmaryHall");
+            _mountainView.SelectTile(1, 1);
             SwitchTab(0);
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "02_sect_dashboard.png"));
+            SaveScreenshot(Path.Combine(outDir, "02_sect_mountain_grid.png"));
 
-            // 3. Qiyu Event Modal
-            var qiyu = _narrativeCatalog.GetQiyuEvent("qy_wandering_master");
-            _gameState.World.PendingQiyuEventId = qiyu.Id;
-            _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, qiyu);
+            // 2b. Sect Dashboard
+            SwitchTab(1);
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "03_qiyu_modal.png"));
-            _campaignEngine.ResolveQiyuChoice(_gameState, _narrativeCatalog, qiyu.Id, 1);
-            _qiyuModal.Visible = false;
+            SaveScreenshot(Path.Combine(outDir, "03_sect_dashboard.png"));
 
             // 4. Disciple Cultivation
-            SwitchTab(1);
+            SwitchTab(2);
             var d0 = _gameState.Disciples[0];
             _progService.CultivateRealm(_gameState, d0.Id, 120);
             _progService.TrainSkill(_gameState, d0.Id, d0.Loadout.ActiveSkillId, 140);
@@ -157,7 +167,7 @@ public partial class Main : Control
             SaveScreenshot(Path.Combine(outDir, "04_disciple_cultivation.png"));
 
             // 5. Interactive Kyushu World Map
-            SwitchTab(2);
+            SwitchTab(3);
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "05_world_map.png"));
 
@@ -166,7 +176,7 @@ public partial class Main : Control
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "06_campaign_battle_prep.png"));
 
-            // 7. Live Battle with ActionGauge + Sword-Qi FX + Staggered Floating Text
+            // 7. Live Battle
             StartBattle();
             for (var i = 0; i < 16; i++)
             {
@@ -276,6 +286,15 @@ public partial class Main : Control
         return EquipmentAffixCatalogLoader.LoadFromFile(candidate2);
     }
 
+    private static ConstructionCatalog LoadConstructionCatalog()
+    {
+        var candidate1 = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "data", "slice10_construction.json"));
+        if (File.Exists(candidate1)) return ConstructionCatalogLoader.LoadFromFile(candidate1);
+
+        var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice10_construction.json");
+        return ConstructionCatalogLoader.LoadFromFile(candidate2);
+    }
+
     private static string GetSavePath() =>
         Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "saves", "campaign_slot1.json"));
 
@@ -323,20 +342,24 @@ public partial class Main : Control
         title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topBar.AddChild(title);
 
-        var tabSectBtn = ThemeHelper.CreateAccentButton("1. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 14);
-        tabSectBtn.Pressed += () => SwitchTab(0);
+        var tabBuildBtn = ThemeHelper.CreateAccentButton("1. 山門建設", Color.FromHtml("#68D391"), Color.FromHtml("#1B3328"), 13);
+        tabBuildBtn.Pressed += () => SwitchTab(0);
+        topBar.AddChild(tabBuildBtn);
+
+        var tabSectBtn = ThemeHelper.CreateAccentButton("2. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
+        tabSectBtn.Pressed += () => SwitchTab(1);
         topBar.AddChild(tabSectBtn);
 
-        var tabCultBtn = ThemeHelper.CreateAccentButton("2. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
-        tabCultBtn.Pressed += () => SwitchTab(1);
+        var tabCultBtn = ThemeHelper.CreateAccentButton("3. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
+        tabCultBtn.Pressed += () => SwitchTab(2);
         topBar.AddChild(tabCultBtn);
 
-        var tabWorldBtn = ThemeHelper.CreateAccentButton("3. 江湖委託", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 14);
-        tabWorldBtn.Pressed += () => SwitchTab(2);
+        var tabWorldBtn = ThemeHelper.CreateAccentButton("4. 江湖地圖", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
+        tabWorldBtn.Pressed += () => SwitchTab(3);
         topBar.AddChild(tabWorldBtn);
 
-        var tabBattleBtn = ThemeHelper.CreateAccentButton("4. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 14);
-        tabBattleBtn.Pressed += () => SwitchTab(3);
+        var tabBattleBtn = ThemeHelper.CreateAccentButton("5. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 13);
+        tabBattleBtn.Pressed += () => SwitchTab(4);
         topBar.AddChild(tabBattleBtn);
 
         var titleReturnBtn = new Button { Text = "回主選單" };
@@ -584,6 +607,12 @@ public partial class Main : Control
         };
         AddChild(_resultPanel);
 
+        // Slice 10: Sect Mountain Construction Grid View
+        _mountainView = new SectMountainView { Visible = false };
+        _mountainView.StateChanged += RefreshCampaignStateAcrossViews;
+        outer.AddChild(_mountainView);
+        _mountainView.Initialize(_constructionCatalog, _campaignEngine, _gameState);
+
         // Slice 3: Sect Dashboard View
         _sectView = new SectDashboardView { Visible = false };
         _sectView.StateChanged += () =>
@@ -635,6 +664,7 @@ public partial class Main : Control
         _titleView.NewCampaignConfirmed += (sectName, originId) =>
         {
             _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId);
+            _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
             _cultivationView.BindState(_gameState);
             _worldView.BindState(_gameState);
@@ -653,7 +683,7 @@ public partial class Main : Control
             _activeMission = null;
             _activeCrisisWave = false;
             ShowTitleOverlay(false);
-            SwitchTab(3);
+            SwitchTab(4);
         };
         AddChild(_titleView);
         _titleView.Initialize(_narrativeCatalog, File.Exists(GetSavePath()));
@@ -688,28 +718,31 @@ public partial class Main : Control
 
     private void SwitchTab(int tabIndex)
     {
-        if (tabIndex != 3 && _inBattle && !_paused)
+        if (tabIndex != 4 && _inBattle && !_paused)
         {
             _paused = true;
             _pauseBtn.Text = "繼續";
         }
 
-        _sectView.Visible = tabIndex == 0;
-        _cultivationView.Visible = tabIndex == 1;
-        _worldView.Visible = tabIndex == 2;
-        _battleModeRoot.Visible = tabIndex == 3;
-        _battleToolbarPanel.Visible = tabIndex == 3;
-        _formationDescLabel.Visible = tabIndex == 3;
+        _mountainView.Visible = tabIndex == 0;
+        _sectView.Visible = tabIndex == 1;
+        _cultivationView.Visible = tabIndex == 2;
+        _worldView.Visible = tabIndex == 3;
+        _battleModeRoot.Visible = tabIndex == 4;
+        _battleToolbarPanel.Visible = tabIndex == 4;
+        _formationDescLabel.Visible = tabIndex == 4;
 
-        if (tabIndex == 0) _sectView.RefreshAll();
-        else if (tabIndex == 1) _cultivationView.RefreshAll();
-        else if (tabIndex == 2) _worldView.RefreshAll();
+        if (tabIndex == 0) _mountainView.RefreshAll();
+        else if (tabIndex == 1) _sectView.RefreshAll();
+        else if (tabIndex == 2) _cultivationView.RefreshAll();
+        else if (tabIndex == 3) _worldView.RefreshAll();
         RefreshCampaignHeader();
     }
 
     private void RefreshCampaignStateAcrossViews()
     {
         RefreshCampaignHeader();
+        _mountainView.RefreshAll();
         _sectView.RefreshAll();
         _cultivationView.RefreshAll();
         _worldView.RefreshAll();
@@ -738,6 +771,8 @@ public partial class Main : Control
         if (!File.Exists(path)) return;
         _gameState = GameStateSerializer.Deserialize(File.ReadAllText(path));
         _campaignEngine.RestoreCustomSkillsToCatalog(_gameState);
+        _campaignEngine.SyncHallsFromGrid(_gameState);
+        _mountainView.BindState(_gameState);
         _sectView.BindState(_gameState);
         _cultivationView.BindState(_gameState);
         _worldView.BindState(_gameState);
@@ -754,7 +789,7 @@ public partial class Main : Control
         _activeCrisisWave = false;
         _isCampaignPrepMode = true;
         PopulateCampaignPrepSlots(picks);
-        SwitchTab(3);
+        SwitchTab(4);
         RefreshPrepView();
     }
 
@@ -769,7 +804,7 @@ public partial class Main : Control
         _activeCrisisWave = true;
         _isCampaignPrepMode = true;
         PopulateCampaignPrepSlots(picks);
-        SwitchTab(3);
+        SwitchTab(4);
         RefreshPrepView();
     }
 
@@ -811,7 +846,7 @@ public partial class Main : Control
 
     private void LaunchSimulation(BattleSetup setup, string label)
     {
-        SwitchTab(3);
+        SwitchTab(4);
         _sim = new BattleSimulation(_catalog, setup);
         _inBattle = true;
         _paused = false;

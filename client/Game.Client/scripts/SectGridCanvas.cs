@@ -1,0 +1,163 @@
+using Godot;
+using JiaHu.Core.Campaign;
+using JiaHu.Core.Progression;
+
+namespace JiaHu.Client;
+
+public partial class SectGridCanvas : Control
+{
+    public event Action<int, int>? TileSelected;
+
+    private ConstructionCatalog? _catalog;
+    private CampaignEngine? _engine;
+    private GameState? _state;
+    private int _selectedX = 2;
+    private int _selectedY = 1;
+
+    public override void _Ready()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        MouseFilter = MouseFilterEnum.Stop;
+    }
+
+    public void Bind(ConstructionCatalog catalog, CampaignEngine engine, GameState state, int selectedX, int selectedY)
+    {
+        _catalog = catalog;
+        _engine = engine;
+        _state = state;
+        _selectedX = selectedX;
+        _selectedY = selectedY;
+        QueueRedraw();
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton mb || !mb.Pressed || mb.ButtonIndex != MouseButton.Left) return;
+        if (_state is null || _state.Sect.MountainGrid.Width <= 0) return;
+
+        var layout = GetGridRect();
+        if (!layout.HasPoint(mb.Position)) return;
+
+        var w = _state.Sect.MountainGrid.Width;
+        var h = _state.Sect.MountainGrid.Height;
+        var cellW = layout.Size.X / w;
+        var cellH = layout.Size.Y / h;
+        var gx = Math.Clamp((int)((mb.Position.X - layout.Position.X) / cellW), 0, w - 1);
+        var gy = Math.Clamp((int)((mb.Position.Y - layout.Position.Y) / cellH), 0, h - 1);
+        _selectedX = gx;
+        _selectedY = gy;
+        QueueRedraw();
+        TileSelected?.Invoke(gx, gy);
+    }
+
+    public override void _Draw()
+    {
+        DrawRect(new Rect2(Vector2.Zero, Size), Color.FromHtml("#141820"));
+        if (_catalog is null || _engine is null || _state is null || _state.Sect.MountainGrid.Tiles.Count == 0) return;
+
+        var grid = _state.Sect.MountainGrid;
+        var layout = GetGridRect();
+        var cellW = layout.Size.X / grid.Width;
+        var cellH = layout.Size.Y / grid.Height;
+        const float gap = 8f;
+        var font = GetThemeDefaultFont() ?? ThemeDB.FallbackFont;
+
+        // Draw tiles
+        foreach (var tile in grid.Tiles)
+        {
+            var rect = new Rect2(
+                layout.Position.X + tile.X * cellW + gap * 0.5f,
+                layout.Position.Y + tile.Y * cellH + gap * 0.5f,
+                cellW - gap,
+                cellH - gap);
+
+            var bg = tile.Terrain switch
+            {
+                TileTerrain.SpiritSpring => Color.FromHtml("#182E3B"),
+                TileTerrain.OreVein => Color.FromHtml("#332A1B"),
+                TileTerrain.BambooGrove => Color.FromHtml("#193026"),
+                TileTerrain.Boulders => Color.FromHtml("#262426"),
+                _ => Color.FromHtml("#1D222B")
+            };
+
+            var isSelected = tile.X == _selectedX && tile.Y == _selectedY;
+            var border = isSelected
+                ? Colors.White
+                : tile.BuildingDefId is not null
+                    ? (_catalog.GetBuilding(tile.BuildingDefId).IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.PlayerAccent)
+                    : ThemeHelper.BorderSubtle;
+
+            DrawRect(rect, bg, filled: true);
+            DrawRect(rect, border, filled: false, width: isSelected ? 3f : (tile.BuildingDefId is not null ? 2f : 1f));
+
+            // Terrain badge top-left
+            var tLabel = GetTerrainDisplayName(tile.Terrain);
+            var tColor = tile.Terrain switch
+            {
+                TileTerrain.SpiritSpring => ThemeHelper.QiCyan,
+                TileTerrain.OreVein => ThemeHelper.GoldAccent,
+                TileTerrain.BambooGrove => Color.FromHtml("#68D391"),
+                TileTerrain.Boulders => Color.FromHtml("#B7948A"),
+                _ => ThemeHelper.TextMuted
+            };
+            DrawString(font, new Vector2(rect.Position.X + 8, rect.Position.Y + 19), tLabel, HorizontalAlignment.Left, -1, 12, tColor);
+            DrawString(font, new Vector2(rect.End.X - 36, rect.Position.Y + 19), $"({tile.X},{tile.Y})", HorizontalAlignment.Left, -1, 10, ThemeHelper.TextMuted);
+
+            if (tile.BuildingDefId is not null)
+            {
+                var def = _catalog.GetBuilding(tile.BuildingDefId);
+                var nameSize = font.GetStringSize(def.Name, HorizontalAlignment.Center, -1, 16);
+                DrawString(font, new Vector2(rect.GetCenter().X - nameSize.X * 0.5f, rect.GetCenter().Y + 2),
+                    def.Name, HorizontalAlignment.Left, -1, 16,
+                    def.IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+
+                var lvText = $"Lv.{tile.Level}/{def.MaxLevel}";
+                var lvSize = font.GetStringSize(lvText, HorizontalAlignment.Center, -1, 12);
+                DrawString(font, new Vector2(rect.GetCenter().X - lvSize.X * 0.5f, rect.GetCenter().Y + 22),
+                    lvText, HorizontalAlignment.Left, -1, 12, ThemeHelper.PlayerAccent);
+            }
+            else if (!tile.Cleared)
+            {
+                const string boulderHint = "荒石未開墾";
+                var s = font.GetStringSize(boulderHint, HorizontalAlignment.Center, -1, 13);
+                DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
+                    boulderHint, HorizontalAlignment.Left, -1, 13, Color.FromHtml("#B7948A"));
+            }
+            else
+            {
+                const string emptyHint = "空地可建造";
+                var s = font.GetStringSize(emptyHint, HorizontalAlignment.Center, -1, 12);
+                DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
+                    emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+            }
+        }
+
+        // Draw golden feng-shui adjacency synergy lines
+        var bonus = _engine.EvaluateMountainBonuses(_state);
+        foreach (var link in bonus.ActiveLinks)
+        {
+            var p1 = new Vector2(layout.Position.X + (link.X1 + 0.5f) * cellW, layout.Position.Y + (link.Y1 + 0.5f) * cellH);
+            var p2 = new Vector2(layout.Position.X + (link.X2 + 0.5f) * cellW, layout.Position.Y + (link.Y2 + 0.5f) * cellH);
+            var mid = (p1 + p2) * 0.5f;
+            DrawLine(p1, p2, new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.78f), width: 3.5f, antialiased: true);
+            DrawCircle(mid, 6f, ThemeHelper.GoldAccent);
+            DrawCircle(mid, 3f, Color.FromHtml("#141820"));
+        }
+    }
+
+    private Rect2 GetGridRect()
+    {
+        const float pad = 18f;
+        return new Rect2(pad, pad, Math.Max(100, Size.X - pad * 2), Math.Max(100, Size.Y - pad * 2));
+    }
+
+    public static string GetTerrainDisplayName(TileTerrain terrain) => terrain switch
+    {
+        TileTerrain.SpiritSpring => "靈泉",
+        TileTerrain.OreVein => "礦脈",
+        TileTerrain.BambooGrove => "竹林",
+        TileTerrain.Boulders => "荒石",
+        _ => "平地"
+    };
+}

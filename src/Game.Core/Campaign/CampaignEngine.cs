@@ -27,11 +27,17 @@ public sealed class CampaignEngine(
 {
     private const int MaxChronicleEntries = 80;
     private EquipmentExpansionCatalog? _equipmentExpansion;
+    private ConstructionCatalog? _constructionCatalog;
 
     public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
     {
         _equipmentExpansion = expansion;
         progService.AttachEquipmentExpansion(expansion);
+    }
+
+    public void AttachConstructionCatalog(ConstructionCatalog catalog)
+    {
+        _constructionCatalog = catalog;
     }
 
     public GameState CreateNewCampaign(int? seedOverride = null)
@@ -65,10 +71,206 @@ public sealed class CampaignEngine(
         };
 
         var rng = new Random(state.CampaignSeed);
+        InitializeMountainGrid(state);
         RefreshMissionOffers(state, rng);
         RefreshRecruitCandidates(state, rng);
         AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】開宗立派，誓要在武林中闖出名堂！");
         return state;
+    }
+
+    private void InitializeMountainGrid(GameState state)
+    {
+        if (_constructionCatalog is null) return;
+        state.Sect.MountainGrid = new SectGridState
+        {
+            Width = _constructionCatalog.GridWidth,
+            Height = _constructionCatalog.GridHeight,
+            Tiles = _constructionCatalog.StarterLayout.Select(t => new SectTileState
+            {
+                X = t.X,
+                Y = t.Y,
+                Terrain = t.Terrain,
+                Cleared = t.Terrain != TileTerrain.Boulders,
+                BuildingDefId = t.BuildingDefId,
+                Level = t.Level
+            }).ToList()
+        };
+        SyncHallsFromGrid(state);
+    }
+
+    public void SyncHallsFromGrid(GameState state)
+    {
+        if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return;
+        foreach (var hallDef in _constructionCatalog.Buildings.Where(b => b.IsCoreHall))
+        {
+            if (!state.Sect.Halls.TryGetValue(hallDef.Id, out var hs))
+            {
+                hs = new HallState { HallId = hallDef.Id, Level = 0 };
+                state.Sect.Halls[hallDef.Id] = hs;
+            }
+            var built = state.Sect.MountainGrid.Tiles.FirstOrDefault(t => t.BuildingDefId == hallDef.Id);
+            hs.Level = built?.Level ?? 0;
+        }
+    }
+
+    public CampaignActionResult ClearMountainBoulders(GameState state, int x, int y)
+    {
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile is null) return CampaignActionResult.Fail("無效的山門地塊座標。");
+        if (tile.Terrain != TileTerrain.Boulders || tile.Cleared)
+            return CampaignActionResult.Fail("該地塊無需開墾荒石。");
+
+        const int silverCost = 60;
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"開墾銀兩不足（需 {silverCost} 銀兩）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.Ore += 4;
+        tile.Terrain = TileTerrain.Plain;
+        tile.Cleared = true;
+        var msg = $"開墾山門 ({x},{y}) 荒石完畢，獲贈礦材 +4！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult BuildStructureOnTile(GameState state, int x, int y, string buildingDefId)
+    {
+        if (_constructionCatalog is null) return CampaignActionResult.Fail("未載入山門建設配置。");
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile is null) return CampaignActionResult.Fail("無效的山門地塊座標。");
+        if (!tile.Cleared) return CampaignActionResult.Fail("請先開墾此處荒石再進行建造。");
+        if (tile.BuildingDefId is not null) return CampaignActionResult.Fail("該地塊已有建築。");
+
+        var def = _constructionCatalog.Buildings.FirstOrDefault(b => b.Id == buildingDefId);
+        if (def is null) return CampaignActionResult.Fail("找不到指定建築配方。");
+
+        var existingCount = state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == buildingDefId);
+        if (existingCount >= def.MaxCount)
+            return CampaignActionResult.Fail($"【{def.Name}】已達建造上限（{existingCount}/{def.MaxCount}）。");
+
+        if (state.Sect.Resources.Silver < def.BuildSilverCost || state.Sect.Resources.Ore < def.BuildOreCost)
+            return CampaignActionResult.Fail($"建造資源不足（需 {def.BuildSilverCost} 銀兩、{def.BuildOreCost} 礦材）。");
+
+        var linksBefore = EvaluateMountainBonuses(state).ActiveLinks.Count;
+        state.Sect.Resources.Silver -= def.BuildSilverCost;
+        state.Sect.Resources.Ore -= def.BuildOreCost;
+        tile.BuildingDefId = def.Id;
+        tile.Level = 1;
+        SyncHallsFromGrid(state);
+
+        var linksAfter = EvaluateMountainBonuses(state).ActiveLinks.Count;
+        var synText = linksAfter > linksBefore ? $"（觸發 {linksAfter - linksBefore} 條新風水羈絆！）" : "";
+        var msg = $"於山門 ({x},{y}) 建成【{def.Name} Lv.1】{synText}";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult UpgradeTileBuilding(GameState state, int x, int y)
+    {
+        if (_constructionCatalog is null) return CampaignActionResult.Fail("未載入山門建設配置。");
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile?.BuildingDefId is null) return CampaignActionResult.Fail("該地塊尚無建築。");
+
+        var def = _constructionCatalog.GetBuilding(tile.BuildingDefId);
+        if (tile.Level >= def.MaxLevel) return CampaignActionResult.Fail($"【{def.Name}】已達最高等級（Lv.{def.MaxLevel}）。");
+
+        var silverCost = def.UpgradeSilverCosts[tile.Level];
+        var oreCost = def.UpgradeOreCosts[tile.Level];
+        if (state.Sect.Resources.Silver < silverCost || state.Sect.Resources.Ore < oreCost)
+            return CampaignActionResult.Fail($"升級資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.Ore -= oreCost;
+        tile.Level++;
+        SyncHallsFromGrid(state);
+        var msg = $"山門 ({x},{y})【{def.Name}】升至 Lv.{tile.Level}！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult DemolishTileBuilding(GameState state, int x, int y)
+    {
+        if (_constructionCatalog is null) return CampaignActionResult.Fail("未載入山門建設配置。");
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile?.BuildingDefId is null) return CampaignActionResult.Fail("該地塊尚無建築。");
+        if (tile.BuildingDefId == "MainHall") return CampaignActionResult.Fail("議事殿為宗門根基，不可拆除。");
+
+        var def = _constructionCatalog.GetBuilding(tile.BuildingDefId);
+        var refundSilver = def.BuildSilverCost / 2;
+        var refundOre = def.BuildOreCost / 2;
+        state.Sect.Resources.Silver += refundSilver;
+        state.Sect.Resources.Ore += refundOre;
+        tile.BuildingDefId = null;
+        tile.Level = 0;
+        SyncHallsFromGrid(state);
+
+        var msg = $"拆除 ({x},{y})【{def.Name}】，退還銀兩 +{refundSilver}、礦材 +{refundOre}。";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public MountainBonusSummary EvaluateMountainBonuses(GameState state)
+    {
+        if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0)
+            return new MountainBonusSummary([], 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        var links = new List<ActiveSynergyLink>();
+        int flatSilver = 0, flatOre = 0, flatHerb = 0, extraDisciples = 0, extraInjury = 0, monthlyRep = 0;
+        double silverPct = 0, realmBonus = 0, skillBonus = 0;
+
+        foreach (var t in state.Sect.MountainGrid.Tiles)
+        {
+            if (t.BuildingDefId is null) continue;
+            var def = _constructionCatalog.GetBuilding(t.BuildingDefId);
+            var lvScale = t.Level;
+            if (!def.IsCoreHall)
+            {
+                flatSilver += def.SilverPerDecade * lvScale;
+                flatOre += def.OrePerDecade * lvScale;
+                flatHerb += def.HerbPerDecade * lvScale;
+                extraDisciples += def.ExtraMaxDisciples * lvScale;
+                realmBonus += def.RealmExpBonusRate * lvScale;
+                skillBonus += def.SkillExpBonusRate * lvScale;
+            }
+            else if (def.Id == "LibraryHall")
+            {
+                skillBonus += def.SkillExpBonusRate;
+            }
+        }
+
+        int[] dx = [1, -1, 0, 0];
+        int[] dy = [0, 0, 1, -1];
+        var triggered = new HashSet<(string SynergyId, int X, int Y)>();
+
+        foreach (var syn in _constructionCatalog.Synergies)
+        {
+            foreach (var src in state.Sect.MountainGrid.Tiles.Where(t => t.BuildingDefId == syn.SourceBuildingId))
+            {
+                for (var d = 0; d < 4; d++)
+                {
+                    var nb = state.Sect.MountainGrid.GetTile(src.X + dx[d], src.Y + dy[d]);
+                    if (nb is null) continue;
+                    var terrainName = nb.Terrain.ToString();
+                    var match = (nb.BuildingDefId is not null && syn.TargetIds.Contains(nb.BuildingDefId, StringComparer.OrdinalIgnoreCase))
+                                || syn.TargetIds.Contains(terrainName, StringComparer.OrdinalIgnoreCase);
+                    if (!match) continue;
+
+                    links.Add(new ActiveSynergyLink(syn.Id, syn.Name, syn.Description, src.X, src.Y, nb.X, nb.Y));
+                    if (triggered.Add((syn.Id, src.X, src.Y)))
+                    {
+                        silverPct += syn.SilverPercentBonus;
+                        flatOre += syn.OreBonus;
+                        flatHerb += syn.HerbBonus;
+                        realmBonus += syn.RealmExpPercentBonus;
+                        skillBonus += syn.SkillExpPercentBonus;
+                        monthlyRep += syn.ReputationMonthlyBonus;
+                        extraInjury += syn.ExtraInjuryRecovery;
+                    }
+                }
+            }
+        }
+
+        return new MountainBonusSummary(links, flatSilver, flatOre, flatHerb, silverPct, realmBonus, skillBonus, extraDisciples, extraInjury, monthlyRep);
     }
 
     public GameState CreateNewCampaignWithOrigin(
@@ -92,6 +294,13 @@ public sealed class CampaignEngine(
         if (origin.StartingLibraryLevel > 1 && state.Sect.Halls.TryGetValue("LibraryHall", out var lib))
         {
             lib.Level = Math.Max(lib.Level, origin.StartingLibraryLevel);
+            var libTile = state.Sect.MountainGrid.GetTile(2, 2);
+            if (libTile is not null && libTile.BuildingDefId is null)
+            {
+                libTile.BuildingDefId = "LibraryHall";
+                libTile.Level = lib.Level;
+            }
+            SyncHallsFromGrid(state);
         }
 
         foreach (var manualId in origin.UnlockManualIds)
@@ -263,13 +472,21 @@ public sealed class CampaignEngine(
     public int GetMaxCoreDisciples(GameState state)
     {
         var lv = state.Sect.Halls.GetValueOrDefault("MainHall")?.Level ?? 1;
-        return 5 + (lv - 1) * 2;
+        return 5 + Math.Max(0, lv - 1) * 2 + EvaluateMountainBonuses(state).ExtraMaxDisciples;
     }
 
     public CampaignActionResult UpgradeHall(GameState state, string hallId)
     {
         if (!state.Sect.Halls.TryGetValue(hallId, out var hall))
             return CampaignActionResult.Fail("找不到指定堂口。");
+
+        if (_constructionCatalog is not null && state.Sect.MountainGrid.Tiles.Count > 0)
+        {
+            var tile = state.Sect.MountainGrid.Tiles.FirstOrDefault(t => t.BuildingDefId == hallId);
+            if (tile is null)
+                return CampaignActionResult.Fail($"請先至「山門建設」選地建造【{worldCatalog.GetHall(hallId).Name}】！");
+            return UpgradeTileBuilding(state, tile.X, tile.Y);
+        }
 
         var def = worldCatalog.GetHall(hallId);
         if (hall.Level >= def.MaxLevel)
@@ -379,6 +596,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         var def = progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == equipDefId);
         if (def is null) return CampaignActionResult.Fail("找不到指定裝備配方。");
         if (def.Rarity == ItemRarity.Legendary) return CampaignActionResult.Fail("傳世神兵請使用「鍛造傳世」功能。");
@@ -495,6 +714,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult RefineBreakthroughPill(GameState state)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         const int herbCost = 10;
         const int silverCost = 80;
         if (state.Sect.Resources.Herb < herbCost || state.Sect.Resources.Silver < silverCost)
@@ -510,6 +731,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult UnlockManualFromScrolls(GameState state)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
         const int scrollCost = 2;
         if (state.Sect.Resources.ManualScroll < scrollCost)
             return CampaignActionResult.Fail($"殘卷不足（需 {scrollCost} 份）。");
@@ -532,6 +755,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("InfirmaryHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【醫館】！");
         const int herbCost = 8;
         var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
         if (disc is null) return CampaignActionResult.Fail("找不到指定弟子。");
@@ -561,6 +786,8 @@ public sealed class CampaignEngine(
         string secondarySkillId,
         string customName)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
         var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
         if (disc is null) return CampaignActionResult.Fail("找不到指定弟子。");
         if (!disc.LearnedSkills.TryGetValue(primaryActiveSkillId, out var primaryMastery) || primaryMastery.Level < 5)
@@ -762,16 +989,17 @@ public sealed class CampaignEngine(
         var workHall = state.Sect.Halls["WorkshopHall"];
         var infHall = state.Sect.Halls["InfirmaryHall"];
 
-        var trainBaseExp = 55 + (trainHall.Level - 1) * 28;
+        var mBonus = EvaluateMountainBonuses(state);
+        var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
         var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
-        var libMult = 1.0 + (libHall.Level - 1) * 0.15;
+        var libMult = 1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate;
 
         // Disciple scheduled actions & injury ticking
         foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
         {
             if (disc.InjuryStatus != InjuryStatus.Healthy)
             {
-                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0);
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery;
                 if (disc.ScheduledActivity == DiscipleActivity.Recuperate) recovery++;
                 disc.InjuryDecadesLeft = Math.Max(0, disc.InjuryDecadesLeft - recovery);
                 if (disc.InjuryDecadesLeft <= 0)
@@ -783,7 +1011,7 @@ public sealed class CampaignEngine(
 
             if (disc.ScheduledActivity == DiscipleActivity.TrainRealm)
             {
-                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult));
+                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate)));
                 if (r.Success) logs.Add(r.Message);
             }
             else if (disc.ScheduledActivity == DiscipleActivity.TrainSkill)
@@ -797,16 +1025,19 @@ public sealed class CampaignEngine(
             }
         }
 
-        // Hall income per decade
+        // Hall income per decade (scaled by construction state + feng-shui synergies)
         var commMult = GetHallHeadBonusMultiplier(state, "CommerceHall");
         var workMult = GetHallHeadBonusMultiplier(state, "WorkshopHall");
-        var silverGain = (int)Math.Round((75 + (commHall.Level - 1) * 45 + state.Sect.Resources.OuterDisciples * 4) * commMult);
-        var oreGain = (int)Math.Round((5 + (workHall.Level - 1) * 3) * workMult);
-        var herbGain = 5 + (infHall.Level - 1) * 3;
+        var commBase = commHall.Level > 0 ? 75 + (commHall.Level - 1) * 45 : 20;
+        var workBase = workHall.Level > 0 ? 5 + (workHall.Level - 1) * 3 : 1;
+        var infBase = infHall.Level > 0 ? 5 + (infHall.Level - 1) * 3 : 1;
+        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus));
+        var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult);
+        var herbGain = infBase + mBonus.FlatHerbPerDecade;
         state.Sect.Resources.Silver += silverGain;
         state.Sect.Resources.Ore += oreGain;
         state.Sect.Resources.Herb += herbGain;
-        logs.Add($"本旬堂口產出：銀兩 +{silverGain}、礦材 +{oreGain}、藥材 +{herbGain}。");
+        logs.Add($"本旬堂口產出：銀兩 +{silverGain}、礦材 +{oreGain}、藥材 +{herbGain}" + (mBonus.ActiveLinks.Count > 0 ? $"（含 {mBonus.ActiveLinks.Count} 條風水加成）" : "") + "。");
 
         var finishedYear = state.Clock.Year;
         var finishedMonth = state.Clock.Month;
@@ -826,6 +1057,12 @@ public sealed class CampaignEngine(
                 state.Sect.Resources.Silver += brSilver;
                 state.Sect.Resources.Reputation += brRep;
                 logs.Add($"【分舵進貢】{state.World.Branches.Count} 處分舵上繳 +{brSilver} 銀兩、+{brRep} 聲望。");
+            }
+
+            if (mBonus.MonthlyReputationBonus > 0)
+            {
+                state.Sect.Resources.Reputation += mBonus.MonthlyReputationBonus;
+                logs.Add($"【風水名望】客似雲來，本月額外聲望 +{mBonus.MonthlyReputationBonus}。");
             }
 
             if (UpdateSectTier(state))
