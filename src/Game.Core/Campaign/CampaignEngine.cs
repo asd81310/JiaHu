@@ -23,6 +23,8 @@ public sealed record DecadeResolutionReport(
     int ReadyBreakthroughCount = 0,
     string? TriggeredQiyuTitle = null);
 
+public sealed record DiscipleSchedulePreview(string Summary, bool IsWarning = false);
+
 public sealed record DecadeYieldPreview(
     int SilverGain,
     int OreGain,
@@ -32,7 +34,9 @@ public sealed record DecadeYieldPreview(
     int MonthlyBranchSilverIfEnd,
     int MonthlyBranchRepIfEnd,
     int MonthlySynergyRepIfEnd,
-    bool IsMonthEndNext);
+    bool IsMonthEndNext,
+    int DutyReputationGain = 0,
+    int MonthlyMainHallRepIfEnd = 0);
 
 public sealed record FactionRelationTierInfo(
     string Label,
@@ -402,12 +406,14 @@ public sealed class CampaignEngine(
     {
         var mBonus = EvaluateMountainBonuses(state);
         var (silverGain, oreGain, herbGain) = ComputeDecadeIncome(state, mBonus);
+        var (_, _, _, dutyRep, _) = ComputeHallDutyTotals(state);
         var isMonthEnd = state.Clock.Decade == 3;
         var salary = isMonthEnd ? state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20 : 0;
         var brSilver = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlySilver) : 0;
         var brRep = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlyReputation) : 0;
         var synRep = isMonthEnd ? mBonus.MonthlyReputationBonus : 0;
-        return new DecadeYieldPreview(silverGain, oreGain, herbGain, mBonus.ActiveLinks.Count, salary, brSilver, brRep, synRep, isMonthEnd);
+        var mainHallRep = isMonthEnd ? ComputeMainHallMonthlyReputationBonus(state) : 0;
+        return new DecadeYieldPreview(silverGain, oreGain, herbGain, mBonus.ActiveLinks.Count, salary, brSilver, brRep, synRep, isMonthEnd, dutyRep, mainHallRep);
     }
 
     public int CountReadyBreakthroughs(GameState state)
@@ -470,6 +476,137 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public (int SilverGain, int OreGain, int HerbGain, int ReputationGain) ComputeHallDutyContribution(GameState state, DiscipleState disc)
+    {
+        if (disc.InjuryStatus == InjuryStatus.Dead)
+            return (0, 0, 0, 0);
+
+        if (disc.AssignedHallId is not null
+            && state.Sect.Halls.TryGetValue(disc.AssignedHallId, out var hall)
+            && hall.Level > 0)
+        {
+            var levelScale = 1.0 + Math.Max(0, hall.Level - 1) * 0.20;
+            var mult = GetHallHeadBonusMultiplier(state, disc.AssignedHallId) * levelScale;
+            return disc.AssignedHallId switch
+            {
+                "CommerceHall" => ((int)Math.Round(25 * mult), 0, 0, 0),
+                "WorkshopHall" => (0, (int)Math.Round(2 * mult), 0, 0),
+                "InfirmaryHall" => (0, 0, (int)Math.Round(2 * mult), 0),
+                "MainHall" => (0, 0, 0, (int)Math.Round(2 * mult)),
+                "TrainingHall" or "LibraryHall" => ((int)Math.Round(15 * mult), 0, 0, Math.Max(1, (int)Math.Round(1 * mult))),
+                _ => (15, 0, 0, 0)
+            };
+        }
+
+        var hasWorkshop = (state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) > 0;
+        return hasWorkshop ? (15, 1, 0, 0) : (25, 0, 0, 0);
+    }
+
+    private (int SilverGain, int OreGain, int HerbGain, int ReputationGain, int DutyCount) ComputeHallDutyTotals(GameState state)
+    {
+        int silver = 0, ore = 0, herb = 0, rep = 0, count = 0;
+        foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead && d.ScheduledActivity == DiscipleActivity.HallDuty))
+        {
+            var (ds, do_, dh, dr) = ComputeHallDutyContribution(state, disc);
+            silver += ds;
+            ore += do_;
+            herb += dh;
+            rep += dr;
+            count++;
+        }
+        return (silver, ore, herb, rep, count);
+    }
+
+    private int ComputeMainHallMonthlyReputationBonus(GameState state)
+    {
+        var mainHall = state.Sect.Halls.GetValueOrDefault("MainHall");
+        if (mainHall is null || mainHall.Level <= 0 || mainHall.HeadDiscipleId is null) return 0;
+        var head = state.Disciples.FirstOrDefault(d => d.Id == mainHall.HeadDiscipleId && d.InjuryStatus != InjuryStatus.Dead);
+        if (head is null) return 0;
+        return Math.Max(2, (int)Math.Round(4 * GetHallHeadBonusMultiplier(state, "MainHall")));
+    }
+
+    public string GetHallHeadEffectSummary(GameState state, string hallId)
+    {
+        var hall = state.Sect.Halls.GetValueOrDefault(hallId);
+        if (hall is null || hall.Level <= 0)
+            return "尚未建造（請先至「山門建設」建造）";
+
+        var head = hall.HeadDiscipleId is null
+            ? null
+            : state.Disciples.FirstOrDefault(d => d.Id == hall.HeadDiscipleId && d.InjuryStatus != InjuryStatus.Dead);
+        if (head is null)
+            return "未指派堂主（指派後可享 +10% 基礎效率＋特質加成）";
+
+        var mult = GetHallHeadBonusMultiplier(state, hallId);
+        return hallId switch
+        {
+            "MainHall" => $"堂主生效：月結聲望 +{ComputeMainHallMonthlyReputationBonus(state)}",
+            "TrainingHall" => $"堂主生效：修為/演練倍率 ×{mult:F2}",
+            "LibraryHall" => $"堂主生效：演練熟練倍率 ×{mult:F2}",
+            "CommerceHall" => $"堂主生效：銀兩產出倍率 ×{mult:F2}",
+            "WorkshopHall" => $"堂主生效：礦材產出倍率 ×{mult:F2}" + (HasHallHeadWithTrait(state, "WorkshopHall", "trt_artisan") ? " · 雙詞條機率提升" : ""),
+            "InfirmaryHall" => $"堂主生效：藥材產出倍率 ×{mult:F2}" + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? " · 療傷 +1旬" : ""),
+            _ => $"堂主生效：效率倍率 ×{mult:F2}"
+        };
+    }
+
+    public DiscipleSchedulePreview PreviewDiscipleDecadeOutcome(GameState state, DiscipleState disc)
+    {
+        if (disc.InjuryStatus == InjuryStatus.Dead)
+            return new DiscipleSchedulePreview("已陣亡", IsWarning: true);
+
+        var trainHall = state.Sect.Halls["TrainingHall"];
+        var libHall = state.Sect.Halls["LibraryHall"];
+        var infHall = state.Sect.Halls["InfirmaryHall"];
+        var mBonus = EvaluateMountainBonuses(state);
+        var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
+        var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
+        var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
+        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate) * libHeadMult;
+
+        switch (disc.ScheduledActivity)
+        {
+            case DiscipleActivity.TrainRealm:
+            {
+                var realm = progCatalog.GetRealm(disc.RealmId);
+                if (realm.NextRealmId is null)
+                    return new DiscipleSchedulePreview("⚠ 境界已滿（建議改排）", IsWarning: true);
+                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate));
+                return new DiscipleSchedulePreview($"修為 +{exp}/旬");
+            }
+            case DiscipleActivity.TrainSkill:
+            {
+                var skillId = disc.ScheduledSkillId ?? disc.Loadout.ActiveSkillId;
+                progService.TryGetSkillInfo(skillId, out var sName, out _);
+                var m = disc.LearnedSkills.GetValueOrDefault(skillId);
+                if (m is not null && m.Level >= progCatalog.MaxMasteryLevel)
+                    return new DiscipleSchedulePreview($"⚠ 《{sName}》已滿層（建議改排）", IsWarning: true);
+                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * libMult);
+                return new DiscipleSchedulePreview($"演練《{sName}》+{exp}/旬");
+            }
+            case DiscipleActivity.HallDuty:
+            {
+                var (s, o, h, r) = ComputeHallDutyContribution(state, disc);
+                var parts = new List<string>(4);
+                if (s > 0) parts.Add($"銀+{s}");
+                if (o > 0) parts.Add($"礦+{o}");
+                if (h > 0) parts.Add($"藥+{h}");
+                if (r > 0) parts.Add($"望+{r}");
+                return new DiscipleSchedulePreview(parts.Count > 0 ? $"值守產出：{string.Join(" / ", parts)}" : "值守無額外產出");
+            }
+            case DiscipleActivity.Recuperate:
+            {
+                if (disc.InjuryStatus == InjuryStatus.Healthy)
+                    return new DiscipleSchedulePreview("⚠ 無傷勢（療傷無收益）", IsWarning: true);
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + 1;
+                return new DiscipleSchedulePreview($"療傷 -{recovery}旬");
+            }
+            default:
+                return new DiscipleSchedulePreview("無排程");
+        }
+    }
+
     private (int SilverGain, int OreGain, int HerbGain) ComputeDecadeIncome(GameState state, MountainBonusSummary mBonus)
     {
         var commHall = state.Sect.Halls["CommerceHall"];
@@ -477,12 +614,14 @@ public sealed class CampaignEngine(
         var infHall = state.Sect.Halls["InfirmaryHall"];
         var commMult = GetHallHeadBonusMultiplier(state, "CommerceHall");
         var workMult = GetHallHeadBonusMultiplier(state, "WorkshopHall");
+        var infMult = GetHallHeadBonusMultiplier(state, "InfirmaryHall");
         var commBase = commHall.Level > 0 ? 75 + (commHall.Level - 1) * 45 : 20;
         var workBase = workHall.Level > 0 ? 5 + (workHall.Level - 1) * 3 : 1;
         var infBase = infHall.Level > 0 ? 5 + (infHall.Level - 1) * 3 : 1;
-        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus));
-        var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult);
-        var herbGain = infBase + mBonus.FlatHerbPerDecade;
+        var (dutySilver, dutyOre, dutyHerb, _, _) = ComputeHallDutyTotals(state);
+        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus)) + dutySilver;
+        var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult) + dutyOre;
+        var herbGain = (int)Math.Round((infBase + mBonus.FlatHerbPerDecade) * infMult) + dutyHerb;
         return (silverGain, oreGain, herbGain);
     }
 
@@ -1641,7 +1780,8 @@ public sealed class CampaignEngine(
         var mBonus = EvaluateMountainBonuses(state);
         var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
         var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
-        var libMult = 1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate;
+        var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
+        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate) * libHeadMult;
 
         // Disciple scheduled actions & injury ticking
         foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
@@ -1674,12 +1814,23 @@ public sealed class CampaignEngine(
             }
         }
 
-        // Hall income per decade (scaled by construction state + feng-shui synergies)
+        // Hall income per decade (scaled by construction state + feng-shui synergies + hall duty)
+        var (dutySilver, dutyOre, dutyHerb, dutyRep, dutyCount) = ComputeHallDutyTotals(state);
         var (silverGain, oreGain, herbGain) = ComputeDecadeIncome(state, mBonus);
         state.Sect.Resources.Silver += silverGain;
         state.Sect.Resources.Ore += oreGain;
         state.Sect.Resources.Herb += herbGain;
+        if (dutyRep > 0) state.Sect.Resources.Reputation += dutyRep;
         logs.Add($"本旬堂口產出：銀兩 +{silverGain}、礦材 +{oreGain}、藥材 +{herbGain}" + (mBonus.ActiveLinks.Count > 0 ? $"（含 {mBonus.ActiveLinks.Count} 條風水加成）" : "") + "。");
+        if (dutyCount > 0)
+        {
+            var dutyParts = new List<string>(4);
+            if (dutySilver > 0) dutyParts.Add($"銀兩 +{dutySilver}");
+            if (dutyOre > 0) dutyParts.Add($"礦材 +{dutyOre}");
+            if (dutyHerb > 0) dutyParts.Add($"藥材 +{dutyHerb}");
+            if (dutyRep > 0) dutyParts.Add($"聲望 +{dutyRep}");
+            logs.Add($"【堂口值守】{dutyCount} 名弟子值守貢獻：{string.Join("、", dutyParts)}。");
+        }
 
         var finishedYear = state.Clock.Year;
         var finishedMonth = state.Clock.Month;
@@ -1705,6 +1856,13 @@ public sealed class CampaignEngine(
             {
                 state.Sect.Resources.Reputation += mBonus.MonthlyReputationBonus;
                 logs.Add($"【風水名望】客似雲來，本月額外聲望 +{mBonus.MonthlyReputationBonus}。");
+            }
+
+            var mainHallRep = ComputeMainHallMonthlyReputationBonus(state);
+            if (mainHallRep > 0)
+            {
+                state.Sect.Resources.Reputation += mainHallRep;
+                logs.Add($"【議事殿堂主】掌理宗務得宜，本月額外聲望 +{mainHallRep}。");
             }
 
             if (UpdateSectTier(state))

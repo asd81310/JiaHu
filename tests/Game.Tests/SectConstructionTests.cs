@@ -165,4 +165,157 @@ public class SectConstructionTests
         engine.GetBuildingUpgradeEffectPreview("Dormitory", 1, 2).Should().Contain("弟子編制 +1→+2");
         engine.GetBuildingUpgradeEffectPreview("SpiritStele", 1, 2).Should().Contain("修為加成");
     }
+
+    [Fact]
+    public void HallDuty_GeneratesResourcesAndMatchesPreview()
+    {
+        var (engine, _, state) = CreateFixture();
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 50;
+        state.Clock.Decade = 1; // avoid month-end salary noise
+
+        // Unassigned disciple on HallDuty
+        var unassigned = state.Disciples[0];
+        var basePreview = engine.PreviewNextDecadeYield(state);
+        engine.SetDiscipleSchedule(state, unassigned.Id, DiscipleActivity.HallDuty).Success.Should().BeTrue();
+        var unassignedContrib = engine.ComputeHallDutyContribution(state, unassigned);
+        unassignedContrib.SilverGain.Should().BeGreaterThan(0);
+
+        var dutyPreview = engine.PreviewNextDecadeYield(state);
+        dutyPreview.SilverGain.Should().Be(basePreview.SilverGain + unassignedContrib.SilverGain);
+        dutyPreview.OreGain.Should().Be(basePreview.OreGain + unassignedContrib.OreGain);
+
+        var silverBefore = state.Sect.Resources.Silver;
+        var oreBefore = state.Sect.Resources.Ore;
+        var repBefore = state.Sect.Resources.Reputation;
+        var report = engine.AdvanceDecade(state);
+
+        report.SilverGained.Should().Be(dutyPreview.SilverGain);
+        report.OreGained.Should().Be(dutyPreview.OreGain);
+        state.Sect.Resources.Silver.Should().Be(silverBefore + dutyPreview.SilverGain);
+        state.Sect.Resources.Ore.Should().Be(oreBefore + dutyPreview.OreGain);
+        report.Logs.Should().Contain(l => l.Contains("堂口值守"));
+
+        // Hall head on duty (MainHall -> reputation)
+        var head = state.Disciples[1];
+        engine.AssignHallHead(state, "MainHall", head.Id).Success.Should().BeTrue();
+        engine.SetDiscipleSchedule(state, head.Id, DiscipleActivity.HallDuty).Success.Should().BeTrue();
+        var headContrib = engine.ComputeHallDutyContribution(state, head);
+        headContrib.ReputationGain.Should().BeGreaterThan(0);
+
+        var previewWithHead = engine.PreviewNextDecadeYield(state);
+        previewWithHead.DutyReputationGain.Should().Be(headContrib.ReputationGain);
+        repBefore = state.Sect.Resources.Reputation;
+        engine.AdvanceDecade(state);
+        state.Sect.Resources.Reputation.Should().Be(repBefore + headContrib.ReputationGain);
+    }
+
+    [Fact]
+    public void AllCoreHallHeads_ApplyAdvertisedEffects()
+    {
+        // 1. LibraryHall head boosts TrainSkill exp
+        var (engine1, _, stateNoLibHead) = CreateFixture();
+        stateNoLibHead.Sect.Resources.Silver = 2000;
+        stateNoLibHead.Sect.Resources.Ore = 50;
+        engine1.BuildStructureOnTile(stateNoLibHead, 2, 2, "LibraryHall").Success.Should().BeTrue();
+        var trainee1 = stateNoLibHead.Disciples[0];
+        var skillId1 = trainee1.Loadout.ActiveSkillId;
+        engine1.SetDiscipleSchedule(stateNoLibHead, trainee1.Id, DiscipleActivity.TrainSkill, skillId1);
+        var expBefore1 = trainee1.LearnedSkills[skillId1].Exp;
+        var lvBefore1 = trainee1.LearnedSkills[skillId1].Level;
+        var previewNoHead = engine1.PreviewDiscipleDecadeOutcome(stateNoLibHead, trainee1);
+        engine1.AdvanceDecade(stateNoLibHead);
+        var gainedNoHead = (trainee1.LearnedSkills[skillId1].Level - lvBefore1) * 100 + (trainee1.LearnedSkills[skillId1].Exp - expBefore1);
+
+        var (engine2, _, stateWithLibHead) = CreateFixture();
+        stateWithLibHead.Sect.Resources.Silver = 2000;
+        stateWithLibHead.Sect.Resources.Ore = 50;
+        engine2.BuildStructureOnTile(stateWithLibHead, 2, 2, "LibraryHall").Success.Should().BeTrue();
+        engine2.AssignHallHead(stateWithLibHead, "LibraryHall", stateWithLibHead.Disciples[1].Id).Success.Should().BeTrue();
+        var trainee2 = stateWithLibHead.Disciples[0];
+        var skillId2 = trainee2.Loadout.ActiveSkillId;
+        engine2.SetDiscipleSchedule(stateWithLibHead, trainee2.Id, DiscipleActivity.TrainSkill, skillId2);
+        var expBefore2 = trainee2.LearnedSkills[skillId2].Exp;
+        var lvBefore2 = trainee2.LearnedSkills[skillId2].Level;
+        var previewWithHead = engine2.PreviewDiscipleDecadeOutcome(stateWithLibHead, trainee2);
+        engine2.AdvanceDecade(stateWithLibHead);
+        var gainedWithHead = (trainee2.LearnedSkills[skillId2].Level - lvBefore2) * 100 + (trainee2.LearnedSkills[skillId2].Exp - expBefore2);
+
+        gainedWithHead.Should().BeGreaterThan(gainedNoHead);
+        previewWithHead.Summary.Should().NotBe(previewNoHead.Summary);
+        engine2.GetHallHeadEffectSummary(stateWithLibHead, "LibraryHall").Should().Contain("演練熟練倍率");
+
+        // 2. InfirmaryHall head boosts decade Herb gain
+        var (engine3, _, stateInf) = CreateFixture();
+        stateInf.Sect.Resources.Silver = 2000;
+        stateInf.Sect.Resources.Ore = 50;
+        engine3.BuildStructureOnTile(stateInf, 0, 2, "InfirmaryHall").Success.Should().BeTrue();
+        var herbNoHead = engine3.PreviewNextDecadeYield(stateInf).HerbGain;
+        engine3.AssignHallHead(stateInf, "InfirmaryHall", stateInf.Disciples[0].Id).Success.Should().BeTrue();
+        var herbWithHead = engine3.PreviewNextDecadeYield(stateInf).HerbGain;
+        herbWithHead.Should().BeGreaterThan(herbNoHead);
+        engine3.GetHallHeadEffectSummary(stateInf, "InfirmaryHall").Should().Contain("藥材產出倍率");
+
+        // 3. MainHall head grants monthly reputation bonus on month-end (Decade == 3)
+        var (engine4, _, stateMain) = CreateFixture();
+        stateMain.Clock.Decade = 3;
+        engine4.AssignHallHead(stateMain, "MainHall", stateMain.Disciples[0].Id).Success.Should().BeTrue();
+        var previewMain = engine4.PreviewNextDecadeYield(stateMain);
+        previewMain.MonthlyMainHallRepIfEnd.Should().BeGreaterThan(0);
+        var repBefore = stateMain.Sect.Resources.Reputation;
+        var reportMain = engine4.AdvanceDecade(stateMain);
+        stateMain.Sect.Resources.Reputation.Should().Be(repBefore + previewMain.MonthlyMainHallRepIfEnd + previewMain.MonthlySynergyRepIfEnd);
+        reportMain.Logs.Should().Contain(l => l.Contains("議事殿堂主"));
+        engine4.GetHallHeadEffectSummary(stateMain, "MainHall").Should().Contain("月結聲望");
+    }
+
+    [Fact]
+    public void SetDiscipleSchedule_TrainSkill_RespectsExplicitSkillId()
+    {
+        var (engine, _, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        var internalId = disc.Loadout.InternalArtId;
+        var activeId = disc.Loadout.ActiveSkillId;
+        internalId.Should().NotBe(activeId);
+
+        engine.SetDiscipleSchedule(state, disc.Id, DiscipleActivity.TrainSkill, internalId).Success.Should().BeTrue();
+        disc.ScheduledSkillId.Should().Be(internalId);
+
+        var intExpBefore = disc.LearnedSkills[internalId].Exp;
+        var intLvBefore = disc.LearnedSkills[internalId].Level;
+        var actExpBefore = disc.LearnedSkills[activeId].Exp;
+        var actLvBefore = disc.LearnedSkills[activeId].Level;
+
+        engine.AdvanceDecade(state);
+
+        var intProgressed = disc.LearnedSkills[internalId].Level > intLvBefore || disc.LearnedSkills[internalId].Exp > intExpBefore;
+        var actProgressed = disc.LearnedSkills[activeId].Level > actLvBefore || disc.LearnedSkills[activeId].Exp > actExpBefore;
+        intProgressed.Should().BeTrue();
+        actProgressed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PreviewDiscipleDecadeOutcome_FlagsHealthyRecuperateAndMaxedSkill()
+    {
+        var (engine, _, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        disc.InjuryStatus = InjuryStatus.Healthy;
+
+        engine.SetDiscipleSchedule(state, disc.Id, DiscipleActivity.Recuperate);
+        var recPreview = engine.PreviewDiscipleDecadeOutcome(state, disc);
+        recPreview.IsWarning.Should().BeTrue();
+        recPreview.Summary.Should().Contain("無傷勢");
+
+        var skillId = disc.Loadout.ActiveSkillId;
+        disc.LearnedSkills[skillId].Level = 5;
+        engine.SetDiscipleSchedule(state, disc.Id, DiscipleActivity.TrainSkill, skillId);
+        var skillPreview = engine.PreviewDiscipleDecadeOutcome(state, disc);
+        skillPreview.IsWarning.Should().BeTrue();
+        skillPreview.Summary.Should().Contain("已滿層");
+
+        engine.SetDiscipleSchedule(state, disc.Id, DiscipleActivity.HallDuty);
+        var dutyPreview = engine.PreviewDiscipleDecadeOutcome(state, disc);
+        dutyPreview.IsWarning.Should().BeFalse();
+        dutyPreview.Summary.Should().Contain("值守產出");
+    }
 }

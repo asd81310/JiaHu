@@ -250,6 +250,17 @@ public partial class SectMountainView : Control
                     Notify(_engine.AssignHallHead(_state, hid, did));
                 };
                 _tileActionsBox.AddChild(headOpt);
+
+                var hasActiveHead = hs.HeadDiscipleId is not null
+                    && alive.Any(d => d.Id == hs.HeadDiscipleId);
+                var headEffectLbl = new Label
+                {
+                    Text = _engine.GetHallHeadEffectSummary(_state, def.Id),
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                headEffectLbl.AddThemeFontSizeOverride("font_size", 11);
+                headEffectLbl.AddThemeColorOverride("font_color", hasActiveHead ? Color.FromHtml("#68D391") : ThemeHelper.TextMuted);
+                _tileActionsBox.AddChild(headEffectLbl);
             }
 
             if (def.Id != "MainHall")

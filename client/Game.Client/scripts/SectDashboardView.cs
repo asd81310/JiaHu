@@ -322,10 +322,13 @@ public partial class SectDashboardView : Control
         RefreshCraftOptions();
 
         var yp = _engine.PreviewNextDecadeYield(_state);
+        var dutyRepNote = yp.DutyReputationGain > 0 ? $" / 望+{yp.DutyReputationGain}" : "";
         var monthNote = yp.IsMonthEndNext
-            ? $"  |  月結俸祿-{yp.MonthlySalaryIfEnd} / 分舵+{yp.MonthlyBranchSilverIfEnd}銀+{yp.MonthlyBranchRepIfEnd}望" + (yp.MonthlySynergyRepIfEnd > 0 ? $" / 風水+{yp.MonthlySynergyRepIfEnd}望" : "")
+            ? $"  |  月結俸祿-{yp.MonthlySalaryIfEnd} / 分舵+{yp.MonthlyBranchSilverIfEnd}銀+{yp.MonthlyBranchRepIfEnd}望"
+              + (yp.MonthlySynergyRepIfEnd > 0 ? $" / 風水+{yp.MonthlySynergyRepIfEnd}望" : "")
+              + (yp.MonthlyMainHallRepIfEnd > 0 ? $" / 堂主+{yp.MonthlyMainHallRepIfEnd}望" : "")
             : "";
-        _statusBanner.Text = $"下旬預估：銀+{yp.SilverGain} / 礦+{yp.OreGain} / 藥+{yp.HerbGain}" + (yp.ActiveSynergyCount > 0 ? $"（含{yp.ActiveSynergyCount}條風水）" : "") + monthNote;
+        _statusBanner.Text = $"下旬預估：銀+{yp.SilverGain} / 礦+{yp.OreGain} / 藥+{yp.HerbGain}{dutyRepNote}" + (yp.ActiveSynergyCount > 0 ? $"（含{yp.ActiveSynergyCount}條風水）" : "") + monthNote;
 
         // Halls
         ClearChildren(_hallsList);
@@ -410,6 +413,20 @@ public partial class SectDashboardView : Control
                 v.AddChild(upPreview);
             }
 
+            if (isBuilt)
+            {
+                var hasActiveHead = hs.HeadDiscipleId is not null
+                    && _state.Disciples.Any(d => d.Id == hs.HeadDiscipleId && d.InjuryStatus != InjuryStatus.Dead);
+                var headEffectLbl = new Label
+                {
+                    Text = _engine.GetHallHeadEffectSummary(_state, def.Id),
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                headEffectLbl.AddThemeFontSizeOverride("font_size", 11);
+                headEffectLbl.AddThemeColorOverride("font_color", hasActiveHead ? Color.FromHtml("#68D391") : ThemeHelper.TextMuted);
+                v.AddChild(headEffectLbl);
+            }
+
             var headOpt = new OptionButton();
             if (!isBuilt)
             {
@@ -446,24 +463,42 @@ public partial class SectDashboardView : Control
         {
             var box = new PanelContainer();
             box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            var cardVBox = new VBoxContainer();
+            cardVBox.AddThemeConstantOverride("separation", 4);
+            box.AddChild(cardVBox);
+
             var h = new HBoxContainer();
             h.AddThemeConstantOverride("separation", 8);
-            box.AddChild(h);
+            cardVBox.AddChild(h);
 
-            var infoBox = new VBoxContainer { CustomMinimumSize = new Vector2(150, 0) };
+            var infoBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.25f };
             infoBox.AddThemeConstantOverride("separation", 1);
             h.AddChild(infoBox);
+
+            var nameRow = new HBoxContainer();
+            nameRow.AddThemeConstantOverride("separation", 6);
+            infoBox.AddChild(nameRow);
 
             var injuryText = DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)
                 + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : "");
             var nameLbl = new Label
             {
-                Text = $"{d.Name} · {injuryText}",
-                ClipText = true,
-                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+                Text = $"{d.Name} · {injuryText}"
             };
             nameLbl.AddThemeFontSizeOverride("font_size", 13);
-            infoBox.AddChild(nameLbl);
+            nameRow.AddChild(nameLbl);
+
+            if (d.AssignedHallId is not null)
+            {
+                var hallName = _worldCatalog.GetHall(d.AssignedHallId).Name;
+                var headBadge = new Label
+                {
+                    Text = $"[堂主·{hallName}]"
+                };
+                headBadge.AddThemeFontSizeOverride("font_size", 11);
+                headBadge.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+                nameRow.AddChild(headBadge);
+            }
 
             var realm = _progCatalog.GetRealm(d.RealmId);
             var isBreakthroughReady = _progService.IsBreakthroughReady(_state, d);
@@ -494,24 +529,23 @@ public partial class SectDashboardView : Control
             realmLbl.AddThemeColorOverride("font_color", realmProgressColor);
             infoBox.AddChild(realmLbl);
 
-            if (d.ScheduledActivity == DiscipleActivity.TrainSkill)
+            var preview = _engine.PreviewDiscipleDecadeOutcome(_state, d);
+            var previewLbl = new Label
             {
-                var sid = d.ScheduledSkillId ?? d.Loadout.ActiveSkillId;
-                var lv = d.LearnedSkills.GetValueOrDefault(sid)?.Level ?? 1;
-                _progService.TryGetSkillInfo(sid, out var sName, out _);
-                var skillLbl = new Label
-                {
-                    Text = $"演練：{sName} Lv.{lv}",
-                    ClipText = true,
-                    TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-                    TooltipText = $"目前排程演練《{sName}》第 {lv} 層"
-                };
-                skillLbl.AddThemeFontSizeOverride("font_size", 11);
-                skillLbl.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
-                infoBox.AddChild(skillLbl);
-            }
+                Text = preview.Summary,
+                ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+                TooltipText = preview.Summary
+            };
+            previewLbl.AddThemeFontSizeOverride("font_size", 11);
+            previewLbl.AddThemeColorOverride("font_color", preview.IsWarning ? Color.FromHtml("#F5A623") : Color.FromHtml("#68D391"));
+            infoBox.AddChild(previewLbl);
 
-            var actOpt = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var actOpt = new OptionButton
+            {
+                CustomMinimumSize = new Vector2(118, 0),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter
+            };
             foreach (DiscipleActivity a in Enum.GetValues<DiscipleActivity>())
                 actOpt.AddItem(CampaignEngine.GetActivityDisplayName(a));
             actOpt.Selected = (int)d.ScheduledActivity;
@@ -522,6 +556,59 @@ public partial class SectDashboardView : Control
                 StateChanged?.Invoke();
             };
             h.AddChild(actOpt);
+
+            if (d.ScheduledActivity == DiscipleActivity.TrainSkill)
+            {
+                var skillRow = new HBoxContainer();
+                skillRow.AddThemeConstantOverride("separation", 6);
+                cardVBox.AddChild(skillRow);
+
+                var skillPrompt = new Label { Text = "演練武學：" };
+                skillPrompt.AddThemeFontSizeOverride("font_size", 11);
+                skillPrompt.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+                skillRow.AddChild(skillPrompt);
+
+                var skillOpt = new OptionButton
+                {
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    ClipText = true,
+                    TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+                };
+                var learnedList = d.LearnedSkills.Values.OrderBy(m => m.Level).ThenBy(m => m.SkillId).ToList();
+                var skillIds = new List<string>(learnedList.Count);
+                var currentSkillId = d.ScheduledSkillId ?? d.Loadout.ActiveSkillId;
+                var selSkillIdx = 0;
+                for (var i = 0; i < learnedList.Count; i++)
+                {
+                    var m = learnedList[i];
+                    _progService.TryGetSkillInfo(m.SkillId, out var sName, out var slotType);
+                    var tag = slotType switch
+                    {
+                        SkillSlotType.Active => "外功",
+                        SkillSlotType.Internal => "心法",
+                        SkillSlotType.Passive => "被動",
+                        _ => "武學"
+                    };
+                    skillOpt.AddItem($"[{tag}] {sName} Lv.{m.Level}");
+                    skillIds.Add(m.SkillId);
+                    if (m.SkillId == currentSkillId) selSkillIdx = i;
+                }
+                if (skillIds.Count > 0)
+                {
+                    skillOpt.Selected = selSkillIdx;
+                    skillOpt.ItemSelected += idx =>
+                    {
+                        var chosenSkillId = skillIds[(int)idx];
+                        _engine.SetDiscipleSchedule(_state, did, DiscipleActivity.TrainSkill, chosenSkillId);
+                        StateChanged?.Invoke();
+                    };
+                }
+                else
+                {
+                    skillOpt.Disabled = true;
+                }
+                skillRow.AddChild(skillOpt);
+            }
 
             _scheduleList.AddChild(box);
         }
