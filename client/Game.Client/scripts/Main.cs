@@ -95,6 +95,7 @@ public partial class Main : Control
     private PanelContainer _battleToolbarPanel = null!;
     private HBoxContainer _sandboxControlsRow = null!;
     private Button _backToWorldBtn = null!;
+    private Button _smartDeployBtn = null!;
     private SectMountainView _mountainView = null!;
     private SectDashboardView _sectView = null!;
     private DiscipleCultivationView _cultivationView = null!;
@@ -488,6 +489,17 @@ public partial class Main : Control
             SwitchTab(3);
         };
         battleBar.AddChild(_backToWorldBtn);
+
+        _smartDeployBtn = ThemeHelper.CreateAccentButton("智慧排陣", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
+        _smartDeployBtn.Visible = false;
+        _smartDeployBtn.Pressed += () =>
+        {
+            if (_inBattle || !_isCampaignPrepMode) return;
+            PopulateCampaignPrepSlots(BuildDefaultCampaignPicks());
+            RefreshPrepView();
+            ShowToast("已依職責自動分配前後排！", ThemeHelper.QiCyan);
+        };
+        battleBar.AddChild(_smartDeployBtn);
 
         _formationOption = new OptionButton { CustomMinimumSize = new Vector2(150, 0) };
         foreach (var f in _catalog.Formations) _formationOption.AddItem(f.Name);
@@ -940,6 +952,7 @@ public partial class Main : Control
         _liveBattleStatusLabel.Visible = tabIndex == 4 && _inBattle;
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
+        if (_smartDeployBtn is not null) _smartDeployBtn.Visible = _isCampaignPrepMode && !_inBattle;
 
         if (tabIndex == 0) _mountainView.RefreshAll();
         else if (tabIndex == 1) _sectView.RefreshAll();
@@ -1138,21 +1151,8 @@ public partial class Main : Control
         _startStopBtn.Text = "開始實戰演武";
     }
 
-    private List<BattleSlotPick> BuildDefaultCampaignPicks()
-    {
-        var alive = _gameState.Disciples
-            .Where(d => d.InjuryStatus != InjuryStatus.Dead)
-            .OrderByDescending(d => _progService.ComputeEffectiveStats(d).CombatPowerScore)
-            .Take(5)
-            .ToList();
-
-        var picks = new List<BattleSlotPick>();
-        for (var i = 0; i < alive.Count; i++)
-        {
-            picks.Add(new BattleSlotPick(alive[i].Id, i < 2 ? 0 : 1, i < 2 ? i : i - 2));
-        }
-        return picks;
-    }
+    private List<BattleSlotPick> BuildDefaultCampaignPicks() =>
+        BattleAdapter.BuildRoleAwarePicks(_gameState, _progService);
 
     private void LaunchSimulation(BattleSetup setup, string label)
     {
@@ -1342,6 +1342,7 @@ public partial class Main : Control
         UpdateFormationDesc();
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
+        if (_smartDeployBtn is not null) _smartDeployBtn.Visible = _isCampaignPrepMode && !_inBattle;
 
         foreach (var (key, card) in _cardGrid)
         {

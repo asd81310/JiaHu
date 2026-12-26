@@ -292,4 +292,20 @@ public class CoreLoopPolishTests
         label.Should().Contain("巧手神匠");
         label.Should().Contain("+30%");
     }
+
+    [Fact]
+    public void BuildRoleAwarePicks_ShouldPlaceVanguardsInFrontRowAndBacklinersInBackRow()
+    {
+        var (_, _, progSvc, state, _) = CreateFixture();
+        var picks = BattleAdapter.BuildRoleAwarePicks(state, progSvc);
+        picks.Should().HaveCount(5);
+        picks.Select(p => (p.Row, p.Col)).Distinct().Should().HaveCount(5);
+
+        foreach (var pick in picks)
+        {
+            var disc = state.Disciples.First(d => d.Id == pick.DiscipleId);
+            if (disc.Loadout.Role == RoleTemplate.Vanguard)
+                pick.Row.Should().Be(0, $"{disc.Name} is a Vanguard and should stand in the front row");
+        }
+    }
 }

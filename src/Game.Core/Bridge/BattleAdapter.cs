@@ -44,6 +44,54 @@ public sealed class BattleAdapter(
     ProgressionCatalog progCatalog,
     DiscipleProgressionService progService)
 {
+    public static List<BattleSlotPick> BuildRoleAwarePicks(GameState state, DiscipleProgressionService progService)
+    {
+        var top5 = state.Disciples
+            .Where(d => d.InjuryStatus != InjuryStatus.Dead)
+            .OrderByDescending(d => progService.ComputeEffectiveStats(d).CombatPowerScore)
+            .Take(5)
+            .ToList();
+
+        if (top5.Count == 0) return [];
+
+        var front = new List<DiscipleState>();
+        var back = new List<DiscipleState>();
+
+        foreach (var d in top5.Where(x => x.Loadout.Role == RoleTemplate.Vanguard))
+        {
+            if (front.Count < 3) front.Add(d);
+            else back.Add(d);
+        }
+
+        var remaining = top5.Where(d => !front.Contains(d) && !back.Contains(d))
+            .OrderByDescending(d =>
+            {
+                var eff = progService.ComputeEffectiveStats(d);
+                return eff.Def * 3 + eff.MaxHp * 0.1;
+            })
+            .ToList();
+
+        foreach (var d in remaining)
+        {
+            if (front.Count < 2 && back.Count + (remaining.Count - (front.Count == 0 ? 1 : 0)) > 0)
+            {
+                front.Add(d);
+            }
+            else if (back.Count < 3)
+            {
+                back.Add(d);
+            }
+            else
+            {
+                front.Add(d);
+            }
+        }
+
+        var picks = new List<BattleSlotPick>(top5.Count);
+        for (var i = 0; i < front.Count; i++) picks.Add(new BattleSlotPick(front[i].Id, 0, i));
+        for (var i = 0; i < back.Count; i++) picks.Add(new BattleSlotPick(back[i].Id, 1, i));
+        return picks;
+    }
     public BattleSetup CompileSetup(
         GameState state,
         IReadOnlyList<BattleSlotPick> picks,

@@ -19,6 +19,7 @@ public partial class UnitCardView : PanelContainer
     private Label _statusLabel = null!;
     private Label _skillSummaryLabel = null!;
     private ProgressBar _hpBar = null!;
+    private ProgressBar _shieldBar = null!;
     private Label _hpText = null!;
     private ProgressBar _guardBar = null!;
     private ProgressBar _qiBar = null!;
@@ -68,6 +69,11 @@ public partial class UnitCardView : PanelContainer
 
         _hpBar = ThemeHelper.CreateBar(_teamBorder, 14, 100);
         root.AddChild(_hpBar);
+
+        _shieldBar = ThemeHelper.CreateBar(Color.FromHtml("#90CDF4"), 5, 100);
+        _shieldBar.Value = 0;
+        _shieldBar.Visible = false;
+        root.AddChild(_shieldBar);
 
         _hpText = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Right };
         _hpText.AddThemeFontSizeOverride("font_size", 11);
@@ -165,6 +171,7 @@ public partial class UnitCardView : PanelContainer
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}]";
         _hpBar.MaxValue = maxHp;
         _hpBar.Value = maxHp;
+        _shieldBar.Visible = false;
         _hpText.Text = $"氣血 {(int)Math.Round(maxHp)} | 攻 {(int)Math.Round(atk)} | 速 {(int)Math.Round(spd)}";
         _guardBar.MaxValue = disc.MaxGuard * sc;
         _guardBar.Value = disc.MaxGuard * sc;
@@ -203,6 +210,7 @@ public partial class UnitCardView : PanelContainer
         _roleBadge.Text = $"[{realm.Name}]";
         _hpBar.MaxValue = eff.MaxHp;
         _hpBar.Value = eff.MaxHp;
+        _shieldBar.Visible = false;
         _hpText.Text = $"氣血 {(int)eff.MaxHp} | 攻 {(int)eff.Atk} | 速 {(int)eff.Speed}";
         _guardBar.MaxValue = eff.MaxGuard;
         _guardBar.Value = eff.MaxGuard;
@@ -228,6 +236,9 @@ public partial class UnitCardView : PanelContainer
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(unit.Role)}]";
         _hpBar.MaxValue = unit.MaxHp;
         _hpBar.Value = unit.Hp;
+        _shieldBar.Visible = unit.Shield > 0;
+        _shieldBar.MaxValue = Math.Max(unit.MaxHp * 0.5, unit.Shield);
+        _shieldBar.Value = unit.Shield;
         _hpText.Text = unit.IsAlive ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp}" : "重傷退場";
         _guardBar.MaxValue = unit.MaxGuard;
         _guardBar.Value = unit.Guard;
@@ -289,9 +300,11 @@ public partial class UnitCardView : PanelContainer
         lbl.AddThemeColorOverride("font_color", color);
         lbl.AddThemeColorOverride("font_outline_color", Colors.Black);
         lbl.AddThemeConstantOverride("outline_size", 4);
-        var laneOffset = _floatLane * 24f;
-        _floatLane = (_floatLane + 1) % 3;
-        lbl.Position = new Vector2(Size.X * 0.16f + (_floatLane * 14f), (large ? 14f : 30f) + laneOffset);
+        var lane = _floatLane;
+        _floatLane = (_floatLane + 1) % 4;
+        var xFrac = (lane % 2 == 0) ? 0.12f : 0.48f;
+        var yBase = (large ? 8f : 24f) + lane * 26f;
+        lbl.Position = new Vector2(Size.X * xFrac, yBase);
         AddChild(lbl);
 
         var tween = CreateTween();
