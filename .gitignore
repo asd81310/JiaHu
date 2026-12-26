@@ -1,0 +1,27 @@
+# Reference game build — never track
+JianghuChronicles/
+
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+*.trx
+*.coverage
+
+# Godot 4 generated files
+.godot/
+*.translation
+export_presets.cfg
+
+# OS / Editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.tmp
