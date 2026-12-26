@@ -1,0 +1,337 @@
+using Godot;
+using JiaHu.Core.Campaign;
+using JiaHu.Core.Progression;
+
+namespace JiaHu.Client;
+
+public partial class SectDashboardView : Control
+{
+    public event Action? StateChanged;
+    public event Action? SaveRequested;
+    public event Action? LoadRequested;
+
+    private ProgressionCatalog _progCatalog = null!;
+    private WorldCatalog _worldCatalog = null!;
+    private CampaignEngine _engine = null!;
+    private GameState _state = null!;
+
+    private VBoxContainer _hallsList = null!;
+    private VBoxContainer _scheduleList = null!;
+    private VBoxContainer _recruitList = null!;
+    private RichTextLabel _chronicleLog = null!;
+    private OptionButton _craftOption = null!;
+    private Label _statusBanner = null!;
+    private Button _advanceBtn = null!;
+
+    public override void _Ready()
+    {
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        BuildUi();
+    }
+
+    public void Initialize(ProgressionCatalog progCatalog, WorldCatalog worldCatalog, CampaignEngine engine, GameState state)
+    {
+        _progCatalog = progCatalog;
+        _worldCatalog = worldCatalog;
+        _engine = engine;
+        _state = state;
+
+        _craftOption.Clear();
+        foreach (var eq in progCatalog.EquipmentDefs)
+        {
+            _craftOption.AddItem($"{eq.Name} ({eq.Slot})");
+        }
+
+        RefreshAll();
+    }
+
+    public void BindState(GameState state)
+    {
+        _state = state;
+        RefreshAll();
+    }
+
+    private void BuildUi()
+    {
+        var root = new VBoxContainer
+        {
+            AnchorsPreset = (int)LayoutPreset.FullRect,
+            AnchorRight = 1,
+            AnchorBottom = 1
+        };
+        root.AddThemeConstantOverride("separation", 10);
+        AddChild(root);
+
+        // Top action strip
+        var strip = new PanelContainer();
+        root.AddChild(strip);
+        var stripRow = new HBoxContainer();
+        stripRow.AddThemeConstantOverride("separation", 10);
+        strip.AddChild(stripRow);
+
+        _statusBanner = new Label { Text = "排程本旬堂口與修煉後，點擊推進結算。", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _statusBanner.AddThemeFontSizeOverride("font_size", 14);
+        _statusBanner.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        stripRow.AddChild(_statusBanner);
+
+        var saveBtn = new Button { Text = "儲存進度" };
+        saveBtn.Pressed += () => SaveRequested?.Invoke();
+        stripRow.AddChild(saveBtn);
+
+        var loadBtn = new Button { Text = "讀取存檔" };
+        loadBtn.Pressed += () => LoadRequested?.Invoke();
+        stripRow.AddChild(loadBtn);
+
+        _advanceBtn = ThemeHelper.CreateAccentButton("結束本旬 → 推進結算", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 16);
+        _advanceBtn.Pressed += () =>
+        {
+            if (_state is null || _state.Clock.Phase == CampaignPhase.GameOver) return;
+            var rep = _engine.AdvanceDecade(_state);
+            _statusBanner.Text = $"已結算 第 {rep.FinishedYear} 年 {rep.FinishedMonth} 月 {CampaignEngine.GetDecadeDisplayName(rep.FinishedDecade)}（共 {rep.Logs.Count} 則動態）";
+            RefreshAll();
+            StateChanged?.Invoke();
+        };
+        stripRow.AddChild(_advanceBtn);
+
+        // 3 Columns
+        var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        cols.AddThemeConstantOverride("separation", 12);
+        root.AddChild(cols);
+
+        // Left: 6 Core Halls
+        var hallPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        cols.AddChild(hallPanel);
+        var hallVBox = new VBoxContainer();
+        hallVBox.AddThemeConstantOverride("separation", 6);
+        hallPanel.AddChild(hallVBox);
+        var hallTitle = new Label { Text = "六大核心堂口（可升級 / 指派堂主）" };
+        hallTitle.AddThemeFontSizeOverride("font_size", 16);
+        hallTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        hallVBox.AddChild(hallTitle);
+        var hallScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        hallVBox.AddChild(hallScroll);
+        _hallsList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _hallsList.AddThemeConstantOverride("separation", 6);
+        hallScroll.AddChild(_hallsList);
+
+        // Center: Disciple Decade Schedule
+        var schPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        cols.AddChild(schPanel);
+        var schVBox = new VBoxContainer();
+        schVBox.AddThemeConstantOverride("separation", 6);
+        schPanel.AddChild(schVBox);
+        var schTitle = new Label { Text = "弟子本旬排程" };
+        schTitle.AddThemeFontSizeOverride("font_size", 16);
+        schTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        schVBox.AddChild(schTitle);
+        var schScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        schVBox.AddChild(schScroll);
+        _scheduleList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _scheduleList.AddThemeConstantOverride("separation", 6);
+        schScroll.AddChild(_scheduleList);
+
+        // Right: Workshop / Library / Recruit / Chronicle
+        var rightPanel = new PanelContainer { CustomMinimumSize = new Vector2(450, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
+        cols.AddChild(rightPanel);
+        var rVBox = new VBoxContainer();
+        rVBox.AddThemeConstantOverride("separation", 8);
+        rightPanel.AddChild(rVBox);
+
+        var craftTitle = new Label { Text = "工坊 / 丹房 / 藏經閣" };
+        craftTitle.AddThemeFontSizeOverride("font_size", 16);
+        craftTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        rVBox.AddChild(craftTitle);
+
+        var craftRow = new HBoxContainer();
+        craftRow.AddThemeConstantOverride("separation", 6);
+        rVBox.AddChild(craftRow);
+        _craftOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        craftRow.AddChild(_craftOption);
+        var craftBtn = new Button { Text = "打造" };
+        craftBtn.Pressed += () =>
+        {
+            if (_craftOption.Selected >= 0)
+            {
+                var def = _progCatalog.EquipmentDefs[_craftOption.Selected];
+                Notify(_engine.CraftEquipment(_state, def.Id));
+            }
+        };
+        craftRow.AddChild(craftBtn);
+
+        var utilRow = new HBoxContainer();
+        utilRow.AddThemeConstantOverride("separation", 6);
+        rVBox.AddChild(utilRow);
+        var pillBtn = new Button { Text = "煉破境丹 (10藥+80銀)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        pillBtn.Pressed += () => Notify(_engine.RefineBreakthroughPill(_state));
+        utilRow.AddChild(pillBtn);
+        var scrollBtn = new Button { Text = "解鎖秘籍 (2殘卷)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        scrollBtn.Pressed += () => Notify(_engine.UnlockManualFromScrolls(_state));
+        utilRow.AddChild(scrollBtn);
+
+        var recTitle = new Label { Text = "招募名冊（月初刷新）" };
+        recTitle.AddThemeFontSizeOverride("font_size", 15);
+        recTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        rVBox.AddChild(recTitle);
+
+        _recruitList = new VBoxContainer();
+        _recruitList.AddThemeConstantOverride("separation", 4);
+        rVBox.AddChild(_recruitList);
+
+        var logTitle = new Label { Text = "宗門記事" };
+        logTitle.AddThemeFontSizeOverride("font_size", 15);
+        logTitle.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        rVBox.AddChild(logTitle);
+
+        _chronicleLog = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        rVBox.AddChild(_chronicleLog);
+    }
+
+    public void RefreshAll()
+    {
+        if (_state is null) return;
+        _advanceBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
+
+        // Halls
+        ClearChildren(_hallsList);
+        foreach (var def in _worldCatalog.Halls)
+        {
+            var hs = _state.Sect.Halls[def.Id];
+            var box = new PanelContainer();
+            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 4);
+            box.AddChild(v);
+
+            var top = new HBoxContainer();
+            v.AddChild(top);
+            var lbl = new Label
+            {
+                Text = $"{def.Name}  Lv.{hs.Level}/{def.MaxLevel}",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
+            };
+            lbl.AddThemeFontSizeOverride("font_size", 15);
+            top.AddChild(lbl);
+
+            var canUp = hs.Level < def.MaxLevel;
+            var upBtn = new Button
+            {
+                Text = canUp ? $"升級 ({def.UpgradeSilverCosts[hs.Level]}銀/{def.UpgradeOreCosts[hs.Level]}礦)" : "已滿級",
+                Disabled = !canUp
+            };
+            var hid = def.Id;
+            upBtn.Pressed += () => Notify(_engine.UpgradeHall(_state, hid));
+            top.AddChild(upBtn);
+
+            var desc = new Label { Text = def.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            desc.AddThemeFontSizeOverride("font_size", 12);
+            desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            v.AddChild(desc);
+
+            var headOpt = new OptionButton();
+            headOpt.AddItem("堂主：無");
+            var alive = _state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+            var selectedIdx = 0;
+            for (var i = 0; i < alive.Count; i++)
+            {
+                headOpt.AddItem($"堂主：{alive[i].Name}");
+                if (hs.HeadDiscipleId == alive[i].Id) selectedIdx = i + 1;
+            }
+            headOpt.Selected = selectedIdx;
+            headOpt.ItemSelected += idx =>
+            {
+                var did = idx == 0 ? null : alive[(int)idx - 1].Id;
+                Notify(_engine.AssignHallHead(_state, hid, did));
+            };
+            v.AddChild(headOpt);
+
+            _hallsList.AddChild(box);
+        }
+
+        // Disciple schedules
+        ClearChildren(_scheduleList);
+        foreach (var d in _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
+        {
+            var box = new PanelContainer();
+            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            var h = new HBoxContainer();
+            h.AddThemeConstantOverride("separation", 8);
+            box.AddChild(h);
+
+            var nameLbl = new Label
+            {
+                Text = $"{d.Name}\n{DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}" + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : ""),
+                CustomMinimumSize = new Vector2(110, 0)
+            };
+            nameLbl.AddThemeFontSizeOverride("font_size", 13);
+            h.AddChild(nameLbl);
+
+            var actOpt = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            foreach (DiscipleActivity a in Enum.GetValues<DiscipleActivity>())
+                actOpt.AddItem(CampaignEngine.GetActivityDisplayName(a));
+            actOpt.Selected = (int)d.ScheduledActivity;
+            var did = d.Id;
+            actOpt.ItemSelected += idx =>
+            {
+                _engine.SetDiscipleSchedule(_state, did, (DiscipleActivity)idx);
+                StateChanged?.Invoke();
+            };
+            h.AddChild(actOpt);
+
+            _scheduleList.AddChild(box);
+        }
+
+        // Recruits
+        ClearChildren(_recruitList);
+        if (_state.World.RecruitCandidates.Count == 0)
+        {
+            _recruitList.AddChild(new Label { Text = "本月候選弟子已招募完畢。" });
+        }
+        else
+        {
+            foreach (var c in _state.World.RecruitCandidates)
+            {
+                var row = new HBoxContainer();
+                var lbl = new Label
+                {
+                    Text = $"{c.Name} ({c.Title}) 潛{c.Potential:F2} — {c.HireCost}銀",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill
+                };
+                lbl.AddThemeFontSizeOverride("font_size", 13);
+                row.AddChild(lbl);
+                var btn = new Button { Text = "招募" };
+                var cid = c.CandidateId;
+                btn.Pressed += () => Notify(_engine.HireRecruit(_state, cid));
+                row.AddChild(btn);
+                _recruitList.AddChild(row);
+            }
+        }
+
+        // Chronicle
+        _chronicleLog.Clear();
+        foreach (var line in _state.World.ChronicleLog.Take(24))
+        {
+            _chronicleLog.AppendText($"• {line}\n");
+        }
+    }
+
+    private void Notify(CampaignActionResult res)
+    {
+        _statusBanner.Text = res.Message;
+        RefreshAll();
+        StateChanged?.Invoke();
+    }
+
+    private static void ClearChildren(Node parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+}

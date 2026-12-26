@@ -35,6 +35,8 @@ public sealed class BattleUnit
     public required ActiveSkillDef EquippedActive { get; init; }
     public required InternalArtDef EquippedInternal { get; init; }
     public required PassiveRuleDef EquippedPassive { get; init; }
+    public double ActiveSkillPowerMult { get; init; } = 1.0;
+    public List<PassiveRuleDef> ExtraPassiveRules { get; init; } = [];
 
     // Per-unit combat telemetry
     public double DamageDealt { get; set; }
@@ -51,6 +53,10 @@ public sealed class BattleUnit
     {
         yield return EquippedPassive;
         foreach (var rule in EquippedInternal.Rules)
+        {
+            yield return rule;
+        }
+        foreach (var rule in ExtraPassiveRules)
         {
             yield return rule;
         }

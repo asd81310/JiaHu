@@ -6,6 +6,9 @@ namespace JiaHu.Client;
 
 public partial class DiscipleCultivationView : Control
 {
+    public event Action<string>? TreatRequested;
+    public event Action? StateChanged;
+
     private GameCatalog _battleCatalog = null!;
     private ProgressionCatalog _progCatalog = null!;
     private DiscipleProgressionService _service = null!;
@@ -222,6 +225,10 @@ public partial class DiscipleCultivationView : Control
         severeBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.SevereInjury, 3));
         injRow.AddChild(severeBtn);
 
+        var treatBtn = ThemeHelper.CreateAccentButton("醫館急診 (-8藥)", ThemeHelper.GoldAccent, Color.FromHtml("#3A311E"), 13);
+        treatBtn.Pressed += () => TreatRequested?.Invoke(_selectedDiscipleId);
+        injRow.AddChild(treatBtn);
+
         // Right column: Martial Arts mastery + Library + log
         var rightPanel = new PanelContainer { CustomMinimumSize = new Vector2(540, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddChild(rightPanel);
@@ -277,9 +284,26 @@ public partial class DiscipleCultivationView : Control
             AppendLog($"[color={color}]• {evt.Message}[/color]");
         }
         RefreshAll();
+        StateChanged?.Invoke();
     }
 
-    private void RefreshAll()
+    public void BindState(GameState state)
+    {
+        _state = state;
+        if (!_state.Disciples.Any(d => d.Id == _selectedDiscipleId))
+        {
+            _selectedDiscipleId = _state.Disciples.FirstOrDefault()?.Id ?? "";
+        }
+        RefreshAll();
+    }
+
+    public void AppendExternalLog(string text)
+    {
+        AppendLog($"[color=#E6B85C]• {text}[/color]");
+        RefreshAll();
+    }
+
+    public void RefreshAll()
     {
         if (_state is null) return;
 

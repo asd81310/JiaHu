@@ -1,0 +1,725 @@
+using JiaHu.Core.Battle;
+using JiaHu.Core.Bridge;
+using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
+
+namespace JiaHu.Core.Campaign;
+
+public sealed record CampaignActionResult(bool Success, string Message, IReadOnlyList<string> Logs)
+{
+    public static CampaignActionResult Fail(string msg) => new(false, msg, []);
+    public static CampaignActionResult Ok(string msg, params string[] logs) => new(true, msg, logs);
+}
+
+public sealed record DecadeResolutionReport(
+    int FinishedYear,
+    int FinishedMonth,
+    int FinishedDecade,
+    bool WasMonthEnd,
+    IReadOnlyList<string> Logs);
+
+public sealed class CampaignEngine(
+    GameCatalog battleCatalog,
+    ProgressionCatalog progCatalog,
+    WorldCatalog worldCatalog,
+    DiscipleProgressionService progService,
+    BattleAdapter battleAdapter)
+{
+    private const int MaxChronicleEntries = 80;
+
+    public GameState CreateNewCampaign(int? seedOverride = null)
+    {
+        var state = progService.CreateStarterGameState(seedOverride);
+        state.World.Factions = worldCatalog.Factions
+            .Select(f => new FactionState
+            {
+                Id = f.Id,
+                Name = f.Name,
+                Alignment = f.Alignment,
+                Tier = f.Tier,
+                StyleTag = f.StyleTag,
+                Power = f.BasePower,
+                Relation = f.InitialRelation,
+                Defeated = false,
+                Description = f.Description
+            })
+            .ToList();
+
+        state.World.Crisis = new EndgameCrisisState
+        {
+            CrisisId = worldCatalog.EndgameCrisis.Id,
+            Name = worldCatalog.EndgameCrisis.Name,
+            Active = false,
+            CurrentWave = 1,
+            MaxWaves = worldCatalog.EndgameCrisis.Waves.Count,
+            DecadesRemaining = worldCatalog.EndgameCrisis.WaveCountdownDecades,
+            Resolved = false,
+            Victory = false
+        };
+
+        var rng = new Random(state.CampaignSeed);
+        RefreshMissionOffers(state, rng);
+        RefreshRecruitCandidates(state, rng);
+        AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】開宗立派，誓要在武林中闖出名堂！");
+        return state;
+    }
+
+    public void RestoreCustomSkillsToCatalog(GameState state)
+    {
+        foreach (var custom in state.Sect.CustomActiveSkills)
+        {
+            if (!battleCatalog.ActiveSkills.Any(x => x.Id == custom.Id))
+            {
+                battleCatalog.ActiveSkills.Add(custom);
+            }
+        }
+        battleCatalog.RebuildIndexes();
+    }
+
+    public int GetMaxCoreDisciples(GameState state)
+    {
+        var lv = state.Sect.Halls.GetValueOrDefault("MainHall")?.Level ?? 1;
+        return 5 + (lv - 1) * 2;
+    }
+
+    public CampaignActionResult UpgradeHall(GameState state, string hallId)
+    {
+        if (!state.Sect.Halls.TryGetValue(hallId, out var hall))
+            return CampaignActionResult.Fail("找不到指定堂口。");
+
+        var def = worldCatalog.GetHall(hallId);
+        if (hall.Level >= def.MaxLevel)
+            return CampaignActionResult.Fail($"【{def.Name}】已達最高等級（Lv.{def.MaxLevel}）。");
+
+        var silverCost = def.UpgradeSilverCosts[hall.Level];
+        var oreCost = def.UpgradeOreCosts[hall.Level];
+        if (state.Sect.Resources.Silver < silverCost || state.Sect.Resources.Ore < oreCost)
+            return CampaignActionResult.Fail($"資源不足（需銀兩 {silverCost}、礦材 {oreCost}）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.Ore -= oreCost;
+        hall.Level++;
+        var msg = $"【{def.Name}】升至 Lv.{hall.Level}！（消耗 {silverCost} 銀兩、{oreCost} 礦材）";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult AssignHallHead(GameState state, string hallId, string? discipleId)
+    {
+        if (!state.Sect.Halls.TryGetValue(hallId, out var hall))
+            return CampaignActionResult.Fail("找不到指定堂口。");
+
+        if (discipleId is not null)
+        {
+            var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+            if (disc is null || disc.InjuryStatus == InjuryStatus.Dead)
+                return CampaignActionResult.Fail("無法指派不存在或已陣亡的弟子。");
+
+            // Remove from any previous hall head slot
+            foreach (var h in state.Sect.Halls.Values)
+            {
+                if (h.HeadDiscipleId == discipleId) h.HeadDiscipleId = null;
+            }
+            disc.AssignedHallId = hallId;
+            hall.HeadDiscipleId = discipleId;
+            var msg = $"任命【{disc.Name}】為【{worldCatalog.GetHall(hallId).Name}】堂主。";
+            AddChronicle(state, msg);
+            return CampaignActionResult.Ok(msg, msg);
+        }
+
+        hall.HeadDiscipleId = null;
+        return CampaignActionResult.Ok($"已撤下【{worldCatalog.GetHall(hallId).Name}】堂主。");
+    }
+
+    public CampaignActionResult SetDiscipleSchedule(GameState state, string discipleId, DiscipleActivity activity, string? skillId = null)
+    {
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null) return CampaignActionResult.Fail("找不到指定弟子。");
+        disc.ScheduledActivity = activity;
+        disc.ScheduledSkillId = activity == DiscipleActivity.TrainSkill
+            ? (skillId is not null && disc.LearnedSkills.ContainsKey(skillId) ? skillId : disc.Loadout.ActiveSkillId)
+            : null;
+        return CampaignActionResult.Ok($"已設定 {disc.Name} 本旬排程為 {GetActivityDisplayName(activity)}。");
+    }
+
+    public CampaignActionResult HireRecruit(GameState state, string candidateId)
+    {
+        var candidate = state.World.RecruitCandidates.FirstOrDefault(c => c.CandidateId == candidateId);
+        if (candidate is null) return CampaignActionResult.Fail("找不到該招募候選弟子。");
+
+        var aliveCount = state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead);
+        var maxCount = GetMaxCoreDisciples(state);
+        if (aliveCount >= maxCount)
+            return CampaignActionResult.Fail($"核心弟子編制已滿（{aliveCount}/{maxCount}），請先升級議事殿。");
+
+        if (state.Sect.Resources.Silver < candidate.HireCost)
+            return CampaignActionResult.Fail($"銀兩不足（需 {candidate.HireCost}）。");
+
+        state.Sect.Resources.Silver -= candidate.HireCost;
+        state.World.RecruitCandidates.Remove(candidate);
+
+        var id = $"ply_rec_{state.World.NextIdCounter++}";
+        var disc = new DiscipleState
+        {
+            Id = id,
+            Name = candidate.Name,
+            Title = candidate.Title,
+            RealmId = "realm_1",
+            RealmExp = 0,
+            Potential = candidate.Potential,
+            MaxHp = candidate.MaxHp,
+            Atk = candidate.Atk,
+            Def = candidate.Def,
+            Speed = candidate.Speed,
+            MaxGuard = candidate.MaxGuard,
+            MaxQi = 100,
+            InjuryStatus = InjuryStatus.Healthy,
+            TraitIds = [.. candidate.TraitIds],
+            Loadout = new DiscipleLoadout
+            {
+                Role = candidate.Role,
+                ActiveSkillId = candidate.ActiveSkillId,
+                InternalArtId = candidate.InternalArtId,
+                PassiveRuleId = candidate.PassiveRuleId
+            }
+        };
+        disc.LearnedSkills[candidate.ActiveSkillId] = new SkillMasteryState { SkillId = candidate.ActiveSkillId, Level = 1 };
+        disc.LearnedSkills[candidate.InternalArtId] = new SkillMasteryState { SkillId = candidate.InternalArtId, Level = 1 };
+        disc.LearnedSkills[candidate.PassiveRuleId] = new SkillMasteryState { SkillId = candidate.PassiveRuleId, Level = 1 };
+        state.Disciples.Add(disc);
+
+        var msg = $"招募新核心弟子【{disc.Name}】（潛質 {disc.Potential:F2}，花費 {candidate.HireCost} 銀兩）！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult CraftEquipment(GameState state, string equipDefId)
+    {
+        var def = progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == equipDefId);
+        if (def is null) return CampaignActionResult.Fail("找不到指定裝備配方。");
+
+        var silverCost = def.Rarity switch { ItemRarity.Common => 90, ItemRarity.Fine => 160, _ => 260 };
+        var oreCost = def.Rarity switch { ItemRarity.Common => 6, ItemRarity.Fine => 12, _ => 18 };
+        if (state.Sect.Resources.Silver < silverCost || state.Sect.Resources.Ore < oreCost)
+            return CampaignActionResult.Fail($"打造資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.Ore -= oreCost;
+        var instance = new EquipmentItemState
+        {
+            InstanceId = $"item_{state.World.NextIdCounter++}_{def.Id}",
+            EquipmentDefId = def.Id
+        };
+        state.Sect.InventoryItems.Add(instance);
+
+        var msg = $"工坊成功打造【{def.Name}】（已收入倉庫）！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult RefineBreakthroughPill(GameState state)
+    {
+        const int herbCost = 10;
+        const int silverCost = 80;
+        if (state.Sect.Resources.Herb < herbCost || state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"煉丹資源不足（需 {herbCost} 藥材、{silverCost} 銀兩）。");
+
+        state.Sect.Resources.Herb -= herbCost;
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.Resources.BreakthroughPills++;
+        var msg = "丹房成功煉製【破境丹 ×1】！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult UnlockManualFromScrolls(GameState state)
+    {
+        const int scrollCost = 2;
+        if (state.Sect.Resources.ManualScroll < scrollCost)
+            return CampaignActionResult.Fail($"殘卷不足（需 {scrollCost} 份）。");
+
+        var locked = battleCatalog.ActiveSkills.Select(x => x.Id)
+            .Concat(battleCatalog.InternalArts.Select(x => x.Id))
+            .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
+            .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+
+        if (locked is null)
+            return CampaignActionResult.Fail("藏經閣已收錄現有全部基礎秘籍！");
+
+        state.Sect.Resources.ManualScroll -= scrollCost;
+        state.Sect.UnlockedManualIds.Add(locked);
+        progService.TryGetSkillInfo(locked, out var name, out _);
+        var msg = $"藏經閣研讀殘卷，成功復原秘籍【{name}】！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId)
+    {
+        const int herbCost = 8;
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null) return CampaignActionResult.Fail("找不到指定弟子。");
+        if (disc.InjuryStatus is InjuryStatus.Healthy or InjuryStatus.Dead)
+            return CampaignActionResult.Fail("該弟子無需急診療傷。");
+        if (state.Sect.Resources.Herb < herbCost)
+            return CampaignActionResult.Fail($"藥材不足（需 {herbCost} 藥材）。");
+
+        state.Sect.Resources.Herb -= herbCost;
+        disc.InjuryDecadesLeft = Math.Max(0, disc.InjuryDecadesLeft - 1);
+        if (disc.InjuryDecadesLeft <= 0)
+        {
+            disc.InjuryStatus = InjuryStatus.Healthy;
+            var msg = $"醫館消耗 {herbCost} 藥材，【{disc.Name}】傷勢痊癒！";
+            AddChronicle(state, msg);
+            return CampaignActionResult.Ok(msg, msg);
+        }
+
+        var msg2 = $"醫館消耗 {herbCost} 藥材，【{disc.Name}】傷勢減緩（餘 {disc.InjuryDecadesLeft} 旬）。";
+        return CampaignActionResult.Ok(msg2, msg2);
+    }
+
+    public CampaignActionResult FuseCustomSkill(
+        GameState state,
+        string discipleId,
+        string primaryActiveSkillId,
+        string secondarySkillId,
+        string customName)
+    {
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null) return CampaignActionResult.Fail("找不到指定弟子。");
+        if (!disc.LearnedSkills.TryGetValue(primaryActiveSkillId, out var primaryMastery) || primaryMastery.Level < 5)
+            return CampaignActionResult.Fail("主外功必須先修至第 5 層（登峰造極）才可融會自創。");
+        if (!disc.LearnedSkills.TryGetValue(secondarySkillId, out var secMastery) || secMastery.Level < 3)
+            return CampaignActionResult.Fail("輔武學至少需達第 3 層（小成）。");
+        if (primaryActiveSkillId == secondarySkillId)
+            return CampaignActionResult.Fail("主外功與輔武學不可相同。");
+
+        const int scrollCost = 2;
+        const int silverCost = 250;
+        if (state.Sect.Resources.ManualScroll < scrollCost || state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"自創資源不足（需 {scrollCost} 殘卷、{silverCost} 銀兩）。");
+
+        var baseActive = battleCatalog.ActiveSkills.FirstOrDefault(s => s.Id == primaryActiveSkillId);
+        if (baseActive is null) return CampaignActionResult.Fail("主武學必須為外功。");
+
+        state.Sect.Resources.ManualScroll -= scrollCost;
+        state.Sect.Resources.Silver -= silverCost;
+
+        var customId = $"custom_{state.World.NextIdCounter++}";
+        var finalName = string.IsNullOrWhiteSpace(customName) ? $"{disc.Name}·自創{baseActive.Name}" : customName.Trim();
+        var newSkill = new ActiveSkillDef
+        {
+            Id = customId,
+            Name = finalName,
+            Description = $"由【{disc.Name}】以《{baseActive.Name}》為本融會自創之絕學。",
+            Tags = [.. baseActive.Tags],
+            QiCost = Math.Max(35, baseActive.QiCost - 4),
+            CooldownSeconds = Math.Max(1.6, baseActive.CooldownSeconds - 0.3),
+            TargetRule = baseActive.TargetRule,
+            DamageMultiplier = Math.Round(baseActive.DamageMultiplier * 1.22, 2),
+            GuardDamage = Math.Round(baseActive.GuardDamage * 1.18, 1),
+            IsAoE = baseActive.IsAoE,
+            Effects = [.. baseActive.Effects]
+        };
+
+        state.Sect.CustomActiveSkills.Add(newSkill);
+        state.Sect.UnlockedManualIds.Add(customId);
+        battleCatalog.ActiveSkills.Add(newSkill);
+        battleCatalog.RebuildIndexes();
+        disc.LearnedSkills[customId] = new SkillMasteryState { SkillId = customId, Level = 3, Exp = 0 };
+        disc.Loadout.ActiveSkillId = customId;
+
+        var msg = $"【{disc.Name}】融會貫通，自創宗門絕學《{finalName}》（直接小成第 3 層）！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult GiftFaction(GameState state, string factionId)
+    {
+        var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
+        if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        const int silverCost = 120;
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"銀兩不足（需 {silverCost}）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        fac.Relation = Math.Clamp(fac.Relation + 18, -100, 100);
+        var msg = $"贈禮【{fac.Name}】（-{silverCost} 銀兩），關係提升至 {fac.Relation}。";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult EstablishBranch(GameState state, string factionId)
+    {
+        var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
+        if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        if (state.World.Branches.Any(b => b.FactionId == factionId))
+            return CampaignActionResult.Fail($"已在【{fac.Name}】地界設有分舵。");
+        if (state.Sect.Tier < SectTier.SecondRate && !fac.Defeated)
+            return CampaignActionResult.Fail("需達【二流門派】或先擊破該派，方可設立分舵。");
+
+        const int silverCost = 300;
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"銀兩不足（需 {silverCost}）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        var branch = new BranchState
+        {
+            BranchId = $"br_{state.World.NextIdCounter++}",
+            Name = $"{fac.Name}·分舵",
+            FactionId = factionId,
+            MonthlySilver = 95,
+            MonthlyReputation = 8
+        };
+        state.World.Branches.Add(branch);
+        var msg = $"設立【{branch.Name}】！往後每月自動進貢 +{branch.MonthlySilver} 銀兩、+{branch.MonthlyReputation} 聲望。";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public BattleCampaignOutcome AutoResolveMission(
+        GameState state,
+        string offerId,
+        string playerFormationId,
+        IReadOnlyList<BattleSlotPick> picks,
+        int? seedOverride = null)
+    {
+        var offer = state.World.MissionOffers.FirstOrDefault(m => m.OfferId == offerId)
+                    ?? throw new InvalidOperationException($"找不到委託：{offerId}");
+        var seed = seedOverride ?? (state.CampaignSeed + state.Clock.Year * 100 + state.Clock.Month * 10 + state.Clock.Decade);
+        var setup = battleAdapter.CompileSetup(state, picks, playerFormationId, offer.EnemyTeam, seed);
+        var result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed));
+        offer.Completed = true;
+        UpdateSectTier(state);
+        CheckCrisisTrigger(state);
+        AddChronicle(state, $"【快算戰報】{offer.Title}：{(outcome.Victory ? "大勝" : "失利")}（{result.DurationSeconds:F1}s）。");
+        return outcome;
+    }
+
+    public CampaignActionResult TriggerCrisisNow(GameState state)
+    {
+        if (state.World.Crisis is null) return CampaignActionResult.Fail("缺少終局危機配置。");
+        if (state.World.Crisis.Resolved) return CampaignActionResult.Fail("終局大劫已結束。");
+        state.World.Crisis.Active = true;
+        var msg = $"【武林大劫】{state.World.Crisis.Name}正式爆發！請於倒數結束前擊破全部 {state.World.Crisis.MaxWaves} 波敵軍。";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public BattleCampaignOutcome ResolveCrisisWaveBattle(
+        GameState state,
+        string playerFormationId,
+        IReadOnlyList<BattleSlotPick> picks,
+        BattleResult? liveResult = null,
+        int? seedOverride = null)
+    {
+        var crisis = state.World.Crisis ?? throw new InvalidOperationException("缺少終局危機狀態。");
+        if (!crisis.Active || crisis.Resolved) throw new InvalidOperationException("目前無進行中的終局危機。");
+
+        var waveDef = worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == crisis.CurrentWave);
+        var seed = seedOverride ?? (state.CampaignSeed + 7000 + crisis.CurrentWave * 31);
+        BattleResult result;
+        if (liveResult is not null)
+        {
+            result = liveResult;
+        }
+        else
+        {
+            var setup = battleAdapter.CompileSetup(state, picks, playerFormationId, waveDef.EnemyTeam, seed);
+            result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
+        }
+
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, "fac_crimson_alliance", waveDef.IsLethal, new Random(seed));
+        if (outcome.Victory)
+        {
+            if (crisis.CurrentWave >= crisis.MaxWaves)
+            {
+                crisis.Resolved = true;
+                crisis.Victory = true;
+                crisis.Active = false;
+                state.Sect.Tier = SectTier.AllianceLeader;
+                state.Clock.Phase = CampaignPhase.GameOver;
+                AddChronicle(state, $"【史詩結局】恭喜！【{state.Sect.Name}】擊潰赤血教全部三波主力，榮登武林盟主！");
+            }
+            else
+            {
+                crisis.CurrentWave++;
+                crisis.DecadesRemaining = worldCatalog.EndgameCrisis.WaveCountdownDecades;
+                AddChronicle(state, $"擊退【{waveDef.Title}】！下一波將於 {crisis.DecadesRemaining} 旬內來襲。");
+            }
+        }
+        else
+        {
+            AddChronicle(state, $"未能擋下【{waveDef.Title}】，請休整增強戰力後再戰！");
+        }
+
+        return outcome;
+    }
+
+    public DecadeResolutionReport AdvanceDecade(GameState state)
+    {
+        var logs = new List<string>();
+        var rng = new Random(state.CampaignSeed + state.Clock.Year * 37 + state.Clock.Month * 13 + state.Clock.Decade * 5);
+
+        var trainHall = state.Sect.Halls["TrainingHall"];
+        var libHall = state.Sect.Halls["LibraryHall"];
+        var commHall = state.Sect.Halls["CommerceHall"];
+        var workHall = state.Sect.Halls["WorkshopHall"];
+        var infHall = state.Sect.Halls["InfirmaryHall"];
+
+        var trainBaseExp = 55 + (trainHall.Level - 1) * 28;
+        var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
+        var libMult = 1.0 + (libHall.Level - 1) * 0.15;
+
+        // Disciple scheduled actions & injury ticking
+        foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
+        {
+            if (disc.InjuryStatus != InjuryStatus.Healthy)
+            {
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0);
+                if (disc.ScheduledActivity == DiscipleActivity.Recuperate) recovery++;
+                disc.InjuryDecadesLeft = Math.Max(0, disc.InjuryDecadesLeft - recovery);
+                if (disc.InjuryDecadesLeft <= 0)
+                {
+                    disc.InjuryStatus = InjuryStatus.Healthy;
+                    logs.Add($"{disc.Name} 傷勢痊癒，重返陣容。");
+                }
+            }
+
+            if (disc.ScheduledActivity == DiscipleActivity.TrainRealm)
+            {
+                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult));
+                if (r.Success) logs.Add(r.Message);
+            }
+            else if (disc.ScheduledActivity == DiscipleActivity.TrainSkill)
+            {
+                var skillId = disc.ScheduledSkillId ?? disc.Loadout.ActiveSkillId;
+                if (disc.LearnedSkills.TryGetValue(skillId, out var m) && m.Level < progCatalog.MaxMasteryLevel)
+                {
+                    var r = progService.TrainSkill(state, disc.Id, skillId, (int)Math.Round(trainBaseExp * trainHeadMult * libMult));
+                    if (r.Success) logs.Add(r.Message);
+                }
+            }
+        }
+
+        // Hall income per decade
+        var commMult = GetHallHeadBonusMultiplier(state, "CommerceHall");
+        var workMult = GetHallHeadBonusMultiplier(state, "WorkshopHall");
+        var silverGain = (int)Math.Round((75 + (commHall.Level - 1) * 45 + state.Sect.Resources.OuterDisciples * 4) * commMult);
+        var oreGain = (int)Math.Round((5 + (workHall.Level - 1) * 3) * workMult);
+        var herbGain = 5 + (infHall.Level - 1) * 3;
+        state.Sect.Resources.Silver += silverGain;
+        state.Sect.Resources.Ore += oreGain;
+        state.Sect.Resources.Herb += herbGain;
+        logs.Add($"本旬堂口產出：銀兩 +{silverGain}、礦材 +{oreGain}、藥材 +{herbGain}。");
+
+        var finishedYear = state.Clock.Year;
+        var finishedMonth = state.Clock.Month;
+        var finishedDecade = state.Clock.Decade;
+        var wasMonthEnd = finishedDecade == 3;
+
+        if (wasMonthEnd)
+        {
+            var salary = state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20;
+            state.Sect.Resources.Silver = Math.Max(0, state.Sect.Resources.Silver - salary);
+            logs.Add($"【月結】發放核心弟子俸祿 -{salary} 銀兩。");
+
+            if (state.World.Branches.Count > 0)
+            {
+                var brSilver = state.World.Branches.Sum(b => b.MonthlySilver);
+                var brRep = state.World.Branches.Sum(b => b.MonthlyReputation);
+                state.Sect.Resources.Silver += brSilver;
+                state.Sect.Resources.Reputation += brRep;
+                logs.Add($"【分舵進貢】{state.World.Branches.Count} 處分舵上繳 +{brSilver} 銀兩、+{brRep} 聲望。");
+            }
+
+            if (UpdateSectTier(state))
+            {
+                logs.Add($"【門派晉升】恭喜！【{state.Sect.Name}】晉升為【{GetSectTierDisplayName(state.Sect.Tier)}】！");
+            }
+
+            RefreshMissionOffers(state, rng);
+            RefreshRecruitCandidates(state, rng);
+            logs.Add("江湖委託板與招募名冊已於月初刷新。");
+        }
+
+        // Advance Crisis countdown
+        CheckCrisisTrigger(state);
+        if (state.World.Crisis is { Active: true, Resolved: false } crisis)
+        {
+            crisis.DecadesRemaining = Math.Max(0, crisis.DecadesRemaining - 1);
+            if (crisis.DecadesRemaining == 0)
+            {
+                crisis.Resolved = true;
+                crisis.Victory = false;
+                state.Clock.Phase = CampaignPhase.GameOver;
+                logs.Add("【大劫降臨】倒數歸零未能迎戰，門派重創，血煞浩劫席捲中原……");
+            }
+            else
+            {
+                logs.Add($"【大劫倒數】{crisis.Name} 第 {crisis.CurrentWave} 波剩餘 {crisis.DecadesRemaining} 旬！");
+            }
+        }
+
+        // Advance clock
+        state.Clock.Decade++;
+        if (state.Clock.Decade > 3)
+        {
+            state.Clock.Decade = 1;
+            state.Clock.Month++;
+            if (state.Clock.Month > 12)
+            {
+                state.Clock.Month = 1;
+                state.Clock.Year++;
+            }
+        }
+
+        foreach (var l in logs) AddChronicle(state, l);
+        return new DecadeResolutionReport(finishedYear, finishedMonth, finishedDecade, wasMonthEnd, logs);
+    }
+
+    public bool UpdateSectTier(GameState state)
+    {
+        var oldTier = state.Sect.Tier;
+        var rep = state.Sect.Resources.Reputation;
+        if (state.World.Crisis is { Resolved: true, Victory: true })
+        {
+            state.Sect.Tier = SectTier.AllianceLeader;
+        }
+        else if (rep >= 240 && state.Sect.Tier < SectTier.FirstRate) state.Sect.Tier = SectTier.FirstRate;
+        else if (rep >= 120 && state.Sect.Tier < SectTier.SecondRate) state.Sect.Tier = SectTier.SecondRate;
+        else if (rep >= 40 && state.Sect.Tier < SectTier.ThirdRate) state.Sect.Tier = SectTier.ThirdRate;
+        return state.Sect.Tier != oldTier;
+    }
+
+    public void RefreshMissionOffers(GameState state, Random rng)
+    {
+        state.World.MissionOffers.Clear();
+        var eligible = worldCatalog.MissionTemplates
+            .Where(m => state.Sect.Resources.Reputation >= m.MinReputation)
+            .OrderBy(_ => rng.Next())
+            .Take(4)
+            .ToList();
+
+        if (eligible.Count == 0)
+        {
+            eligible = worldCatalog.MissionTemplates.Take(3).ToList();
+        }
+
+        foreach (var tpl in eligible)
+        {
+            state.World.MissionOffers.Add(new MissionOfferState
+            {
+                OfferId = $"off_{state.World.NextIdCounter++}",
+                TemplateId = tpl.Id,
+                Title = tpl.Title,
+                Description = tpl.Description,
+                FactionId = tpl.FactionId,
+                RecommendedPower = tpl.RecommendedPower,
+                IsLethal = tpl.IsLethal,
+                Completed = false,
+                EnemyTeam = new TeamPresetDef
+                {
+                    Id = tpl.EnemyTeam.Id,
+                    Name = tpl.EnemyTeam.Name,
+                    FormationId = tpl.EnemyTeam.FormationId,
+                    Slots = tpl.EnemyTeam.Slots.Select(s => s.Clone()).ToList()
+                },
+                Reward = tpl.Reward
+            });
+        }
+    }
+
+    public void RefreshRecruitCandidates(GameState state, Random rng)
+    {
+        state.World.RecruitCandidates.Clear();
+        var picked = worldCatalog.RecruitTemplates.OrderBy(_ => rng.Next()).Take(3);
+        foreach (var r in picked)
+        {
+            state.World.RecruitCandidates.Add(new RecruitCandidateState
+            {
+                CandidateId = $"cand_{state.World.NextIdCounter++}",
+                Name = r.Name,
+                Title = r.Title,
+                Potential = r.Potential,
+                MaxHp = r.MaxHp,
+                Atk = r.Atk,
+                Def = r.Def,
+                Speed = r.Speed,
+                MaxGuard = r.MaxGuard,
+                TraitIds = [.. r.TraitIds],
+                Role = r.Role,
+                ActiveSkillId = r.ActiveSkillId,
+                InternalArtId = r.InternalArtId,
+                PassiveRuleId = r.PassiveRuleId,
+                HireCost = r.HireCost
+            });
+        }
+    }
+
+    private void CheckCrisisTrigger(GameState state)
+    {
+        if (state.World.Crisis is null || state.World.Crisis.Active || state.World.Crisis.Resolved) return;
+        if (state.Sect.Resources.Reputation >= worldCatalog.EndgameCrisis.TriggerReputation
+            || state.Clock.Year >= worldCatalog.EndgameCrisis.TriggerYear)
+        {
+            state.World.Crisis.Active = true;
+            AddChronicle(state, $"【警報】{state.World.Crisis.Name}爆發！赤血教大軍壓境！");
+        }
+    }
+
+    private double GetHallHeadBonusMultiplier(GameState state, string hallId)
+    {
+        var headId = state.Sect.Halls.GetValueOrDefault(hallId)?.HeadDiscipleId;
+        if (headId is null) return 1.0;
+        var head = state.Disciples.FirstOrDefault(d => d.Id == headId);
+        if (head is null || head.InjuryStatus == InjuryStatus.Dead) return 1.0;
+        var bonus = head.TraitIds.Sum(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate);
+        return 1.0 + 0.1 + bonus; // +10% base head bonus + trait bonuses
+    }
+
+    private bool HasHallHeadWithTrait(GameState state, string hallId, string traitId)
+    {
+        var headId = state.Sect.Halls.GetValueOrDefault(hallId)?.HeadDiscipleId;
+        if (headId is null) return false;
+        var head = state.Disciples.FirstOrDefault(d => d.Id == headId);
+        return head is not null && head.InjuryStatus != InjuryStatus.Dead && head.TraitIds.Contains(traitId);
+    }
+
+    private static void AddChronicle(GameState state, string message)
+    {
+        state.World.ChronicleLog.Insert(0, message);
+        if (state.World.ChronicleLog.Count > MaxChronicleEntries)
+        {
+            state.World.ChronicleLog.RemoveAt(state.World.ChronicleLog.Count - 1);
+        }
+    }
+
+    public static string GetDecadeDisplayName(int decade) => decade switch
+    {
+        1 => "上旬",
+        2 => "中旬",
+        3 => "下旬",
+        _ => $"第{decade}旬"
+    };
+
+    public static string GetSectTierDisplayName(SectTier tier) => tier switch
+    {
+        SectTier.Unranked => "不入流",
+        SectTier.ThirdRate => "三流門派",
+        SectTier.SecondRate => "二流門派",
+        SectTier.FirstRate => "一流門派",
+        SectTier.AllianceLeader => "武林盟主",
+        _ => tier.ToString()
+    };
+
+    public static string GetActivityDisplayName(DiscipleActivity activity) => activity switch
+    {
+        DiscipleActivity.TrainRealm => "閉關修為",
+        DiscipleActivity.TrainSkill => "演練武學",
+        DiscipleActivity.HallDuty => "堂口值守",
+        DiscipleActivity.Recuperate => "休養療傷",
+        _ => activity.ToString()
+    };
+}

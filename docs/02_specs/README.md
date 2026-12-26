@@ -11,9 +11,9 @@
 | :--- | :--- | :--- | :--- |
 | **Slice 0** | [00_core_architecture.spec.md](00_core_architecture.spec.md) | Approved | 核心設計憲法、五大子系統邊界、`GameState` Save Schema v1 與全域不變量 |
 | **Slice 1** | [01_disciple_progression.spec.md](01_disciple_progression.spec.md) | Implemented | 弟子屬性、先天特質詞條、武學 1～5 層熟練度、境界突破與裝備 |
-| **Slice 2** | `02_battle_campaign_bridge.spec.md` | Planned | 正式弟子上陣編譯、戰後實戰感悟／掉落／輕重傷回寫 |
-| **Slice 3** | `03_sect_economy_loop.spec.md` | Planned | 旬／月排程、6 大核心堂口、招募、療傷與藏經閣循環 |
-| **Slice 4** | `04_world_factions_endgame.spec.md` | Planned | 動態門派、分舵自治、一鍵戰報結算與終局武林大劫 |
+| **Slice 2** | [02_battle_campaign_bridge.spec.md](02_battle_campaign_bridge.spec.md) | Implemented | 正式弟子上陣編譯、戰後實戰感悟／掉落／輕重傷回寫 |
+| **Slice 3** | [03_sect_economy_loop.spec.md](03_sect_economy_loop.spec.md) | Implemented | 旬／月排程、6 大核心堂口、招募、療傷、自創融會與存檔循環 |
+| **Slice 4** | [04_world_factions_endgame.spec.md](04_world_factions_endgame.spec.md) | Implemented | 8 門派動態江湖、一鍵戰報快算、分舵自治與三波終局武林大劫 |
 
 ## 建議規格檔模板
 

@@ -47,8 +47,23 @@ public sealed class BattleSimulation
         _playerFormation = catalog.GetFormation(setup.PlayerFormationId);
         _enemyFormation = catalog.GetFormation(setup.EnemyFormationId);
 
-        BuildTeam(TeamSide.Player, setup.PlayerSlots, _playerUnits);
-        BuildTeam(TeamSide.Enemy, setup.EnemySlots, _enemyUnits);
+        if (setup.CustomPlayerUnits is { Count: > 0 })
+        {
+            BuildCustomTeam(TeamSide.Player, setup.CustomPlayerUnits, _playerUnits);
+        }
+        else
+        {
+            BuildTeam(TeamSide.Player, setup.PlayerSlots, _playerUnits);
+        }
+
+        if (setup.CustomEnemyUnits is { Count: > 0 })
+        {
+            BuildCustomTeam(TeamSide.Enemy, setup.CustomEnemyUnits, _enemyUnits);
+        }
+        else
+        {
+            BuildTeam(TeamSide.Enemy, setup.EnemySlots, _enemyUnits);
+        }
     }
 
     public bool IsEnded => _ended;
@@ -270,6 +285,46 @@ public sealed class BattleSimulation
         return _result!;
     }
 
+    private static void BuildCustomTeam(TeamSide side, List<CustomBattleUnitSpec> specs, List<BattleUnit> destination)
+    {
+        var prefix = side == TeamSide.Player ? "P" : "E";
+        var ordered = specs
+            .OrderBy(s => s.Row)
+            .ThenBy(s => s.Col)
+            .ToList();
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var s = ordered[i];
+            var maxHp = Math.Max(100.0, s.MaxHp);
+            destination.Add(new BattleUnit
+            {
+                RuntimeId = $"{prefix}_{i}_{s.Row}_{s.Col}",
+                DiscipleId = s.DiscipleId,
+                Name = s.Name,
+                Title = s.Title,
+                Team = side,
+                Row = s.Row,
+                Col = s.Col,
+                Role = s.Role,
+                MaxHp = maxHp,
+                Hp = maxHp,
+                Atk = Math.Max(10.0, s.Atk),
+                Def = Math.Max(0.0, s.Def),
+                Speed = Math.Max(10.0, s.Speed),
+                MaxGuard = Math.Max(20.0, s.MaxGuard),
+                Guard = Math.Max(20.0, s.MaxGuard),
+                MaxQi = Math.Max(50.0, s.MaxQi),
+                Qi = 20.0,
+                EquippedActive = s.ActiveSkill,
+                EquippedInternal = s.InternalArt,
+                EquippedPassive = s.PassiveRule,
+                ActiveSkillPowerMult = Math.Max(0.5, s.ActiveSkillPowerMult),
+                ExtraPassiveRules = s.ExtraPassiveRules is null ? [] : [.. s.ExtraPassiveRules]
+            });
+        }
+    }
+
     private void BuildTeam(TeamSide side, List<SlotAssignment> slots, List<BattleUnit> destination)
     {
         var prefix = side == TeamSide.Player ? "P" : "E";
@@ -340,7 +395,7 @@ public sealed class BattleSimulation
             {
                 if (!target.IsAlive) continue;
 
-                var dmgMult = skill.DamageMultiplier;
+                var dmgMult = skill.DamageMultiplier * actor.ActiveSkillPowerMult;
                 if (skill.Id == "act_rapid_sword" && target.IsGuardBroken)
                 {
                     dmgMult += 0.35;

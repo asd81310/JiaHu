@@ -1,5 +1,7 @@
 using Godot;
 using JiaHu.Core.Battle;
+using JiaHu.Core.Bridge;
+using JiaHu.Core.Campaign;
 using JiaHu.Core.Data;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
@@ -10,9 +12,16 @@ public partial class Main : Control
 {
     private GameCatalog _catalog = null!;
     private ProgressionCatalog _progCatalog = null!;
+    private WorldCatalog _worldCatalog = null!;
     private DiscipleProgressionService _progService = null!;
+    private BattleAdapter _battleAdapter = null!;
+    private CampaignEngine _campaignEngine = null!;
     private GameState _gameState = null!;
     private BattleSimulation? _sim;
+
+    private MissionOfferState? _activeMission;
+    private bool _activeCrisisWave;
+    private List<BattleSlotPick>? _activeCampaignPicks;
     private readonly List<SlotAssignment> _playerSlots = [];
     private string _playerFormationId = "";
     private int _stageIndex;
@@ -55,24 +64,30 @@ public partial class Main : Control
     private ResultBreakdownPanel _resultPanel = null!;
 
     private Control _battleModeRoot = null!;
+    private SectDashboardView _sectView = null!;
     private DiscipleCultivationView _cultivationView = null!;
-    private Button _tabBattleBtn = null!;
-    private Button _tabCultivationBtn = null!;
+    private WorldFactionsView _worldView = null!;
+    private Label _campaignHeaderLabel = null!;
 
     public override void _Ready()
     {
         Theme = ThemeHelper.CreateWuxiaTheme();
         _catalog = LoadCatalog();
         _progCatalog = LoadProgressionCatalog(_catalog);
+        _worldCatalog = LoadWorldCatalog(_catalog, _progCatalog);
         _progService = new DiscipleProgressionService(_catalog, _progCatalog);
-        _gameState = _progService.CreateStarterGameState();
+        _battleAdapter = new BattleAdapter(_catalog, _progCatalog, _progService);
+        _campaignEngine = new CampaignEngine(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter);
+        _gameState = _campaignEngine.CreateNewCampaign();
 
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
         GD.Print($"JiaHu Slice01 progression loaded: {_progCatalog.Realms.Count} realms, {_progCatalog.Traits.Count} traits, {_progCatalog.EquipmentDefs.Count} equipment.");
+        GD.Print($"JiaHu Slices02-04 world loaded: {_worldCatalog.Halls.Count} halls, {_worldCatalog.Factions.Count} factions, {_worldCatalog.MissionTemplates.Count} missions, {_worldCatalog.EndgameCrisis.Waves.Count} crisis waves.");
 
         BuildLayout();
         LoadPreset(_catalog.PlayerPresets[0]);
         RefreshPrepView();
+        SwitchTab(0);
     }
 
     public override void _Process(double delta)
@@ -112,6 +127,18 @@ public partial class Main : Control
         var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json");
         return ProgressionCatalogLoader.LoadFromFile(candidate2, battleCatalog);
     }
+
+    private static WorldCatalog LoadWorldCatalog(GameCatalog battleCatalog, ProgressionCatalog progCatalog)
+    {
+        var candidate1 = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "data", "slice02_04_world.json"));
+        if (File.Exists(candidate1)) return WorldCatalogLoader.LoadFromFile(candidate1, battleCatalog, progCatalog);
+
+        var candidate2 = Path.Combine(AppContext.BaseDirectory, "data", "slice02_04_world.json");
+        return WorldCatalogLoader.LoadFromFile(candidate2, battleCatalog, progCatalog);
+    }
+
+    private static string GetSavePath() =>
+        Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "saves", "campaign_slot1.json"));
 
     private void BuildLayout()
     {
@@ -156,13 +183,26 @@ public partial class Main : Control
         title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topBar.AddChild(title);
 
-        _tabBattleBtn = ThemeHelper.CreateAccentButton("陣法演武 (Spike 01)", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 14);
-        _tabBattleBtn.Pressed += () => SwitchMode(showCultivation: false);
-        topBar.AddChild(_tabBattleBtn);
+        var tabSectBtn = ThemeHelper.CreateAccentButton("1. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
+        tabSectBtn.Pressed += () => SwitchTab(0);
+        topBar.AddChild(tabSectBtn);
 
-        _tabCultivationBtn = ThemeHelper.CreateAccentButton("弟子養成 (Slice 1)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
-        _tabCultivationBtn.Pressed += () => SwitchMode(showCultivation: true);
-        topBar.AddChild(_tabCultivationBtn);
+        var tabCultBtn = ThemeHelper.CreateAccentButton("2. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
+        tabCultBtn.Pressed += () => SwitchTab(1);
+        topBar.AddChild(tabCultBtn);
+
+        var tabWorldBtn = ThemeHelper.CreateAccentButton("3. 江湖委託", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
+        tabWorldBtn.Pressed += () => SwitchTab(2);
+        topBar.AddChild(tabWorldBtn);
+
+        var tabBattleBtn = ThemeHelper.CreateAccentButton("4. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 13);
+        tabBattleBtn.Pressed += () => SwitchTab(3);
+        topBar.AddChild(tabBattleBtn);
+
+        _campaignHeaderLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _campaignHeaderLabel.AddThemeFontSizeOverride("font_size", 13);
+        _campaignHeaderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        outer.AddChild(_campaignHeaderLabel);
 
         _stageOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
         foreach (var st in _catalog.Stages) _stageOption.AddItem(st.Name);
@@ -363,25 +403,173 @@ public partial class Main : Control
         };
         AddChild(_resultPanel);
 
+        // Slice 3: Sect Dashboard View
+        _sectView = new SectDashboardView { Visible = false };
+        _sectView.StateChanged += RefreshCampaignStateAcrossViews;
+        _sectView.SaveRequested += SaveCampaign;
+        _sectView.LoadRequested += LoadCampaign;
+        outer.AddChild(_sectView);
+        _sectView.Initialize(_progCatalog, _worldCatalog, _campaignEngine, _gameState);
+
         // Slice 1: Disciple Cultivation View
         _cultivationView = new DiscipleCultivationView { Visible = false };
+        _cultivationView.StateChanged += RefreshCampaignStateAcrossViews;
+        _cultivationView.TreatRequested += did =>
+        {
+            var r = _campaignEngine.TreatInjuryWithHerbs(_gameState, did);
+            _cultivationView.AppendExternalLog(r.Message);
+            RefreshCampaignStateAcrossViews();
+        };
         outer.AddChild(_cultivationView);
         _cultivationView.Initialize(_catalog, _progCatalog, _progService, _gameState);
 
+        // Slice 4: World Factions & Endgame View
+        _worldView = new WorldFactionsView { Visible = false };
+        _worldView.StateChanged += RefreshCampaignStateAcrossViews;
+        _worldView.PlayMissionRequested += StartCampaignMissionBattle;
+        _worldView.PlayCrisisWaveRequested += StartCrisisWaveBattle;
+        outer.AddChild(_worldView);
+        _worldView.Initialize(_campaignEngine, _progService, _gameState);
+
         SetCommanderButtonsEnabled(false);
+        RefreshCampaignHeader();
     }
 
-    private void SwitchMode(bool showCultivation)
+    private void SwitchTab(int tabIndex)
     {
-        if (showCultivation && _inBattle && !_paused)
+        if (tabIndex != 3 && _inBattle && !_paused)
         {
             _paused = true;
             _pauseBtn.Text = "繼續";
         }
 
-        _battleModeRoot.Visible = !showCultivation;
-        _formationDescLabel.Visible = !showCultivation;
-        _cultivationView.Visible = showCultivation;
+        _sectView.Visible = tabIndex == 0;
+        _cultivationView.Visible = tabIndex == 1;
+        _worldView.Visible = tabIndex == 2;
+        _battleModeRoot.Visible = tabIndex == 3;
+        _formationDescLabel.Visible = tabIndex == 3;
+
+        if (tabIndex == 0) _sectView.RefreshAll();
+        else if (tabIndex == 1) _cultivationView.RefreshAll();
+        else if (tabIndex == 2) _worldView.RefreshAll();
+        RefreshCampaignHeader();
+    }
+
+    private void RefreshCampaignStateAcrossViews()
+    {
+        RefreshCampaignHeader();
+        _sectView.RefreshAll();
+        _cultivationView.RefreshAll();
+        _worldView.RefreshAll();
+    }
+
+    private void RefreshCampaignHeader()
+    {
+        var r = _gameState.Sect.Resources;
+        _campaignHeaderLabel.Text =
+            $"【{_gameState.Sect.Name} · {CampaignEngine.GetSectTierDisplayName(_gameState.Sect.Tier)}】  " +
+            $"第 {_gameState.Clock.Year} 年 {_gameState.Clock.Month} 月 {CampaignEngine.GetDecadeDisplayName(_gameState.Clock.Decade)}   |   " +
+            $"銀兩 {r.Silver}  |  礦 {r.Ore}  |  藥 {r.Herb}  |  殘卷 {r.ManualScroll}  |  破境丹 {r.BreakthroughPills}  |  聲望 {r.Reputation}  |  弟子 {_gameState.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead)}/{_campaignEngine.GetMaxCoreDisciples(_gameState)}";
+    }
+
+    private void SaveCampaign()
+    {
+        var path = GetSavePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, GameStateSerializer.Serialize(_gameState));
+        GD.Print($"Campaign saved to {path}");
+    }
+
+    private void LoadCampaign()
+    {
+        var path = GetSavePath();
+        if (!File.Exists(path)) return;
+        _gameState = GameStateSerializer.Deserialize(File.ReadAllText(path));
+        _campaignEngine.RestoreCustomSkillsToCatalog(_gameState);
+        _sectView.BindState(_gameState);
+        _cultivationView.BindState(_gameState);
+        _worldView.BindState(_gameState);
+        RefreshCampaignHeader();
+        GD.Print($"Campaign loaded from {path}");
+    }
+
+    private void StartCampaignMissionBattle(MissionOfferState offer)
+    {
+        var picks = BuildDefaultCampaignPicks();
+        if (picks.Count == 0) return;
+
+        _activeMission = offer;
+        _activeCrisisWave = false;
+        _activeCampaignPicks = picks;
+        var seed = _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
+        var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, offer.EnemyTeam, seed);
+        LaunchSimulation(setup, offer.Title);
+    }
+
+    private void StartCrisisWaveBattle()
+    {
+        var crisis = _gameState.World.Crisis;
+        if (crisis is null || !crisis.Active || crisis.Resolved) return;
+        var picks = BuildDefaultCampaignPicks();
+        if (picks.Count == 0) return;
+
+        var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == crisis.CurrentWave);
+        _activeMission = null;
+        _activeCrisisWave = true;
+        _activeCampaignPicks = picks;
+        var seed = _gameState.CampaignSeed + 7000 + crisis.CurrentWave * 31;
+        var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, waveDef.EnemyTeam, seed);
+        LaunchSimulation(setup, waveDef.Title);
+    }
+
+    private List<BattleSlotPick> BuildDefaultCampaignPicks()
+    {
+        var alive = _gameState.Disciples
+            .Where(d => d.InjuryStatus != InjuryStatus.Dead)
+            .OrderByDescending(d => _progService.ComputeEffectiveStats(d).CombatPowerScore)
+            .Take(5)
+            .ToList();
+
+        var picks = new List<BattleSlotPick>();
+        for (var i = 0; i < alive.Count; i++)
+        {
+            picks.Add(new BattleSlotPick(alive[i].Id, i < 2 ? 0 : 1, i < 2 ? i : i - 2));
+        }
+        return picks;
+    }
+
+    private void LaunchSimulation(BattleSetup setup, string label)
+    {
+        SwitchTab(3);
+        _sim = new BattleSimulation(_catalog, setup);
+        _inBattle = true;
+        _paused = false;
+        _tickAccumulator = 0.0;
+        _pauseBtn.Text = "暫停";
+        _startStopBtn.Text = "返回布陣";
+        _stageOption.Disabled = true;
+        _formationOption.Disabled = true;
+        _inspector.Visible = false;
+        _logPanel.Visible = true;
+        _combatLog.Clear();
+        _combatLog.AppendText($"[color=#E6B85C]演武開始！【{label}】（種子 {setup.Seed}）[/color]\n");
+        _resultPanel.Visible = false;
+        _selectedSlot = null;
+        RefreshCardSelections();
+
+        _runtimeCardMap.Clear();
+        foreach (var card in _cardGrid.Values) card.BindEmpty();
+        foreach (var u in _sim.PlayerUnits.Concat(_sim.EnemyUnits))
+        {
+            if (_cardGrid.TryGetValue((u.Team, u.Row, u.Col), out var card))
+            {
+                card.BindBattleUnit(u);
+                _runtimeCardMap[u.RuntimeId] = card;
+            }
+        }
+
+        SetCommanderButtonsEnabled(true);
+        RefreshBattleHud();
     }
 
     private Control BuildTeamGrid(TeamSide side, string headerText)
@@ -509,44 +697,20 @@ public partial class Main : Control
         if (int.TryParse(_seedInput.Text, out var parsed)) _seed = parsed;
         else _seedInput.Text = _seed.ToString();
 
+        _activeMission = null;
+        _activeCrisisWave = false;
+        _activeCampaignPicks = null;
+
         var stage = _catalog.Stages[_stageIndex];
-        _sim = new BattleSimulation(_catalog, new BattleSetup
+        var setup = new BattleSetup
         {
             Seed = _seed,
             PlayerFormationId = _playerFormationId,
             PlayerSlots = _playerSlots.Select(s => s.Clone()).ToList(),
             EnemyFormationId = stage.EnemyTeam.FormationId,
             EnemySlots = stage.EnemyTeam.Slots.Select(s => s.Clone()).ToList()
-        });
-
-        _inBattle = true;
-        _paused = false;
-        _tickAccumulator = 0.0;
-        _pauseBtn.Text = "暫停";
-        _startStopBtn.Text = "返回布陣";
-        _stageOption.Disabled = true;
-        _formationOption.Disabled = true;
-        _inspector.Visible = false;
-        _logPanel.Visible = true;
-        _combatLog.Clear();
-        _combatLog.AppendText($"[color=#E6B85C]演武開始！對戰 {stage.Name}（種子 {_seed}）[/color]\n");
-        _resultPanel.Visible = false;
-        _selectedSlot = null;
-        RefreshCardSelections();
-
-        _runtimeCardMap.Clear();
-        foreach (var card in _cardGrid.Values) card.BindEmpty();
-        foreach (var u in _sim.PlayerUnits.Concat(_sim.EnemyUnits))
-        {
-            if (_cardGrid.TryGetValue((u.Team, u.Row, u.Col), out var card))
-            {
-                card.BindBattleUnit(u);
-                _runtimeCardMap[u.RuntimeId] = card;
-            }
-        }
-
-        SetCommanderButtonsEnabled(true);
-        RefreshBattleHud();
+        };
+        LaunchSimulation(setup, stage.Name);
     }
 
     private void ExitBattleToPrep()
@@ -656,7 +820,26 @@ public partial class Main : Control
 
                 case BattleEndedEvent ended:
                     _combatLog.AppendText($"[color=#E6B85C][{ended.TimeSeconds:F1}s] 演武結束！勝方：{(ended.Result.Winner == TeamSide.Player ? "我方" : "敵方")}[/color]\n");
-                    _resultPanel.ShowResult(ended.Result, _stageIndex + 1 < _catalog.Stages.Count);
+                    IReadOnlyList<string>? campaignLines = null;
+                    if (_activeCrisisWave && _activeCampaignPicks is not null)
+                    {
+                        var outcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
+                        campaignLines = outcome.SummaryLines;
+                        _activeCrisisWave = false;
+                        _activeCampaignPicks = null;
+                        RefreshCampaignStateAcrossViews();
+                    }
+                    else if (_activeMission is not null && _activeCampaignPicks is not null)
+                    {
+                        var outcome = _battleAdapter.ApplyOutcome(_gameState, _activeCampaignPicks, ended.Result, _activeMission.Reward, _activeMission.FactionId, _activeMission.IsLethal, new Random(ended.Result.Seed));
+                        _activeMission.Completed = true;
+                        _campaignEngine.UpdateSectTier(_gameState);
+                        campaignLines = outcome.SummaryLines;
+                        _activeMission = null;
+                        _activeCampaignPicks = null;
+                        RefreshCampaignStateAcrossViews();
+                    }
+                    _resultPanel.ShowResult(ended.Result, _stageIndex + 1 < _catalog.Stages.Count, campaignLines);
                     break;
             }
         }

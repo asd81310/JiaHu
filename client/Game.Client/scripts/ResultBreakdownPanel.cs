@@ -10,6 +10,7 @@ public partial class ResultBreakdownPanel : ColorRect
 
     private Label _headlineLabel = null!;
     private Label _metaLabel = null!;
+    private Label _campaignSummaryLabel = null!;
     private VBoxContainer _unitRows = null!;
     private VBoxContainer _skillRows = null!;
     private Button _nextBtn = null!;
@@ -57,6 +58,11 @@ public partial class ResultBreakdownPanel : ColorRect
         _metaLabel.AddThemeFontSizeOverride("font_size", 15);
         _metaLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         header.AddChild(_metaLabel);
+
+        _campaignSummaryLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        _campaignSummaryLabel.AddThemeFontSizeOverride("font_size", 14);
+        _campaignSummaryLabel.AddThemeColorOverride("font_color", Color.FromHtml("#9AE6B4"));
+        root.AddChild(_campaignSummaryLabel);
 
         var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddThemeConstantOverride("separation", 16);
@@ -113,13 +119,22 @@ public partial class ResultBreakdownPanel : ColorRect
         footer.AddChild(_nextBtn);
     }
 
-    public void ShowResult(BattleResult result, bool hasNextStage)
+    public void ShowResult(BattleResult result, bool hasNextStage, IReadOnlyList<string>? campaignSummary = null)
     {
         var playerWon = result.Winner == TeamSide.Player;
         _headlineLabel.Text = playerWon ? "演武大勝！" : "惜敗退陣";
         _headlineLabel.AddThemeColorOverride("font_color", playerWon ? ThemeHelper.GoldAccent : ThemeHelper.EnemyAccent);
         _metaLabel.Text = $"歷時 {result.DurationSeconds:F1}s  |  總 Tick {result.TotalTicks}  |  種子 {result.Seed}";
         _nextBtn.Visible = hasNextStage;
+        if (campaignSummary is { Count: > 0 })
+        {
+            _campaignSummaryLabel.Text = string.Join("  |  ", campaignSummary);
+            _campaignSummaryLabel.Visible = true;
+        }
+        else
+        {
+            _campaignSummaryLabel.Visible = false;
+        }
 
         ClearChildren(_unitRows);
         ClearChildren(_skillRows);

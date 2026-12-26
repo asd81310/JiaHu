@@ -1,6 +1,15 @@
+using JiaHu.Core.Bridge;
 using JiaHu.Core.Models;
 
 namespace JiaHu.Core.Progression;
+
+public enum DiscipleActivity
+{
+    TrainRealm,
+    TrainSkill,
+    HallDuty,
+    Recuperate
+}
 
 public sealed class CampaignClockState
 {
@@ -42,6 +51,7 @@ public sealed class SectState
     public Dictionary<string, HallState> Halls { get; set; } = new(StringComparer.Ordinal);
     public List<string> UnlockedManualIds { get; set; } = [];
     public List<EquipmentItemState> InventoryItems { get; set; } = [];
+    public List<ActiveSkillDef> CustomActiveSkills { get; set; } = [];
 }
 
 public sealed class SkillMasteryState
@@ -85,15 +95,88 @@ public sealed class DiscipleState
     public EquipmentItemState? ArmorInstance { get; set; }
 
     public string? AssignedHallId { get; set; }
+    public DiscipleActivity ScheduledActivity { get; set; } = DiscipleActivity.TrainRealm;
+    public string? ScheduledSkillId { get; set; }
     public DiscipleLoadout Loadout { get; set; } = new();
+}
+
+public sealed class FactionState
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Alignment { get; set; } = "";
+    public SectTier Tier { get; set; } = SectTier.ThirdRate;
+    public string StyleTag { get; set; } = "";
+    public int Power { get; set; }
+    public int Relation { get; set; }
+    public bool Defeated { get; set; }
+    public string Description { get; set; } = "";
+}
+
+public sealed class MissionOfferState
+{
+    public string OfferId { get; set; } = "";
+    public string TemplateId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string FactionId { get; set; } = "";
+    public int RecommendedPower { get; set; }
+    public bool IsLethal { get; set; }
+    public bool Completed { get; set; }
+    public TeamPresetDef EnemyTeam { get; set; } = new();
+    public MissionRewardSpec Reward { get; set; } = new();
+}
+
+public sealed class RecruitCandidateState
+{
+    public string CandidateId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Title { get; set; } = "";
+    public double Potential { get; set; } = 1.0;
+    public double MaxHp { get; set; }
+    public double Atk { get; set; }
+    public double Def { get; set; }
+    public double Speed { get; set; }
+    public double MaxGuard { get; set; }
+    public List<string> TraitIds { get; set; } = [];
+    public RoleTemplate Role { get; set; } = RoleTemplate.Striker;
+    public string ActiveSkillId { get; set; } = "";
+    public string InternalArtId { get; set; } = "";
+    public string PassiveRuleId { get; set; } = "";
+    public int HireCost { get; set; }
+}
+
+public sealed class BranchState
+{
+    public string BranchId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string FactionId { get; set; } = "";
+    public string? HeadDiscipleId { get; set; }
+    public int MonthlySilver { get; set; } = 90;
+    public int MonthlyReputation { get; set; } = 8;
+}
+
+public sealed class EndgameCrisisState
+{
+    public string CrisisId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Active { get; set; }
+    public int CurrentWave { get; set; } = 1;
+    public int MaxWaves { get; set; } = 3;
+    public int DecadesRemaining { get; set; }
+    public bool Resolved { get; set; }
+    public bool Victory { get; set; }
 }
 
 public sealed class WorldState
 {
-    public List<string> FactionIds { get; set; } = [];
-    public List<string> MissionOfferIds { get; set; } = [];
-    public List<string> BranchIds { get; set; } = [];
-    public string? ActiveCrisisId { get; set; }
+    public List<FactionState> Factions { get; set; } = [];
+    public List<MissionOfferState> MissionOffers { get; set; } = [];
+    public List<RecruitCandidateState> RecruitCandidates { get; set; } = [];
+    public List<BranchState> Branches { get; set; } = [];
+    public EndgameCrisisState? Crisis { get; set; }
+    public List<string> ChronicleLog { get; set; } = [];
+    public int NextIdCounter { get; set; } = 100;
 }
 
 public sealed class GameState
