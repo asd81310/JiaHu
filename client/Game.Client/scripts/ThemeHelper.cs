@@ -81,6 +81,11 @@ public static class ThemeHelper
         return bar;
     }
 
+    public static void UpdateBarFill(ProgressBar bar, Color fillColor)
+    {
+        bar.AddThemeStyleboxOverride("fill", MakeBox(fillColor, fillColor, 0, 3, 0));
+    }
+
     public static Button CreateAccentButton(string text, Color borderColor, Color bgColor, int fontSize = 16)
     {
         var btn = new Button

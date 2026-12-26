@@ -16,9 +16,12 @@ public partial class UnitCardView : PanelContainer
     public event Action<TeamSide, int, int>? SlotClicked;
 
     private Label _headerLabel = null!;
+    private PanelContainer _rowChip = null!;
+    private Label _rowChipLabel = null!;
     private Label _roleBadge = null!;
     private Label _statusLabel = null!;
     private HFlowContainer _statusPillRow = null!;
+    private RoleCrestOverlay _crestOverlay = null!;
     private Label _skillSummaryLabel = null!;
     private ProgressBar _hpBar = null!;
     private ProgressBar _shieldBar = null!;
@@ -35,9 +38,16 @@ public partial class UnitCardView : PanelContainer
     private bool _isDead;
     private bool _isGuardBroken;
     private bool _isStunned;
+    private RoleTemplate _role;
+    private double _hpRatio = 1.0;
+    private double _qiRatio;
+    private double _actionRatio;
+    private int _row;
+    private int _hpBarBucket = -1;
     private string _lastStatusSignature = "";
     private int _tagLane;
     private int _numLane;
+    private int _hitSeq;
     private Vector2 _basePosition;
     private Tween? _motionTween;
     private Color _teamBorder;
@@ -60,6 +70,7 @@ public partial class UnitCardView : PanelContainer
         _contentBox = root;
 
         var topRow = new HBoxContainer();
+        topRow.AddThemeConstantOverride("separation", 5);
         root.AddChild(topRow);
 
         _headerLabel = new Label
@@ -69,6 +80,21 @@ public partial class UnitCardView : PanelContainer
         };
         _headerLabel.AddThemeFontSizeOverride("font_size", 16);
         topRow.AddChild(_headerLabel);
+
+        _rowChip = new PanelContainer
+        {
+            SizeFlagsVertical = SizeFlags.ShrinkCenter
+        };
+        _rowChipLabel = new Label
+        {
+            Text = row == 0 ? "前" : "後",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _rowChipLabel.AddThemeFontSizeOverride("font_size", 10);
+        _rowChip.AddChild(_rowChipLabel);
+        topRow.AddChild(_rowChip);
+        UpdateRowChip(row);
 
         _roleBadge = new Label { Text = "" };
         _roleBadge.AddThemeFontSizeOverride("font_size", 12);
@@ -87,7 +113,7 @@ public partial class UnitCardView : PanelContainer
         root.AddChild(_shieldBar);
 
         _hpText = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Right };
-        _hpText.AddThemeFontSizeOverride("font_size", 11);
+        _hpText.AddThemeFontSizeOverride("font_size", 12);
         _hpText.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         root.AddChild(_hpText);
 
@@ -125,13 +151,22 @@ public partial class UnitCardView : PanelContainer
         _statusPillRow.AddThemeConstantOverride("v_separation", 3);
         root.AddChild(_statusPillRow);
 
+        _crestOverlay = new RoleCrestOverlay
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, 48)
+        };
+        root.AddChild(_crestOverlay);
+
         _skillSummaryLabel = new Label
         {
             Text = "",
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         _skillSummaryLabel.AddThemeFontSizeOverride("font_size", 11);
-        _skillSummaryLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        _skillSummaryLabel.AddThemeColorOverride("font_color", Color.FromHtml("#BAC4D4"));
         root.AddChild(_skillSummaryLabel);
 
         _emptyLabel = new Label
@@ -143,7 +178,7 @@ public partial class UnitCardView : PanelContainer
             Visible = false
         };
         _emptyLabel.AddThemeFontSizeOverride("font_size", 13);
-        _emptyLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        _emptyLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted with { A = 0.45f });
         AddChild(_emptyLabel);
 
         UpdateEmptyLabelText();
@@ -173,16 +208,49 @@ public partial class UnitCardView : PanelContainer
     public void SetLiveMode(bool isLive)
     {
         _isLive = isLive;
+        ZIndex = 0;
         if (!isLive)
         {
             _isGuardBroken = false;
             _isStunned = false;
             _lastStatusSignature = "";
+            UpdateHpBarBucket(0);
         }
         UpdateEmptyLabelText();
         _statusLabel.Visible = !isLive;
         _statusPillRow.Visible = isLive;
+        SyncCrestOverlay();
         ApplyCardStyle();
+    }
+
+    private void UpdateRowChip(int row)
+    {
+        _row = row;
+        var isFront = row == 0;
+        _rowChipLabel.Text = isFront ? "前" : "後";
+        var accent = isFront ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan;
+        var bg = isFront ? Color.FromHtml("#332917") : Color.FromHtml("#152A36");
+        _rowChip.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bg, accent with { A = 0.72f }, 1, 3, 2));
+        _rowChipLabel.AddThemeColorOverride("font_color", accent);
+    }
+
+    private void UpdateHpBarBucket(int bucket)
+    {
+        if (_hpBarBucket == bucket) return;
+        _hpBarBucket = bucket;
+        var fillColor = bucket switch
+        {
+            2 => Color.FromHtml("#FF5C5C"),
+            1 => Team == TeamSide.Player ? Color.FromHtml("#ECC94B") : Color.FromHtml("#F6AD55"),
+            _ => _teamBorder
+        };
+        ThemeHelper.UpdateBarFill(_hpBar, fillColor);
+    }
+
+    private void SyncCrestOverlay()
+    {
+        if (_crestOverlay is null) return;
+        _crestOverlay.UpdateState(_role, Team, _isLive, _isDead, _qiRatio, _actionRatio);
     }
 
     private void UpdateEmptyLabelText()
@@ -217,12 +285,18 @@ public partial class UnitCardView : PanelContainer
         _isDead = false;
         _isGuardBroken = false;
         _isStunned = false;
+        _hpRatio = 1.0;
+        _qiRatio = 0.0;
+        _actionRatio = 0.0;
+        _row = Row;
         _lastStatusSignature = "";
         RuntimeId = null;
+        ZIndex = 0;
         Modulate = Colors.White;
         _contentBox.Visible = false;
         _emptyLabel.Visible = true;
         UpdateEmptyLabelText();
+        UpdateHpBarBucket(0);
         ApplyCardStyle();
     }
 
@@ -232,8 +306,13 @@ public partial class UnitCardView : PanelContainer
         _isDead = false;
         _isGuardBroken = false;
         _isStunned = false;
+        _role = slot.Role;
+        _hpRatio = 1.0;
+        _qiRatio = 0.2;
+        _actionRatio = 0.0;
         _lastStatusSignature = "";
         RuntimeId = null;
+        ZIndex = 0;
         Modulate = Colors.White;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
@@ -251,9 +330,11 @@ public partial class UnitCardView : PanelContainer
         var spd = (disc.Speed + art.SpeedBonus) * spdSc;
 
         _headerLabel.Text = disc.Name;
+        UpdateRowChip(Row);
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}]";
         _hpBar.MaxValue = maxHp;
         _hpBar.Value = maxHp;
+        UpdateHpBarBucket(0);
         _shieldBar.Visible = false;
         _hpText.Text = $"氣血 {(int)Math.Round(maxHp)} | 攻 {(int)Math.Round(atk)} | 速 {(int)Math.Round(spd)}";
         _guardBar.MaxValue = disc.MaxGuard * sc;
@@ -264,6 +345,7 @@ public partial class UnitCardView : PanelContainer
         _statusLabel.Text = Row == 0 ? "前排" : "後排";
         _statusLabel.AddThemeColorOverride("font_color", Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan);
         _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
+        SyncCrestOverlay();
         ApplyCardStyle();
     }
 
@@ -278,8 +360,13 @@ public partial class UnitCardView : PanelContainer
         _isDead = false;
         _isGuardBroken = false;
         _isStunned = false;
+        _role = slot.Role;
+        _hpRatio = 1.0;
+        _qiRatio = 0.2;
+        _actionRatio = 0.0;
         _lastStatusSignature = "";
         RuntimeId = null;
+        ZIndex = 0;
         Modulate = Colors.White;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
@@ -295,9 +382,11 @@ public partial class UnitCardView : PanelContainer
         var injText = disc.InjuryStatus == InjuryStatus.Healthy ? "" : $" [{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}]";
 
         _headerLabel.Text = $"{disc.Name}{injText}";
+        UpdateRowChip(Row);
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}·{realm.Name}]";
         _hpBar.MaxValue = eff.MaxHp;
         _hpBar.Value = eff.MaxHp;
+        UpdateHpBarBucket(0);
         _shieldBar.Visible = false;
         _hpText.Text = $"氣血 {(int)eff.MaxHp} | 攻 {(int)eff.Atk} | 速 {(int)eff.Speed}";
         _guardBar.MaxValue = eff.MaxGuard;
@@ -309,6 +398,7 @@ public partial class UnitCardView : PanelContainer
         _statusLabel.AddThemeColorOverride("font_color",
             disc.InjuryStatus != InjuryStatus.Healthy ? ThemeHelper.BleedRed : (Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan));
         _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
+        SyncCrestOverlay();
         ApplyCardStyle();
     }
 
@@ -329,6 +419,10 @@ public partial class UnitCardView : PanelContainer
         _isDead = !unit.IsAlive;
         _isGuardBroken = unit.IsAlive && unit.IsGuardBroken;
         _isStunned = unit.IsAlive && unit.StunRemaining > 0;
+        _role = unit.Role;
+        _hpRatio = unit.MaxHp > 0 ? Math.Clamp(unit.Hp / unit.MaxHp, 0.0, 1.0) : 0.0;
+        _qiRatio = unit.MaxQi > 0 ? Math.Clamp(unit.Qi / unit.MaxQi, 0.0, 1.0) : 0.0;
+        _actionRatio = Math.Clamp(unit.ActionGauge / 100.0, 0.0, 1.0);
         RuntimeId = unit.RuntimeId;
         _contentBox.Visible = true;
         _emptyLabel.Visible = false;
@@ -336,13 +430,18 @@ public partial class UnitCardView : PanelContainer
         _statusPillRow.Visible = true;
 
         _headerLabel.Text = unit.Name;
+        UpdateRowChip(unit.Row);
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(unit.Role)}]";
         _hpBar.MaxValue = unit.MaxHp;
         _hpBar.Value = unit.Hp;
+        var bucket = !unit.IsAlive ? 0 : (_hpRatio <= 0.30 ? 2 : (_hpRatio <= 0.60 ? 1 : 0));
+        UpdateHpBarBucket(bucket);
         _shieldBar.Visible = unit.Shield > 0;
         _shieldBar.MaxValue = Math.Max(unit.MaxHp * 0.5, unit.Shield);
         _shieldBar.Value = unit.Shield;
-        _hpText.Text = unit.IsAlive ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp}" : "陣亡";
+        _hpText.Text = unit.IsAlive
+            ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp} ({(int)Math.Round(_hpRatio * 100)}%)"
+            : "陣亡";
         _guardBar.MaxValue = unit.MaxGuard;
         _guardBar.Value = unit.Guard;
         _qiBar.MaxValue = unit.MaxQi;
@@ -353,7 +452,8 @@ public partial class UnitCardView : PanelContainer
         UpdateStatusPills(unit);
 
         _skillSummaryLabel.Text = $"{unit.EquippedActive.Name} / {unit.EquippedPassive.Name}";
-        Modulate = unit.IsAlive ? Colors.White : new Color(0.50f, 0.50f, 0.54f, 0.72f);
+        Modulate = unit.IsAlive ? Colors.White : new Color(0.55f, 0.55f, 0.60f, 0.78f);
+        SyncCrestOverlay();
         ApplyCardStyle();
     }
 
@@ -413,10 +513,15 @@ public partial class UnitCardView : PanelContainer
         {
             _basePosition = Position;
         }
-        var offset = facingRight ? 18f : -18f;
+        ZIndex = 12;
+        var offset = facingRight ? 16f : -16f;
         _motionTween = CreateTween();
         _motionTween.TweenProperty(this, "position:x", _basePosition.X + offset, 0.09);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.11);
+        _motionTween.TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(this)) ZIndex = 0;
+        }));
     }
 
     public void PlayHitFlash()
@@ -439,11 +544,16 @@ public partial class UnitCardView : PanelContainer
         {
             _basePosition = Position;
         }
+        ZIndex = 10;
         _motionTween = CreateTween();
         _motionTween.TweenProperty(this, "position:x", _basePosition.X - 7f, 0.04);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X + 7f, 0.04);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X - 4f, 0.04);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.05);
+        _motionTween.TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(this)) ZIndex = 0;
+        }));
 
         var flash = CreateTween();
         Modulate = new Color(1.55f, 1.32f, 0.65f, 1f);
@@ -469,22 +579,26 @@ public partial class UnitCardView : PanelContainer
         Vector2 localPos;
         if (large)
         {
-            // Dedicated top band for synergy / reaction / guard-break tags (2 non-overlapping rows).
+            // Dedicated top-center clear band for synergy / reaction / guard-break / critical tags (2 non-overlapping rows).
             var lane = _tagLane;
             _tagLane = (_tagLane + 1) % 2;
             var tagWidth = Math.Max(Size.X - 16f, 120f);
             lbl.CustomMinimumSize = new Vector2(tagWidth, 0);
             lbl.Size = new Vector2(tagWidth, 26f);
-            localPos = new Vector2(8f, 8f + lane * 24f);
+            var clampedY = Math.Clamp(8f + lane * 24f, 8f, Math.Max(12f, Size.Y * 0.30f));
+            localPos = new Vector2(8f, clampedY);
         }
         else
         {
-            // Middle-lower clear band of the card (below bars/pills/skill text) to avoid collisions.
+            // Clear central/lower-middle band strictly above the skill footer with subtle horizontal jitter.
             var lane = _numLane;
             _numLane = (_numLane + 1) % 2;
+            var jitter = ((_hitSeq++ % 3) - 1) * 6f;
             var colWidth = Math.Max(Size.X * 0.44f, 96f);
-            var localX = (lane == 0) ? 10f : Math.Max(10f, Size.X - colWidth - 10f);
-            var localY = lane == 0 ? Size.Y * 0.74f : Size.Y * 0.85f;
+            var maxX = Math.Max(10f, Size.X - colWidth - 10f);
+            var baseX = (lane == 0) ? 10f : maxX;
+            var localX = Math.Clamp(baseX + jitter, 10f, maxX);
+            var localY = Math.Clamp(Size.Y * (lane == 0 ? 0.50f : 0.62f), 64f, Math.Max(68f, Size.Y - 62f));
             lbl.CustomMinimumSize = new Vector2(colWidth, 0);
             lbl.Size = new Vector2(colWidth, 22f);
             localPos = new Vector2(localX, localY);
@@ -492,14 +606,18 @@ public partial class UnitCardView : PanelContainer
 
         // TopLevel = true prevents PanelContainer from overriding Position/Size during layout sorting.
         lbl.GlobalPosition = GlobalPosition + localPos;
+        lbl.PivotOffset = lbl.Size * 0.5f;
+        var popScale = large ? 1.38f : 1.24f;
+        lbl.Scale = new Vector2(popScale, popScale);
         AddChild(lbl);
 
-        var duration = large ? 0.90 : 0.72;
-        var rise = large ? 22f : 12f;
+        var duration = large ? 0.96 : 0.78;
+        var rise = large ? 26f : 18f;
         var tween = CreateTween();
         tween.SetParallel(true);
+        tween.TweenProperty(lbl, "scale", Vector2.One, 0.14).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
         tween.TweenProperty(lbl, "global_position:y", lbl.GlobalPosition.Y - rise, duration);
-        tween.TweenProperty(lbl, "modulate:a", 0.0f, duration).SetDelay(0.2);
+        tween.TweenProperty(lbl, "modulate:a", 0.0f, Math.Max(0.25, duration - 0.24)).SetDelay(0.24);
         tween.Chain().TweenCallback(Callable.From(() =>
         {
             if (IsInstanceValid(lbl)) lbl.QueueFree();
@@ -520,8 +638,8 @@ public partial class UnitCardView : PanelContainer
         }
         else if (!_occupied)
         {
-            bg = Color.FromHtml("#171B22");
-            border = Color.FromHtml("#2E3746");
+            bg = Color.FromHtml("#13171D");
+            border = Color.FromHtml("#232A35");
             width = 1;
         }
         else if (_isLive && _isDead)
@@ -542,6 +660,12 @@ public partial class UnitCardView : PanelContainer
             border = Color.FromHtml("#4FC3F7");
             width = 3;
         }
+        else if (_isLive && _hpRatio <= 0.30)
+        {
+            bg = Color.FromHtml("#2B1A1E");
+            border = Color.FromHtml("#FF5C5C");
+            width = 2;
+        }
         else
         {
             bg = ThemeHelper.PanelBg;
@@ -549,6 +673,200 @@ public partial class UnitCardView : PanelContainer
             width = 2;
         }
 
+        if (_occupied && _isLive && !_isDead && !_selected && (_actionRatio >= 0.88 || _qiRatio >= 0.90))
+        {
+            border = border.Lerp(ThemeHelper.GoldAccent, 0.35f);
+        }
+
         AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bg, border, width, 8, 8));
+    }
+
+    private sealed partial class RoleCrestOverlay : Control
+    {
+        private RoleTemplate _role;
+        private TeamSide _team;
+        private bool _isLive;
+        private bool _isDead;
+        private double _qiRatio;
+        private double _actionRatio;
+
+        public void UpdateState(RoleTemplate role, TeamSide team, bool isLive, bool isDead, double qiRatio, double actionRatio)
+        {
+            var wasReady = _isLive && !_isDead && (_qiRatio >= 0.80 || _actionRatio >= 0.90);
+            var isReady = isLive && !isDead && (qiRatio >= 0.80 || actionRatio >= 0.90);
+            var wasSheen = _isLive && !_isDead && _actionRatio >= 0.85;
+            var isSheen = isLive && !isDead && actionRatio >= 0.85;
+
+            var changed = _role != role || _team != team || _isLive != isLive || _isDead != isDead
+                || wasReady != isReady || wasSheen != isSheen;
+
+            _role = role;
+            _team = team;
+            _isLive = isLive;
+            _isDead = isDead;
+            _qiRatio = qiRatio;
+            _actionRatio = actionRatio;
+
+            if (changed) QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            var w = Size.X;
+            var h = Size.Y;
+            if (w < 40f || h < 24f) return;
+
+            var center = new Vector2(w * 0.5f, h * 0.5f);
+            var radius = Math.Clamp(Math.Min(w * 0.16f, h * 0.40f), 16f, 34f);
+
+            var teamAccent = _team == TeamSide.Player ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent;
+            var roleTint = _role switch
+            {
+                RoleTemplate.Vanguard => ThemeHelper.GoldAccent,
+                RoleTemplate.Striker => Color.FromHtml("#F56565"),
+                RoleTemplate.Assassin => Color.FromHtml("#B794F4"),
+                RoleTemplate.Support => ThemeHelper.QiCyan,
+                _ => ThemeHelper.GoldAccent
+            };
+            var crestColor = teamAccent.Lerp(roleTint, 0.45f);
+            var alpha = _isDead ? 0.10f : ((_isLive && (_qiRatio >= 0.80 || _actionRatio >= 0.90)) ? 0.42f : 0.26f);
+            var stroke = crestColor with { A = alpha };
+            var fill = crestColor with { A = alpha * 0.22f };
+
+            // Subtle horizontal ink rule and corner tick marks for wuxia plaque framing
+            var ruleColor = ThemeHelper.BorderSubtle with { A = _isDead ? 0.18f : 0.42f };
+            var ruleY = center.Y;
+            var innerGap = radius + 16f;
+            if (w * 0.5f - innerGap > 14f)
+            {
+                DrawLine(new Vector2(10f, ruleY), new Vector2(center.X - innerGap, ruleY), ruleColor, 1f, antialiased: true);
+                DrawLine(new Vector2(center.X + innerGap, ruleY), new Vector2(w - 10f, ruleY), ruleColor, 1f, antialiased: true);
+            }
+
+            var tick = 7f;
+            var tickCol = crestColor with { A = _isDead ? 0.10f : 0.28f };
+            // Top-left & top-right corner ticks
+            DrawLine(new Vector2(4f, 4f), new Vector2(4f + tick, 4f), tickCol, 1f);
+            DrawLine(new Vector2(4f, 4f), new Vector2(4f, 4f + tick), tickCol, 1f);
+            DrawLine(new Vector2(w - 4f, 4f), new Vector2(w - 4f - tick, 4f), tickCol, 1f);
+            DrawLine(new Vector2(w - 4f, 4f), new Vector2(w - 4f, 4f + tick), tickCol, 1f);
+            // Bottom-left & bottom-right corner ticks
+            DrawLine(new Vector2(4f, h - 4f), new Vector2(4f + tick, h - 4f), tickCol, 1f);
+            DrawLine(new Vector2(4f, h - 4f), new Vector2(4f, h - 4f - tick), tickCol, 1f);
+            DrawLine(new Vector2(w - 4f, h - 4f), new Vector2(w - 4f - tick, h - 4f), tickCol, 1f);
+            DrawLine(new Vector2(w - 4f, h - 4f), new Vector2(w - 4f, h - 4f - tick), tickCol, 1f);
+
+            // Subtle inner diagonal highlight sheen when about to act
+            if (_isLive && !_isDead && _actionRatio >= 0.85)
+            {
+                var sheenCol = ThemeHelper.GoldAccent with { A = 0.08f };
+                var band = w * 0.22f;
+                var sheenPoly = new[]
+                {
+                    new Vector2(center.X - band * 0.8f, 0f),
+                    new Vector2(center.X - band * 0.1f, 0f),
+                    new Vector2(center.X + band * 0.5f, h),
+                    new Vector2(center.X - band * 0.2f, h)
+                };
+                DrawColoredPolygon(sheenPoly, sheenCol);
+            }
+
+            // Procedural Role Emblem
+            switch (_role)
+            {
+                case RoleTemplate.Vanguard:
+                    DrawVanguardShield(center, radius, stroke, fill);
+                    break;
+                case RoleTemplate.Striker:
+                    DrawStrikerBlades(center, radius, stroke, fill);
+                    break;
+                case RoleTemplate.Assassin:
+                    DrawAssassinCrescents(center, radius, stroke);
+                    break;
+                case RoleTemplate.Support:
+                    DrawSupportLotus(center, radius, stroke, fill);
+                    break;
+                default:
+                    DrawArc(center, radius * 0.8f, 0f, Mathf.Tau, 24, stroke, 1.8f, antialiased: true);
+                    break;
+            }
+        }
+
+        private void DrawVanguardShield(Vector2 c, float r, Color stroke, Color fill)
+        {
+            var pts = new[]
+            {
+                c + new Vector2(0f, -r),
+                c + new Vector2(r * 0.82f, -r * 0.62f),
+                c + new Vector2(r * 0.72f, r * 0.25f),
+                c + new Vector2(0f, r),
+                c + new Vector2(-r * 0.72f, r * 0.25f),
+                c + new Vector2(-r * 0.82f, -r * 0.62f)
+            };
+            DrawColoredPolygon(pts, fill);
+            for (var i = 0; i < pts.Length; i++)
+            {
+                DrawLine(pts[i], pts[(i + 1) % pts.Length], stroke, 2.0f, antialiased: true);
+            }
+            // Central vertical rib
+            DrawLine(c + new Vector2(0f, -r * 0.72f), c + new Vector2(0f, r * 0.78f), stroke, 1.6f, antialiased: true);
+        }
+
+        private void DrawStrikerBlades(Vector2 c, float r, Color stroke, Color fill)
+        {
+            // Diamond spearhead backdrop
+            var d = r * 0.56f;
+            var diamond = new[]
+            {
+                c + new Vector2(0f, -d),
+                c + new Vector2(d, 0f),
+                c + new Vector2(0f, d),
+                c + new Vector2(-d, 0f)
+            };
+            DrawColoredPolygon(diamond, fill);
+            for (var i = 0; i < diamond.Length; i++)
+            {
+                DrawLine(diamond[i], diamond[(i + 1) % diamond.Length], stroke with { A = stroke.A * 0.85f }, 1.4f, antialiased: true);
+            }
+            // Crossed blades
+            DrawLine(c + new Vector2(-r * 0.88f, -r * 0.88f), c + new Vector2(r * 0.88f, r * 0.88f), stroke, 2.3f, antialiased: true);
+            DrawLine(c + new Vector2(r * 0.88f, -r * 0.88f), c + new Vector2(-r * 0.88f, r * 0.88f), stroke, 2.3f, antialiased: true);
+            // Cross guards near handles
+            DrawLine(c + new Vector2(-r * 0.58f, r * 0.28f), c + new Vector2(-r * 0.28f, r * 0.58f), stroke, 1.8f, antialiased: true);
+            DrawLine(c + new Vector2(r * 0.58f, r * 0.28f), c + new Vector2(r * 0.28f, r * 0.58f), stroke, 1.8f, antialiased: true);
+        }
+
+        private void DrawAssassinCrescents(Vector2 c, float r, Color stroke)
+        {
+            // Twin crescent dagger arcs
+            DrawArc(c + new Vector2(-r * 0.18f, 0f), r * 0.86f, Mathf.Pi * 0.65f, Mathf.Pi * 1.42f, 20, stroke, 2.4f, antialiased: true);
+            DrawArc(c + new Vector2(r * 0.18f, 0f), r * 0.86f, -Mathf.Pi * 0.35f, Mathf.Pi * 0.42f, 20, stroke, 2.4f, antialiased: true);
+            // Angled central needle
+            DrawLine(c + new Vector2(-r * 0.42f, r * 0.68f), c + new Vector2(r * 0.42f, -r * 0.68f), stroke with { A = stroke.A * 0.9f }, 1.6f, antialiased: true);
+            DrawCircle(c, 2.8f, stroke);
+        }
+
+        private void DrawSupportLotus(Vector2 c, float r, Color stroke, Color fill)
+        {
+            DrawArc(c, r * 0.84f, 0f, Mathf.Tau, 28, stroke with { A = stroke.A * 0.72f }, 1.5f, antialiased: true);
+            // Four directional lotus petals
+            var pr = r * 0.42f;
+            var offset = r * 0.42f;
+            var dirs = new[]
+            {
+                new Vector2(0f, -offset),
+                new Vector2(offset, 0f),
+                new Vector2(0f, offset),
+                new Vector2(-offset, 0f)
+            };
+            foreach (var dir in dirs)
+            {
+                var p = c + dir;
+                DrawCircle(p, pr * 0.68f, fill);
+                DrawArc(p, pr * 0.68f, 0f, Mathf.Tau, 18, stroke, 1.6f, antialiased: true);
+            }
+            // Inner taiji core dot
+            DrawCircle(c, 3.5f, stroke);
+        }
     }
 }

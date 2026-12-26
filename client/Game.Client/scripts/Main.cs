@@ -1695,9 +1695,18 @@ public partial class Main : Control
                     if (animate && _runtimeCardMap.TryGetValue(dmg.TargetUnitId, out var targetCard))
                     {
                         targetCard.PlayHitFlash();
-                        var col = dmg.IsTrueDamage ? ThemeHelper.BleedRed : Colors.White;
+                        var isHeavy = dmg.Amount >= 100 || dmg.TagLabel == "反擊" || dmg.TagLabel == "破韌";
+                        Color col;
+                        if (dmg.IsTrueDamage)
+                            col = ThemeHelper.BleedRed;
+                        else if (isHeavy)
+                            col = ThemeHelper.GoldAccent;
+                        else if (targetCard.Team == TeamSide.Enemy)
+                            col = Color.FromHtml("#FFF7E6");
+                        else
+                            col = Color.FromHtml("#FEB2B2");
                         var label = string.IsNullOrEmpty(dmg.TagLabel) ? $"-{(int)dmg.Amount}" : $"{dmg.TagLabel} -{(int)dmg.Amount}";
-                        targetCard.SpawnFloatingText(label, col, large: dmg.IsTrueDamage || dmg.TagLabel == "反擊");
+                        targetCard.SpawnFloatingText(label, col, large: dmg.IsTrueDamage || isHeavy);
                     }
                     break;
 
