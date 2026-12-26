@@ -5,6 +5,16 @@
 - **平衡數值與手感輕量處理**：數值一律外置於 `data/` JSON，經試玩與無頭模擬調整，不寫死在程式碼與 Spec 內。
 - **樂趣未知的機制先走 Spike**：先在 `docs/01_spikes/` 做實驗驗證好玩，再固化成正式 Spec。
 
+## 規格索引
+
+| 切片 | 檔案 | 狀態 | 說明 |
+| :--- | :--- | :--- | :--- |
+| **Slice 0** | [00_core_architecture.spec.md](00_core_architecture.spec.md) | Draft for Review | 核心設計憲法、五大子系統邊界、`GameState` Save Schema v1 與全域不變量 |
+| **Slice 1** | `01_disciple_progression.spec.md` | Planned | 弟子屬性、先天特質詞條、武學 1～5 層熟練度、境界突破與裝備 |
+| **Slice 2** | `02_battle_campaign_bridge.spec.md` | Planned | 正式弟子上陣編譯、戰後實戰感悟／掉落／輕重傷回寫 |
+| **Slice 3** | `03_sect_economy_loop.spec.md` | Planned | 旬／月排程、6 大核心堂口、招募、療傷與藏經閣循環 |
+| **Slice 4** | `04_world_factions_endgame.spec.md` | Planned | 動態門派、分舵自治、一鍵戰報結算與終局武林大劫 |
+
 ## 建議規格檔模板
 
 ```markdown
