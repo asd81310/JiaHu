@@ -511,8 +511,9 @@ public partial class Main : Control
         {
             if (_inBattle || !_isCampaignPrepMode) return;
             PopulateCampaignPrepSlots(BuildDefaultCampaignPicks());
+            ApplyRecommendedFormation();
             RefreshPrepView();
-            ShowToast("已依職責自動分配前後排！", ThemeHelper.QiCyan);
+            ShowToast("已依職責自動分配前後排並推薦陣法！", ThemeHelper.QiCyan);
         };
         battleBar.AddChild(_smartDeployBtn);
 
@@ -1197,6 +1198,7 @@ public partial class Main : Control
         _activeCrisisWave = false;
         _isCampaignPrepMode = true;
         PopulateCampaignPrepSlots(picks);
+        ApplyRecommendedFormation();
         SwitchTab(4);
         RefreshPrepView();
     }
@@ -1212,8 +1214,20 @@ public partial class Main : Control
         _activeCrisisWave = true;
         _isCampaignPrepMode = true;
         PopulateCampaignPrepSlots(picks);
+        ApplyRecommendedFormation();
         SwitchTab(4);
         RefreshPrepView();
+    }
+
+    private void ApplyRecommendedFormation()
+    {
+        var recommendedId = BattleInsightAnalyzer.RecommendBestFormationId(_catalog, _campaignPrepSlots);
+        var idx = _catalog.Formations.FindIndex(f => f.Id == recommendedId);
+        if (idx >= 0)
+        {
+            _playerFormationId = recommendedId;
+            _formationOption.Selected = idx;
+        }
     }
 
     private void PopulateCampaignPrepSlots(List<BattleSlotPick> picks)
@@ -1456,6 +1470,7 @@ public partial class Main : Control
                 var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
                 if (disc is not null) card.BindCampaignPrep(_catalog, _progCatalog, _progService, disc, slot);
                 else card.BindPrep(_catalog, slot);
+                ApplyPrepCoverBadge(card, slot, activeSlots);
             }
             else if (key.Team == TeamSide.Enemy)
             {
@@ -1464,11 +1479,42 @@ public partial class Main : Control
             else
             {
                 card.BindPrep(_catalog, slot);
+                if (key.Team == TeamSide.Player)
+                {
+                    ApplyPrepCoverBadge(card, slot, activeSlots);
+                }
             }
         }
 
         UpdateBattleForecast();
         RefreshCardSelections();
+    }
+
+    private static void ApplyPrepCoverBadge(UnitCardView card, SlotAssignment slot, IReadOnlyList<SlotAssignment> playerSlots)
+    {
+        if (slot.Row == 0)
+        {
+            var coversBackline = playerSlots.Any(s => s.Row == 1 && s.Col == slot.Col);
+            if (!coversBackline) return;
+            if (slot.PassiveRuleId == BattleInsightAnalyzer.GuardInterceptPassiveId)
+            {
+                card.SetPrepCoverBadge("反擊援護", ThemeHelper.GoldAccent);
+            }
+            else if (slot.Role == RoleTemplate.Vanguard)
+            {
+                card.SetPrepCoverBadge("擋護中", ThemeHelper.QiCyan);
+            }
+        }
+        else if (slot.Row == 1)
+        {
+            var frontInCol = playerSlots.FirstOrDefault(s => s.Row == 0 && s.Col == slot.Col);
+            if (frontInCol is null ||
+                (frontInCol.PassiveRuleId != BattleInsightAnalyzer.GuardInterceptPassiveId &&
+                 frontInCol.Role != RoleTemplate.Vanguard))
+            {
+                card.SetPrepCoverBadge("無援護", ThemeHelper.BleedRed);
+            }
+        }
     }
 
     private void UpdateBattleForecast()

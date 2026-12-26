@@ -20,6 +20,47 @@ public static class BattleInsightAnalyzer
 {
     public const string GuardInterceptPassiveId = "pas_guard_counter";
 
+    public static string RecommendBestFormationId(
+        GameCatalog catalog,
+        IReadOnlyList<SlotAssignment> playerSlots)
+    {
+        if (catalog.Formations.Count == 0) return string.Empty;
+        if (playerSlots.Count == 0) return catalog.Formations[0].Id;
+
+        var slotTagSets = playerSlots
+            .Select(s => CollectSlotTags(catalog, s).ToHashSet())
+            .ToList();
+
+        var bestId = catalog.Formations[0].Id;
+        var bestScore = -1;
+        var bestTieRank = int.MaxValue;
+
+        for (var i = 0; i < catalog.Formations.Count; i++)
+        {
+            var f = catalog.Formations[i];
+            var fTags = f.Tags.ToHashSet();
+            var score = fTags.Count == 0
+                ? 0
+                : slotTagSets.Count(tags => tags.Any(t => fTags.Contains(t)));
+
+            var tieRank = f.Id switch
+            {
+                "frm_spearhead" => 0,
+                "frm_tortoise" => 1,
+                _ => 2 + i
+            };
+
+            if (score > bestScore || (score == bestScore && tieRank < bestTieRank))
+            {
+                bestScore = score;
+                bestTieRank = tieRank;
+                bestId = f.Id;
+            }
+        }
+
+        return bestId;
+    }
+
     public static PrepTacticalInsight AnalyzePrep(
         GameCatalog catalog,
         FormationDef playerFormation,
@@ -61,30 +102,53 @@ public static class BattleInsightAnalyzer
             }
         }
 
-        // Same-column frontline guard pairing check
+        // Same-column frontline guard pairing check (3 states: pas_guard_counter / innate Vanguard cover / unprotected)
         var frontGuardByCol = new Dictionary<int, List<SlotAssignment>>();
-        foreach (var front in playerSlots.Where(s => s.Row == 0 && s.PassiveRuleId == GuardInterceptPassiveId))
+        var frontVanguardByCol = new Dictionary<int, List<SlotAssignment>>();
+        foreach (var front in playerSlots.Where(s => s.Row == 0))
         {
-            if (!frontGuardByCol.TryGetValue(front.Col, out var list))
+            if (front.PassiveRuleId == GuardInterceptPassiveId)
             {
-                list = [];
-                frontGuardByCol[front.Col] = list;
+                if (!frontGuardByCol.TryGetValue(front.Col, out var list))
+                {
+                    list = [];
+                    frontGuardByCol[front.Col] = list;
+                }
+                list.Add(front);
             }
-            list.Add(front);
+            else if (front.Role == RoleTemplate.Vanguard)
+            {
+                if (!frontVanguardByCol.TryGetValue(front.Col, out var list))
+                {
+                    list = [];
+                    frontVanguardByCol[front.Col] = list;
+                }
+                list.Add(front);
+            }
         }
 
-        foreach (var (col, guards) in frontGuardByCol.OrderBy(kv => kv.Key))
+        var coveredCols = new HashSet<int>();
+        foreach (var col in frontGuardByCol.Keys.Union(frontVanguardByCol.Keys).OrderBy(c => c))
         {
             var backAllies = playerSlots.Where(s => s.Row == 1 && s.Col == col).ToList();
             if (backAllies.Count == 0) continue;
-            var guardName = ResolveUnitName(catalog, guards[0].DiscipleId, unitNameOverrides);
+            coveredCols.Add(col);
             var backNames = backAllies.Select(b => ResolveUnitName(catalog, b.DiscipleId, unitNameOverrides));
-            synergyNotes.Add($"援護連線：{guardName}→{string.Join("、", backNames)}");
+            if (frontGuardByCol.TryGetValue(col, out var guards))
+            {
+                var guardName = ResolveUnitName(catalog, guards[0].DiscipleId, unitNameOverrides);
+                synergyNotes.Add($"援護連線：{guardName}→{string.Join("、", backNames)}");
+            }
+            else if (frontVanguardByCol.TryGetValue(col, out var vanguards))
+            {
+                var guardName = ResolveUnitName(catalog, vanguards[0].DiscipleId, unitNameOverrides);
+                synergyNotes.Add($"前排擋護：{guardName}→{string.Join("、", backNames)}（擋35%單體）");
+            }
         }
 
         foreach (var back in playerSlots.Where(s => s.Row == 1).OrderBy(s => s.Col))
         {
-            if (!frontGuardByCol.ContainsKey(back.Col))
+            if (!coveredCols.Contains(back.Col))
             {
                 var backName = ResolveUnitName(catalog, back.DiscipleId, unitNameOverrides);
                 synergyNotes.Add($"{backName} 後排無前排援護");
@@ -342,9 +406,18 @@ public static class BattleInsightAnalyzer
         if (coaching.Count < 3 && playerSlots is { Count: > 0 } && playerUnits.Count > 0 && playerUnits.Sum(u => u.InterceptedDamage) <= 0)
         {
             var topTaken = playerUnits.OrderByDescending(u => u.DamageTaken).First();
-            if (topTaken.DamageTaken > 0 && IsBacklineUnit(result.UnitReports, playerSlots, topTaken))
+            if (topTaken.DamageTaken > 0 && TryGetBacklineSlot(result.UnitReports, playerSlots, topTaken, out var backSlot))
             {
-                coaching.Add($"後排【{topTaken.Name}】承傷最高且零援護，建議同列前排配【護衛+金剛護體訣】");
+                var hasFrontVanguard = playerSlots.Any(s =>
+                    s.Row == 0 && s.Col == backSlot.Col && s.Role == RoleTemplate.Vanguard);
+                if (hasFrontVanguard)
+                {
+                    coaching.Add($"後排【{topTaken.Name}】受群攻/持續傷影響較重，可切【散陣避鋒】或升級【金剛護體訣】");
+                }
+                else
+                {
+                    coaching.Add($"後排【{topTaken.Name}】承傷最高且無護衛援護，建議同列前排配【護衛】");
+                }
             }
         }
 
@@ -499,18 +572,21 @@ public static class BattleInsightAnalyzer
     private static bool IsCounterOrShieldSkill(SkillContributionReport skill) =>
         skill.SourceName.Contains("反") || skill.SourceName.Contains("盾") || skill.SourceName.Contains("護") || skill.SourceName.Contains("玄武");
 
-    private static bool IsBacklineUnit(
+    private static bool TryGetBacklineSlot(
         IReadOnlyList<UnitStatsReport> allReports,
         IReadOnlyList<SlotAssignment> playerSlots,
-        UnitStatsReport targetUnit)
+        UnitStatsReport targetUnit,
+        out SlotAssignment backSlot)
     {
         var playerReports = allReports.Where(u => u.Team == TeamSide.Player).ToList();
         var orderedSlots = playerSlots.OrderBy(s => s.Row).ThenBy(s => s.Col).ToList();
         var idx = playerReports.FindIndex(u => u.UnitRuntimeId == targetUnit.UnitRuntimeId);
-        if (idx >= 0 && idx < orderedSlots.Count)
+        if (idx >= 0 && idx < orderedSlots.Count && orderedSlots[idx].Row == 1)
         {
-            return orderedSlots[idx].Row == 1;
+            backSlot = orderedSlots[idx];
+            return true;
         }
+        backSlot = null!;
         return false;
     }
 }

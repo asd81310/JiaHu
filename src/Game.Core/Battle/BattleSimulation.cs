@@ -978,6 +978,37 @@ public sealed class BattleSimulation
                     events: events);
             }
         }
+        else if (interceptor is not null && interceptor.Role == RoleTemplate.Vanguard && !isAoE)
+        {
+            const double InnateVanguardCoverRatio = 0.35;
+            var interceptedAmt = Math.Round(finalDamage * InnateVanguardCoverRatio, 2);
+            var remainingAmt = Math.Round(finalDamage - interceptedAmt, 2);
+
+            interceptor.Hp = Math.Max(0.0, interceptor.Hp - interceptedAmt);
+            interceptor.DamageTaken += interceptedAmt;
+            interceptor.InterceptedDamage += interceptedAmt;
+            AddMomentum(interceptor.Team, 2.0);
+
+            target.Hp = Math.Max(0.0, target.Hp - remainingAmt);
+            target.DamageTaken += remainingAmt;
+
+            GetOrCreateSkillStat(interceptor.Team, "innate_vanguard_cover", "前排擋護", "援護").TriggerCount++;
+
+            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, interceptor.RuntimeId, interceptedAmt, isTrueDamage, sourceId, sourceName, sourceCategory, "援護"));
+            if (remainingAmt > 0)
+            {
+                events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, target.RuntimeId, remainingAmt, isTrueDamage, sourceId, sourceName, sourceCategory, tagLabel));
+            }
+
+            if (!interceptor.IsAlive)
+            {
+                events.Add(new UnitDefeatedEvent(_elapsedSeconds, interceptor.RuntimeId, interceptor.Name, interceptor.Team, attacker?.RuntimeId));
+            }
+            if (!target.IsAlive)
+            {
+                events.Add(new UnitDefeatedEvent(_elapsedSeconds, target.RuntimeId, target.Name, target.Team, attacker?.RuntimeId));
+            }
+        }
         else
         {
             target.Hp = Math.Max(0.0, target.Hp - finalDamage);

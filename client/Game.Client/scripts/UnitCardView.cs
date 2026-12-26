@@ -312,6 +312,16 @@ public partial class UnitCardView : PanelContainer
         ApplyCardStyle();
     }
 
+    public void SetPrepCoverBadge(string? label, Color color)
+    {
+        if (_isLive || !_occupied || string.IsNullOrEmpty(label)) return;
+        _statusLabel.Text = $"{_statusLabel.Text} · [{label}]";
+        if (color.A > 0)
+        {
+            _statusLabel.AddThemeColorOverride("font_color", color);
+        }
+    }
+
     public void BindBattleUnit(BattleUnit unit)
     {
         _occupied = true;
