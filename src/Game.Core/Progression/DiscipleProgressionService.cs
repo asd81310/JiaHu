@@ -318,6 +318,41 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, slot, null, msg));
     }
 
+    public ProgressionActionResult AutoEquipAvailableItems(GameState state)
+    {
+        var equippedCount = 0;
+        var alive = state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+
+        foreach (var disc in alive)
+        {
+            if (disc.WeaponInstance is null)
+            {
+                var bestWeapon = state.Sect.InventoryItems
+                    .Select(i => (Item: i, Def: progCatalog.GetEquipment(i.EquipmentDefId)))
+                    .Where(x => x.Def.Slot == EquipmentSlot.Weapon)
+                    .OrderByDescending(x => x.Def.AtkBonus)
+                    .FirstOrDefault();
+                if (bestWeapon.Item is not null && EquipItem(state, disc.Id, bestWeapon.Item.InstanceId).Success)
+                    equippedCount++;
+            }
+
+            if (disc.ArmorInstance is null)
+            {
+                var bestArmor = state.Sect.InventoryItems
+                    .Select(i => (Item: i, Def: progCatalog.GetEquipment(i.EquipmentDefId)))
+                    .Where(x => x.Def.Slot == EquipmentSlot.Armor)
+                    .OrderByDescending(x => x.Def.HpBonus + x.Def.DefBonus * 5)
+                    .FirstOrDefault();
+                if (bestArmor.Item is not null && EquipItem(state, disc.Id, bestArmor.Item.InstanceId).Success)
+                    equippedCount++;
+            }
+        }
+
+        return equippedCount > 0
+            ? ProgressionActionResult.Ok($"已自動為門下弟子穿戴 {equippedCount} 件裝備。")
+            : ProgressionActionResult.Fail("目前無可自動穿戴的空閒裝備或弟子皆已著裝。");
+    }
+
     public ProgressionActionResult SetInjury(GameState state, string discipleId, InjuryStatus status, int baseDecades)
     {
         var disc = FindDisciple(state, discipleId);

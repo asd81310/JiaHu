@@ -79,10 +79,22 @@ public partial class DiscipleCultivationView : Control
         leftVBox.AddThemeConstantOverride("separation", 8);
         leftPanel.AddChild(leftVBox);
 
-        var leftTitle = new Label { Text = "核心弟子名冊" };
+        var leftHeaderRow = new HBoxContainer();
+        leftHeaderRow.AddThemeConstantOverride("separation", 8);
+        leftVBox.AddChild(leftHeaderRow);
+        var leftTitle = new Label { Text = "核心弟子名冊", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         leftTitle.AddThemeFontSizeOverride("font_size", 18);
         leftTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        leftVBox.AddChild(leftTitle);
+        leftHeaderRow.AddChild(leftTitle);
+        var autoEquipBtn = ThemeHelper.CreateAccentButton("自動配裝", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
+        autoEquipBtn.Pressed += () =>
+        {
+            var res = _service.AutoEquipAvailableItems(_state);
+            AppendLog(res.Message);
+            RefreshAll();
+            StateChanged?.Invoke();
+        };
+        leftHeaderRow.AddChild(autoEquipBtn);
 
         _resourcesLabel = new Label
         {

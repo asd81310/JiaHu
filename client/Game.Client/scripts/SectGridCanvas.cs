@@ -11,8 +11,9 @@ public partial class SectGridCanvas : Control
     private ConstructionCatalog? _catalog;
     private CampaignEngine? _engine;
     private GameState? _state;
-    private int _selectedX = 2;
+    private int _selectedX = 1;
     private int _selectedY = 1;
+    private (int X, int Y)? _recommendedTile;
 
     public override void _Ready()
     {
@@ -21,13 +22,14 @@ public partial class SectGridCanvas : Control
         MouseFilter = MouseFilterEnum.Stop;
     }
 
-    public void Bind(ConstructionCatalog catalog, CampaignEngine engine, GameState state, int selectedX, int selectedY)
+    public void Bind(ConstructionCatalog catalog, CampaignEngine engine, GameState state, int selectedX, int selectedY, (int X, int Y)? recommendedTile = null)
     {
         _catalog = catalog;
         _engine = engine;
         _state = state;
         _selectedX = selectedX;
         _selectedY = selectedY;
+        _recommendedTile = recommendedTile;
         QueueRedraw();
     }
 
@@ -82,14 +84,21 @@ public partial class SectGridCanvas : Control
             };
 
             var isSelected = tile.X == _selectedX && tile.Y == _selectedY;
+            var isRecommended = _recommendedTile is { } rec && rec.X == tile.X && rec.Y == tile.Y && tile.Cleared && tile.BuildingDefId is null;
             var border = isSelected
                 ? Colors.White
-                : tile.BuildingDefId is not null
-                    ? (_catalog.GetBuilding(tile.BuildingDefId).IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.PlayerAccent)
-                    : ThemeHelper.BorderSubtle;
+                : isRecommended
+                    ? Color.FromHtml("#68D391")
+                    : tile.BuildingDefId is not null
+                        ? (_catalog.GetBuilding(tile.BuildingDefId).IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.PlayerAccent)
+                        : ThemeHelper.BorderSubtle;
 
             DrawRect(rect, bg, filled: true);
-            DrawRect(rect, border, filled: false, width: isSelected ? 3f : (tile.BuildingDefId is not null ? 2f : 1f));
+            DrawRect(rect, border, filled: false, width: isSelected || isRecommended ? 3.5f : (tile.BuildingDefId is not null ? 2f : 1f));
+            if (isSelected && isRecommended)
+            {
+                DrawRect(rect.Grow(-4), Color.FromHtml("#68D391"), filled: false, width: 2f);
+            }
 
             var tLabel = GetTerrainDisplayName(tile.Terrain);
             var tColor = tile.Terrain switch
@@ -152,10 +161,25 @@ public partial class SectGridCanvas : Control
             }
             else
             {
-                const string emptyHint = "空地可建造";
-                var s = font.GetStringSize(emptyHint, HorizontalAlignment.Center, -1, 12);
-                DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
-                    emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+                var isRecommended = _recommendedTile is { } rec && rec.X == tile.X && rec.Y == tile.Y;
+                if (isRecommended)
+                {
+                    var badgeW = Math.Min(rect.Size.X * 0.80f, 114f);
+                    var badgeRect = new Rect2(rect.GetCenter().X - badgeW * 0.5f, rect.GetCenter().Y - 12f, badgeW, 24f);
+                    DrawRect(badgeRect, Color.FromHtml("#1B3B2B"), filled: true);
+                    DrawRect(badgeRect, Color.FromHtml("#68D391"), filled: false, width: 1.5f);
+                    const string recHint = "★ 推薦建造";
+                    var rs = font.GetStringSize(recHint, HorizontalAlignment.Center, -1, 13);
+                    DrawString(font, new Vector2(rect.GetCenter().X - rs.X * 0.5f, rect.GetCenter().Y + 5),
+                        recHint, HorizontalAlignment.Left, -1, 13, Color.FromHtml("#68D391"));
+                }
+                else
+                {
+                    const string emptyHint = "空地可建造";
+                    var s = font.GetStringSize(emptyHint, HorizontalAlignment.Center, -1, 12);
+                    DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
+                        emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
+                }
             }
         }
     }

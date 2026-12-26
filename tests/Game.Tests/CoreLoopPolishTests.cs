@@ -125,4 +125,64 @@ public class CoreLoopPolishTests
         state.Sect.Resources.Silver.Should().BeGreaterThanOrEqualTo(0);
         state.Clock.Phase.Should().NotBe(CampaignPhase.GameOver);
     }
+
+    [Fact]
+    public void GuideObjective_ShouldProgressThroughOpeningMilestonesInOrder()
+    {
+        var (engine, _, progSvc, state, formId) = CreateFixture();
+
+        // Step 1: Build CommerceHall at (1,1)
+        var obj1 = engine.GetCurrentObjective(state);
+        obj1.StepId.Should().Be("build_commerce");
+        obj1.StepNumber.Should().Be(1);
+        obj1.HighlightTileX.Should().Be(1);
+        obj1.HighlightTileY.Should().Be(1);
+        engine.BuildStructureOnTile(state, 1, 1, "CommerceHall").Success.Should().BeTrue();
+
+        // Step 2: Build LibraryHall at (3,2) -> double synergy
+        var obj2 = engine.GetCurrentObjective(state);
+        obj2.StepId.Should().Be("build_second_hall");
+        obj2.StepNumber.Should().Be(2);
+        obj2.HighlightTileX.Should().Be(3);
+        obj2.HighlightTileY.Should().Be(2);
+        engine.BuildStructureOnTile(state, 3, 2, "LibraryHall").Success.Should().BeTrue();
+        var links = engine.EvaluateMountainBonuses(state).ActiveLinks;
+        links.Should().Contain(l => l.SynergyId == "syn_wenwu");
+        links.Should().Contain(l => l.SynergyId == "syn_sword_bamboo");
+
+        // Step 3: Auto-equip starter gear
+        var obj3 = engine.GetCurrentObjective(state);
+        obj3.StepId.Should().Be("equip_disciples");
+        obj3.StepNumber.Should().Be(3);
+        progSvc.AutoEquipAvailableItems(state).Success.Should().BeTrue();
+
+        // Step 4: Complete first mission
+        var obj4 = engine.GetCurrentObjective(state);
+        obj4.StepId.Should().Be("first_mission");
+        obj4.StepNumber.Should().Be(4);
+        var offer = state.World.MissionOffers.First();
+        var picks = state.Disciples.Take(5)
+            .Select((d, i) => new BattleSlotPick(d.Id, i < 2 ? 0 : 1, i < 2 ? i : i - 2))
+            .ToList();
+        engine.AutoResolveMission(state, offer.OfferId, formId, picks);
+
+        // Step 5: Advance first decade
+        var obj5 = engine.GetCurrentObjective(state);
+        obj5.StepId.Should().Be("advance_first_decade");
+        obj5.StepNumber.Should().Be(5);
+        engine.AdvanceDecade(state);
+
+        // Step 6: First realm breakthrough
+        var obj6 = engine.GetCurrentObjective(state);
+        obj6.StepId.Should().Be("first_breakthrough");
+        obj6.StepNumber.Should().Be(6);
+        var d0 = state.Disciples[0];
+        progSvc.CultivateRealm(state, d0.Id, 200);
+        progSvc.AttemptBreakthrough(state, d0.Id).Success.Should().BeTrue();
+
+        // Step 7: Crisis or ThirdRate
+        var obj7 = engine.GetCurrentObjective(state);
+        obj7.StepId.Should().Be("crisis_or_third_rate");
+        obj7.StepNumber.Should().Be(7);
+    }
 }

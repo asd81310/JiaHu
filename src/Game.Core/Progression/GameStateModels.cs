@@ -187,6 +187,7 @@ public sealed class WorldState
     public string? PendingQiyuEventId { get; set; }
     public List<string> SeenQiyuEventIds { get; set; } = [];
     public List<string> ChronicleLog { get; set; } = [];
+    public int CompletedMissionsCount { get; set; }
     public int NextIdCounter { get; set; } = 100;
 }
 

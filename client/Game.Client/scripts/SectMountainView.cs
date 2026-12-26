@@ -11,8 +11,9 @@ public partial class SectMountainView : Control
     private ConstructionCatalog _catalog = null!;
     private CampaignEngine _engine = null!;
     private GameState _state = null!;
-    private int _selectedX = 2;
+    private int _selectedX = 1;
     private int _selectedY = 1;
+    private (int X, int Y)? _recommendedTile;
 
     private SectGridCanvas _gridCanvas = null!;
     private Label _feedbackLabel = null!;
@@ -33,13 +34,34 @@ public partial class SectMountainView : Control
         _catalog = catalog;
         _engine = engine;
         _state = state;
+        ResetDefaultSelectedTile();
         RefreshAll();
     }
 
     public void BindState(GameState state)
     {
         _state = state;
+        ResetDefaultSelectedTile();
         RefreshAll();
+    }
+
+    public void SetRecommendedTile(int? x, int? y)
+    {
+        _recommendedTile = x is int rx && y is int ry ? (rx, ry) : null;
+        if (_state is not null && _catalog is not null && _gridCanvas is not null)
+        {
+            _gridCanvas.Bind(_catalog, _engine, _state, _selectedX, _selectedY, _recommendedTile);
+        }
+    }
+
+    private void ResetDefaultSelectedTile()
+    {
+        var t11 = _state.Sect.MountainGrid.GetTile(1, 1);
+        if (t11 is { Cleared: true, BuildingDefId: null })
+        {
+            _selectedX = 1;
+            _selectedY = 1;
+        }
     }
 
     private void BuildUi()
@@ -133,7 +155,7 @@ public partial class SectMountainView : Control
     public void RefreshAll()
     {
         if (_state is null || _catalog is null) return;
-        _gridCanvas.Bind(_catalog, _engine, _state, _selectedX, _selectedY);
+        _gridCanvas.Bind(_catalog, _engine, _state, _selectedX, _selectedY, _recommendedTile);
         RefreshInspector();
         RefreshSynergySummary();
     }
@@ -214,12 +236,19 @@ public partial class SectMountainView : Control
         _tileTitleLabel.Text = $"空地 ({tile.X},{tile.Y}) · {terrainName}";
         _tileHintLabel.Text = "可在此建造核心堂口（解鎖對應功能）或輔助設施（湊風水加成）。";
 
-        foreach (var def in _catalog.Buildings)
-        {
-            var builtCount = _state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id);
-            if (builtCount >= def.MaxCount) continue;
+        var buildCandidates = _catalog.Buildings
+            .Select(def => (
+                Def: def,
+                BuiltCount: _state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id),
+                PreviewSyns: _engine.PreviewBuildSynergies(_state, tile.X, tile.Y, def.Id)))
+            .Where(x => x.BuiltCount < x.Def.MaxCount)
+            .OrderByDescending(x => x.PreviewSyns.Count > 0)
+            .ThenByDescending(x => x.Def.IsCoreHall)
+            .ThenBy(x => x.Def.BuildSilverCost)
+            .ToList();
 
-            var previewSyns = _engine.PreviewBuildSynergies(_state, tile.X, tile.Y, def.Id);
+        foreach (var (def, builtCount, previewSyns) in buildCandidates)
+        {
             var card = new PanelContainer();
             card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 ThemeHelper.PanelAlt,

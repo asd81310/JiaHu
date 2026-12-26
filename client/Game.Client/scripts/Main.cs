@@ -49,6 +49,13 @@ public partial class Main : Control
     private Button _tabBuildBtn = null!;
     private Button _tabCultBtn = null!;
     private Button _tabWorldBtn = null!;
+    private PanelContainer _guideStripPanel = null!;
+    private Label _guideTitleLabel = null!;
+    private Label _guideReasonLabel = null!;
+    private Button _guideActionBtn = null!;
+    private Button _guideShowBtn = null!;
+    private bool _guideDismissed;
+    private int _currentTabIndex;
 
     private readonly Dictionary<(TeamSide Team, int Row, int Col), UnitCardView> _cardGrid = [];
     private readonly Dictionary<string, UnitCardView> _runtimeCardMap = [];
@@ -143,16 +150,20 @@ public partial class Main : Control
             _worldView.BindState(_gameState);
             ShowTitleOverlay(false);
 
-            // 2. Mountain Construction Grid (build Library/Commerce/Workshop to light up feng-shui lines!)
-            _campaignEngine.BuildStructureOnTile(_gameState, 2, 2, "LibraryHall");
-            _campaignEngine.BuildStructureOnTile(_gameState, 1, 1, "CommerceHall");
-            _campaignEngine.BuildStructureOnTile(_gameState, 1, 0, "WorkshopHall");
-            _campaignEngine.BuildStructureOnTile(_gameState, 2, 0, "MineShaft");
-            _campaignEngine.BuildStructureOnTile(_gameState, 0, 2, "InfirmaryHall");
+            // 2. Opening guided start (BEFORE building anything)
+            _guideDismissed = false;
             _mountainView.SelectTile(1, 1);
             SwitchTab(0);
             await WaitFramesAsync(8);
-            SaveScreenshot(Path.Combine(outDir, "02_sect_mountain_grid.png"));
+            SaveScreenshot(Path.Combine(outDir, "02_opening_guided_start.png"));
+
+            // 2a. Build CommerceHall (1,1) and LibraryHall (3,2) -> double feng-shui + Step 3/7
+            _campaignEngine.BuildStructureOnTile(_gameState, 1, 1, "CommerceHall");
+            _campaignEngine.BuildStructureOnTile(_gameState, 3, 2, "LibraryHall");
+            _mountainView.SelectTile(3, 2);
+            RefreshCampaignStateAcrossViews();
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "02b_sect_mountain_built.png"));
 
             // 2b. Sect Dashboard
             SwitchTab(1);
@@ -367,6 +378,14 @@ public partial class Main : Control
         tabBattleBtn.Pressed += () => SwitchTab(4);
         topBar.AddChild(tabBattleBtn);
 
+        _guideShowBtn = new Button { Text = "指引", Visible = false };
+        _guideShowBtn.Pressed += () =>
+        {
+            _guideDismissed = false;
+            RefreshGuideStrip();
+        };
+        topBar.AddChild(_guideShowBtn);
+
         var titleReturnBtn = new Button { Text = "回主選單" };
         titleReturnBtn.Pressed += () => ShowTitleOverlay(true);
         topBar.AddChild(titleReturnBtn);
@@ -383,6 +402,43 @@ public partial class Main : Control
         _campaignHeaderLabel.AddThemeFontSizeOverride("font_size", 13);
         _campaignHeaderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
         topBar.AddChild(_campaignHeaderLabel);
+
+        // Persistent Opening Guide Strip (visible on tabs 0-3 unless dismissed)
+        _guideStripPanel = new PanelContainer();
+        _guideStripPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#1B2823"), Color.FromHtml("#68D391"), 1, 8, 8));
+        outer.AddChild(_guideStripPanel);
+        var guideRow = new HBoxContainer();
+        guideRow.AddThemeConstantOverride("separation", 12);
+        _guideStripPanel.AddChild(guideRow);
+        var guideTextCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        guideTextCol.AddThemeConstantOverride("separation", 1);
+        guideRow.AddChild(guideTextCol);
+        _guideTitleLabel = new Label { Text = "" };
+        _guideTitleLabel.AddThemeFontSizeOverride("font_size", 14);
+        _guideTitleLabel.AddThemeColorOverride("font_color", Color.FromHtml("#68D391"));
+        guideTextCol.AddChild(_guideTitleLabel);
+        _guideReasonLabel = new Label { Text = "", ClipText = true };
+        _guideReasonLabel.AddThemeFontSizeOverride("font_size", 12);
+        _guideReasonLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
+        guideTextCol.AddChild(_guideReasonLabel);
+        _guideActionBtn = ThemeHelper.CreateAccentButton("前往 →", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
+        _guideActionBtn.Pressed += () =>
+        {
+            var obj = _campaignEngine.GetCurrentObjective(_gameState);
+            SwitchTab(obj.TargetTabIndex);
+            if (obj.TargetTabIndex == 0 && obj.HighlightTileX is int tx && obj.HighlightTileY is int ty)
+            {
+                _mountainView.SelectTile(tx, ty);
+            }
+        };
+        guideRow.AddChild(_guideActionBtn);
+        var guideHideBtn = new Button { Text = "收合" };
+        guideHideBtn.Pressed += () =>
+        {
+            _guideDismissed = true;
+            RefreshGuideStrip();
+        };
+        guideRow.AddChild(guideHideBtn);
 
         // Battle-only Sub-Toolbar (hidden on tabs 0-2)
         _battleToolbarPanel = new PanelContainer();
@@ -687,12 +743,15 @@ public partial class Main : Control
         _titleView.NewCampaignConfirmed += (sectName, originId) =>
         {
             _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId);
+            _guideDismissed = false;
             _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
             _cultivationView.BindState(_gameState);
             _worldView.BindState(_gameState);
+            _mountainView.SelectTile(1, 1);
             ShowTitleOverlay(false);
             SwitchTab(0);
+            RefreshCampaignHeader();
         };
         _titleView.ContinueRequested += () =>
         {
@@ -747,6 +806,7 @@ public partial class Main : Control
             _pauseBtn.Text = "繼續";
         }
 
+        _currentTabIndex = tabIndex;
         _mountainView.Visible = tabIndex == 0;
         _sectView.Visible = tabIndex == 1;
         _cultivationView.Visible = tabIndex == 2;
@@ -797,6 +857,21 @@ public partial class Main : Control
 
         var emptyCoreCount = _gameState.Sect.Halls.Values.Count(h => h.Level == 0);
         _tabBuildBtn.Text = emptyCoreCount > 0 ? $"1. 山門建設 ({emptyCoreCount}堂待建)" : "1. 山門建設";
+        RefreshGuideStrip();
+    }
+
+    private void RefreshGuideStrip()
+    {
+        if (_guideStripPanel is null || _campaignEngine is null || _gameState is null) return;
+        var obj = _campaignEngine.GetCurrentObjective(_gameState);
+        _guideTitleLabel.Text = obj.IsCompletedAll ? $"【掌門方針】{obj.Title}" : $"【開宗指引 {obj.StepNumber}/{obj.TotalSteps}】{obj.Title}";
+        _guideReasonLabel.Text = obj.Reason;
+        _guideActionBtn.Text = obj.ActionLabel;
+        _mountainView.SetRecommendedTile(obj.HighlightTileX, obj.HighlightTileY);
+
+        var showStrip = !_guideDismissed && _currentTabIndex != 4;
+        _guideStripPanel.Visible = showStrip;
+        _guideShowBtn.Visible = _guideDismissed && _currentTabIndex != 4;
     }
 
     private void SaveCampaign()
@@ -1309,9 +1384,7 @@ public partial class Main : Control
                     }
                     else if (_activeMission is not null && _activeCampaignPicks is not null)
                     {
-                        var outcome = _battleAdapter.ApplyOutcome(_gameState, _activeCampaignPicks, ended.Result, _activeMission.Reward, _activeMission.FactionId, _activeMission.IsLethal, new Random(ended.Result.Seed));
-                        _activeMission.Completed = true;
-                        _campaignEngine.UpdateSectTier(_gameState);
+                        var outcome = _campaignEngine.CompleteLiveMissionBattle(_gameState, _activeMission, _activeCampaignPicks, ended.Result);
                         campaignLines = outcome.SummaryLines;
                         isCampaignBattle = true;
                         _activeMission = null;
