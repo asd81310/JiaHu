@@ -34,6 +34,14 @@ public sealed record DecadeYieldPreview(
     int MonthlySynergyRepIfEnd,
     bool IsMonthEndNext);
 
+public sealed record FactionManualExchangeStatus(
+    int UnlockedCount,
+    int TotalCount,
+    string? NextManualId,
+    string? NextManualName,
+    bool CanExchange,
+    string? DisabledReason);
+
 public sealed record GuideObjective(
     string StepId,
     int StepNumber,
@@ -1124,6 +1132,55 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public string GetFormationDisplayName(string formationId) =>
+        battleCatalog.Formations.FirstOrDefault(f => f.Id == formationId)?.Name ?? formationId;
+
+    public string[] GetFactionManualPool(string factionId) =>
+        factionId switch
+        {
+            "fac_tang_clan" => ["act_tang_venom", "act_plague_rain", "int_venom_classic", "pas_venom_burst", "pas_venom_spread"],
+            "fac_shaolin_branch" => ["act_golden_bell", "act_heaven_shield", "int_diamond_sutra", "pas_shield_slam", "pas_bulwark_vow"],
+            "fac_imperial_guard" => ["act_finger_seal", "act_orchid_hand", "int_yiyang_classic", "pas_stun_execute", "pas_seal_breaker"],
+            "fac_blood_cult" => ["act_cold_palm", "act_soul_finger", "int_xuanming_sutra", "pas_internal_burst", "pas_qi_burn"],
+            "fac_qingcheng" => ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"],
+            "fac_five_peaks" => ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"],
+            "fac_iron_bandits" => ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"],
+            _ => battleCatalog.ActiveSkills.Select(x => x.Id)
+                .Concat(battleCatalog.InternalArts.Select(x => x.Id))
+                .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
+                .ToArray()
+        };
+
+    public FactionManualExchangeStatus GetFactionManualExchangeStatus(GameState state, string factionId)
+    {
+        const int silverCost = 100;
+        var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
+        if (fac is null)
+            return new FactionManualExchangeStatus(0, 0, null, null, false, "找不到指定門派。");
+
+        var pool = GetFactionManualPool(fac.Id);
+        var unlockedCount = pool.Count(id => state.Sect.UnlockedManualIds.Contains(id));
+        var totalCount = pool.Length;
+        var nextManualId = pool.FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+        string? nextManualName = null;
+        if (nextManualId is not null && progService.TryGetSkillInfo(nextManualId, out var resolvedName, out _))
+            nextManualName = resolvedName;
+
+        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "請先於「山門建設」建造【藏經閣】！");
+
+        if (fac.Relation < 30)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
+
+        if (nextManualId is null)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, null, null, false, $"【{fac.Name}】的招牌秘籍本門已悉數收錄！");
+
+        if (state.Sect.Resources.Silver < silverCost)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"銀兩不足（門派換藝需 {silverCost} 銀兩，目前 {state.Sect.Resources.Silver}）。");
+
+        return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, true, null);
+    }
+
     public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId)
     {
         if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
@@ -1138,20 +1195,7 @@ public sealed class CampaignEngine(
         if (state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"銀兩不足（門派換藝需 {silverCost} 銀兩）。");
 
-        string[] pool = fac.Id switch
-        {
-            "fac_tang_clan" => ["act_tang_venom", "act_plague_rain", "int_venom_classic", "pas_venom_burst", "pas_venom_spread"],
-            "fac_shaolin_branch" => ["act_golden_bell", "act_heaven_shield", "int_diamond_sutra", "pas_shield_slam", "pas_bulwark_vow"],
-            "fac_imperial_guard" => ["act_finger_seal", "act_orchid_hand", "int_yiyang_classic", "pas_stun_execute", "pas_seal_breaker"],
-            "fac_blood_cult" => ["act_cold_palm", "act_soul_finger", "int_xuanming_sutra", "pas_internal_burst", "pas_qi_burn"],
-            "fac_qingcheng" => ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"],
-            "fac_five_peaks" => ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"],
-            "fac_iron_bandits" => ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"],
-            _ => battleCatalog.ActiveSkills.Select(x => x.Id)
-                .Concat(battleCatalog.InternalArts.Select(x => x.Id))
-                .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
-                .ToArray()
-        };
+        var pool = GetFactionManualPool(fac.Id);
 
         var manualId = pool.FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
         if (manualId is null)

@@ -179,6 +179,7 @@ public partial class WorldFactionsView : Control
         _mapCanvas.Bind(_narrativeCatalog, _state, _selectedNodeId);
         RefreshSelectedNodePanel();
 
+        var hasAliveDisciples = _state.Disciples.Any(d => d.InjuryStatus != InjuryStatus.Dead);
         var squadPower = _state.Disciples
             .Where(d => d.InjuryStatus != InjuryStatus.Dead)
             .OrderByDescending(d => _progService.ComputeEffectiveStats(d).CombatPowerScore)
@@ -192,6 +193,8 @@ public partial class WorldFactionsView : Control
         {
             var isHighlighted = m.FactionId == _selectedNodeId;
             var facName = _state.World.Factions.FirstOrDefault(f => f.Id == m.FactionId)?.Name ?? "江湖勢力";
+            var enemyCount = m.EnemyTeam.Slots.Count;
+            var formationName = _engine.GetFormationDisplayName(m.EnemyTeam.FormationId);
             var diffBadge = squadPower >= m.RecommendedPower * 1.15 ? "[把握十足]"
                 : squadPower >= m.RecommendedPower * 0.85 ? "[勢均力敵]"
                 : "[高危警告]";
@@ -225,7 +228,7 @@ public partial class WorldFactionsView : Control
 
             var desc = new Label
             {
-                Text = $"勢力：{facName}  |  推薦戰力：{m.RecommendedPower}  |  獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹\n{m.Description}",
+                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹\n{m.Description}",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             desc.AddThemeFontSizeOverride("font_size", 12);
@@ -242,7 +245,12 @@ public partial class WorldFactionsView : Control
             playBtn.Pressed += () => PlayMissionRequested?.Invoke(captured);
             btns.AddChild(playBtn);
 
-            var autoBtn = new Button { Text = "一鍵戰報快算", Disabled = m.Completed };
+            var autoBtn = new Button
+            {
+                Text = "一鍵戰報快算",
+                Disabled = m.Completed || !hasAliveDisciples,
+                TooltipText = m.Completed ? "此委託已完成" : (!hasAliveDisciples ? "無存活可出戰弟子" : "使用主力弟子自動推演戰報")
+            };
             autoBtn.Pressed += () =>
             {
                 var picks = BuildDefaultAlivePicks();
@@ -278,11 +286,21 @@ public partial class WorldFactionsView : Control
         var fac = _state.World.Factions.FirstOrDefault(f => f.Id == _selectedNodeId);
         if (fac is null) return;
         var hasBranch = _state.World.Branches.Any(b => b.FactionId == fac.Id);
+        var manualStatus = _engine.GetFactionManualExchangeStatus(_state, fac.Id);
+        var silver = _state.Sect.Resources.Silver;
 
         _nodeTitleLabel.Text = $"{fac.Name} [{fac.Alignment} · {fac.StyleTag}]";
-        _nodeDescLabel.Text = $"關係：{fac.Relation}  |  勢力強度：{fac.Power}  |  {(hasBranch ? "★已設分舵（月進貢+95銀/+8聲望）" : "未設分舵")}\n{fac.Description}";
+        _nodeDescLabel.Text = $"關係：{fac.Relation}  |  勢力強度：{fac.Power}  |  招牌秘籍：已收錄 {manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門\n{(hasBranch ? "★已設分舵（月進貢+95銀/+8聲望）" : "未設分舵")}  |  {fac.Description}";
 
-        var giftBtn = new Button { Text = "贈禮交好 (120銀)" };
+        var canGift = silver >= 120;
+        var giftBtn = new Button
+        {
+            Text = "贈禮交好 (120銀)",
+            Disabled = !canGift,
+            TooltipText = canGift
+                ? $"消耗 120 銀兩，與【{fac.Name}】+18 關係"
+                : $"銀兩不足（需 120 銀兩，目前 {silver}）"
+        };
         giftBtn.Pressed += () =>
         {
             var r = _engine.GiftFaction(_state, fac.Id);
@@ -292,9 +310,13 @@ public partial class WorldFactionsView : Control
         };
         _nodeActionsRow.AddChild(giftBtn);
 
-        var exchangeBtn = ThemeHelper.CreateAccentButton("門派換藝 (100銀)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
-        exchangeBtn.Disabled = fac.Relation < 30;
-        exchangeBtn.TooltipText = fac.Relation < 30 ? $"需關係 ≥ 30（目前 {fac.Relation}）" : "消耗 100 銀兩交換該派招牌武學秘籍";
+        var allCollected = manualStatus.TotalCount > 0 && manualStatus.UnlockedCount >= manualStatus.TotalCount;
+        var exchangeLabel = allCollected ? "已悉數收錄" : "門派換藝 (100銀)";
+        var exchangeBtn = ThemeHelper.CreateAccentButton(exchangeLabel, ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
+        exchangeBtn.Disabled = !manualStatus.CanExchange;
+        exchangeBtn.TooltipText = manualStatus.CanExchange
+            ? $"消耗 100 銀兩交換【{fac.Name}】招牌秘籍" + (manualStatus.NextManualName is not null ? $"《{manualStatus.NextManualName}》" : "")
+            : (manualStatus.DisabledReason ?? "暫無法換藝");
         exchangeBtn.Pressed += () =>
         {
             var r = _engine.ExchangeManualWithFaction(_state, fac.Id);
@@ -304,7 +326,25 @@ public partial class WorldFactionsView : Control
         };
         _nodeActionsRow.AddChild(exchangeBtn);
 
-        var brBtn = new Button { Text = hasBranch ? "已有分舵" : "設立分舵 (300銀)", Disabled = hasBranch };
+        var meetsTierOrDefeated = _state.Sect.Tier >= SectTier.SecondRate || fac.Defeated;
+        var hasBranchSilver = silver >= 300;
+        var canBranch = !hasBranch && meetsTierOrDefeated && hasBranchSilver;
+        string branchTooltip;
+        if (hasBranch)
+            branchTooltip = $"已在【{fac.Name}】地界設有分舵（每月進貢 +95 銀兩、+8 聲望）";
+        else if (!meetsTierOrDefeated)
+            branchTooltip = "需達【二流門派】或先擊破該派，方可設立分舵";
+        else if (!hasBranchSilver)
+            branchTooltip = $"銀兩不足（設立分舵需 300 銀兩，目前 {silver}）";
+        else
+            branchTooltip = $"消耗 300 銀兩於【{fac.Name}】設立分舵（每月進貢 +95 銀兩、+8 聲望）";
+
+        var brBtn = new Button
+        {
+            Text = hasBranch ? "已有分舵" : "設立分舵 (300銀)",
+            Disabled = !canBranch,
+            TooltipText = branchTooltip
+        };
         brBtn.Pressed += () =>
         {
             var r = _engine.EstablishBranch(_state, fac.Id);

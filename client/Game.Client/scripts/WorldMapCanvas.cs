@@ -171,11 +171,45 @@ public partial class WorldMapCanvas : Control
             }
         }
 
-        // Bottom legend inside map canvas
-        const string legend = "●正道  ●魔道  ●邪道  ●朝廷  │  綠圈=可換藝(關係≥30)  金圈=有委託  ⚔委託  ★分舵";
+        // Bottom legend inside map canvas with faction-colored dots
         var lFont = GetThemeDefaultFont() ?? font;
-        var lSize = lFont.GetStringSize(legend, HorizontalAlignment.Center, -1, 11);
+        const int legendFontSize = 11;
+        var legendSegments = new (string Text, Color Color, bool HasDot, Color DotColor)[]
+        {
+            ("正道  ", ThemeHelper.TextMuted, true, ThemeHelper.PlayerAccent),
+            ("魔道  ", ThemeHelper.TextMuted, true, ThemeHelper.EnemyAccent),
+            ("邪道  ", ThemeHelper.TextMuted, true, Color.FromHtml("#D97757")),
+            ("朝廷  ", ThemeHelper.TextMuted, true, Color.FromHtml("#B794F4")),
+            ("│  綠圈=可換藝(關係≥30)  金圈=有委託  ⚔委託  ★分舵", ThemeHelper.TextMuted, false, Colors.Transparent)
+        };
+
+        const float dotRadius = 4f;
+        const float dotGap = 4f;
+        float totalWidth = 0f;
+        var segWidths = new float[legendSegments.Length];
+        for (var i = 0; i < legendSegments.Length; i++)
+        {
+            var seg = legendSegments[i];
+            var textW = lFont.GetStringSize(seg.Text, HorizontalAlignment.Left, -1, legendFontSize).X;
+            var w = textW + (seg.HasDot ? dotRadius * 2f + dotGap : 0f);
+            segWidths[i] = w;
+            totalWidth += w;
+        }
+
         DrawRect(new Rect2(14, Size.Y - 34, Size.X - 28, 22), new Color(0.06f, 0.08f, 0.11f, 0.80f));
-        DrawString(lFont, new Vector2((Size.X - lSize.X) * 0.5f, Size.Y - 19), legend, HorizontalAlignment.Left, -1, 11, ThemeHelper.TextMuted);
+        var cursorX = (Size.X - totalWidth) * 0.5f;
+        const float baselineOffset = 19f;
+        const float dotCenterOffset = 23f;
+        for (var i = 0; i < legendSegments.Length; i++)
+        {
+            var seg = legendSegments[i];
+            if (seg.HasDot)
+            {
+                DrawCircle(new Vector2(cursorX + dotRadius, Size.Y - dotCenterOffset), dotRadius, seg.DotColor);
+                cursorX += dotRadius * 2f + dotGap;
+            }
+            DrawString(lFont, new Vector2(cursorX, Size.Y - baselineOffset), seg.Text, HorizontalAlignment.Left, -1, legendFontSize, seg.Color);
+            cursorX += lFont.GetStringSize(seg.Text, HorizontalAlignment.Left, -1, legendFontSize).X;
+        }
     }
 }

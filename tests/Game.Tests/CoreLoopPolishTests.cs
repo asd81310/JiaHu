@@ -378,4 +378,74 @@ public class CoreLoopPolishTests
 
         CampaignEngine.GetEquipmentCraftCost(ItemRarity.Legendary).Should().Be((420, 28));
     }
+
+    [Fact]
+    public void GetFactionManualExchangeStatus_ShouldEnforcePrerequisitesAndTrackProgress()
+    {
+        var (engine, _, _, state, _) = CreateFixture();
+        const string factionId = "fac_tang_clan";
+        var fac = state.World.Factions.First(f => f.Id == factionId);
+        var pool = engine.GetFactionManualPool(factionId);
+        pool.Should().NotBeEmpty();
+
+        // 1. Missing LibraryHall
+        state.Sect.Halls["LibraryHall"].Level = 0;
+        fac.Relation = 40;
+        state.Sect.Resources.Silver = 500;
+        var noLib = engine.GetFactionManualExchangeStatus(state, factionId);
+        noLib.CanExchange.Should().BeFalse();
+        noLib.TotalCount.Should().Be(pool.Length);
+        noLib.DisabledReason.Should().Contain("藏經閣");
+
+        // 2. Relation < 30
+        state.Sect.Halls["LibraryHall"].Level = 1;
+        fac.Relation = 10;
+        var lowRel = engine.GetFactionManualExchangeStatus(state, factionId);
+        lowRel.CanExchange.Should().BeFalse();
+        lowRel.DisabledReason.Should().Contain("關係不足");
+
+        // 3. Insufficient silver (< 100)
+        fac.Relation = 40;
+        state.Sect.Resources.Silver = 50;
+        var lowSilver = engine.GetFactionManualExchangeStatus(state, factionId);
+        lowSilver.CanExchange.Should().BeFalse();
+        lowSilver.DisabledReason.Should().Contain("銀兩不足");
+
+        // 4. Unlocked count progression after ExchangeManualWithFaction
+        state.Sect.Resources.Silver = 1000;
+        var before = engine.GetFactionManualExchangeStatus(state, factionId);
+        before.CanExchange.Should().BeTrue();
+        before.NextManualId.Should().NotBeNullOrWhiteSpace();
+        before.NextManualName.Should().NotBeNullOrWhiteSpace();
+
+        var exRes = engine.ExchangeManualWithFaction(state, factionId);
+        exRes.Success.Should().BeTrue();
+
+        var afterOne = engine.GetFactionManualExchangeStatus(state, factionId);
+        afterOne.UnlockedCount.Should().Be(before.UnlockedCount + 1);
+        afterOne.TotalCount.Should().Be(pool.Length);
+
+        // 5. All manuals collected
+        foreach (var id in pool)
+        {
+            state.Sect.UnlockedManualIds.Add(id);
+        }
+        var done = engine.GetFactionManualExchangeStatus(state, factionId);
+        done.UnlockedCount.Should().Be(pool.Length);
+        done.TotalCount.Should().Be(pool.Length);
+        done.NextManualId.Should().BeNull();
+        done.CanExchange.Should().BeFalse();
+        done.DisabledReason.Should().Contain("悉數收錄");
+    }
+
+    [Fact]
+    public void GetFormationDisplayName_ShouldReturnCatalogNameOrFallbackToId()
+    {
+        var battleCat = TestCatalogFixture.Load();
+        var (engine, _, _, _, firstFormationId) = CreateFixture();
+        var expectedName = battleCat.Formations.First(f => f.Id == firstFormationId).Name;
+
+        engine.GetFormationDisplayName(firstFormationId).Should().Be(expectedName);
+        engine.GetFormationDisplayName("frm_unknown_xyz").Should().Be("frm_unknown_xyz");
+    }
 }
