@@ -153,16 +153,23 @@ public partial class Main : Control
         {
             Directory.CreateDirectory(outDir);
 
-            // 1. Title & Creation
+            // 1. Title & 3-Step Creation
             ShowTitleOverlay(true);
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "00_title_screen.png"));
-            _titleView.ShowCreation();
+            _titleView.ShowCreationStep(0);
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "01_title_and_creation.png"));
+            _titleView.ShowCreationStep(1);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "01b_creation_talents.png"));
+            _titleView.ShowCreationStep(2);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "01c_creation_disciples.png"));
 
-            // Start campaign with Origin + 2 Sect Talents
-            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, "青嵐劍派", "ori_orthodox", 20261226, ["tal_sword_qi", "tal_merchant_vein"]);
+            // Start campaign with Origin + 2 Sect Talents + 5 drafted starter disciples
+            var qaDraft = _campaignEngine.GenerateStarterDisciplePool(20261226).Take(CampaignEngine.StarterDraftPickCount).ToList();
+            _gameState = _campaignEngine.CreateNewCampaignCustom(_narrativeCatalog, "青嵐劍派", "ori_orthodox", ["tal_sword_qi", "tal_merchant_vein"], qaDraft, 20261226);
             _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
             _cultivationView.BindState(_gameState);
@@ -915,12 +922,12 @@ public partial class Main : Control
         };
         AddChild(_endingModal);
 
-        // Slice 5: Title & Origin Creation View
+        // Slice 5: Title & 3-Step Origin/Talent/Disciple Creation View
         _titleView = new TitleAndCreationView { ZIndex = 70 };
-        _titleView.NewCampaignConfirmed += (sectName, originId, talentIds) =>
+        _titleView.NewCampaignConfirmed += (sectName, originId, talentIds, draftedDisciples) =>
         {
             _endingShown = false;
-            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId, selectedTalentIds: talentIds);
+            _gameState = _campaignEngine.CreateNewCampaignCustom(_narrativeCatalog, sectName, originId, talentIds, draftedDisciples);
             _guideDismissed = false;
             _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
@@ -946,7 +953,7 @@ public partial class Main : Control
             SwitchTab(4);
         };
         AddChild(_titleView);
-        _titleView.Initialize(_narrativeCatalog, File.Exists(GetSavePath()), TryGetSaveSummary());
+        _titleView.Initialize(_narrativeCatalog, _campaignEngine, _progCatalog, File.Exists(GetSavePath()), TryGetSaveSummary());
 
         SetCommanderButtonsEnabled(false);
         RefreshCampaignHeader();

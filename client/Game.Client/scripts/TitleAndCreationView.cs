@@ -1,11 +1,13 @@
 using Godot;
 using JiaHu.Core.Campaign;
+using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
 public partial class TitleAndCreationView : Control
 {
-    public event Action<string, string, IReadOnlyList<string>>? NewCampaignConfirmed;
+    public event Action<string, string, IReadOnlyList<string>, IReadOnlyList<DiscipleState>?>? NewCampaignConfirmed;
     public event Action? ContinueRequested;
     public event Action? SandboxRequested;
 
@@ -33,16 +35,40 @@ public partial class TitleAndCreationView : Control
     private readonly EmberSpec[] _embers = GenerateEmbers();
 
     private NarrativeCatalog _narrativeCatalog = null!;
+    private CampaignEngine? _campaignEngine;
+    private ProgressionCatalog? _progCatalog;
+
     private VBoxContainer _titleBox = null!;
     private VBoxContainer _creationBox = null!;
+    private HBoxContainer _stepStrip = null!;
+    private VBoxContainer _stepOriginBox = null!;
+    private VBoxContainer _stepTalentBox = null!;
+    private VBoxContainer _stepDiscipleBox = null!;
+
     private Button _continueBtn = null!;
     private LineEdit _sectNameInput = null!;
     private HBoxContainer _originCardsRow = null!;
+    private Button _nextToTalentBtn = null!;
+
+    private Label _originReminderLabel = null!;
     private GridContainer _talentGrid = null!;
     private Label _talentCounterLabel = null!;
+    private Button _nextToDiscipleBtn = null!;
+
+    private PanelContainer _discipleCounterPill = null!;
+    private Label _discipleCounterLabel = null!;
+    private PanelContainer _roleSummaryPill = null!;
+    private Label _roleSummaryLabel = null!;
+    private GridContainer _discipleGrid = null!;
     private Button _confirmBtn = null!;
+
+    private int _currentStep;
+    private int _draftSeed = 20261226;
     private string _selectedOriginId = "ori_orthodox";
     private readonly List<string> _selectedTalentIds = [];
+    private List<DiscipleState> _draftPool = [];
+    private readonly HashSet<string> _selectedDiscipleIds = new(StringComparer.Ordinal);
+    private Tween? _counterPulseTween;
     private float _animTime;
 
     private static StarSpec[] GenerateStars()
@@ -94,6 +120,16 @@ public partial class TitleAndCreationView : Control
         QueueRedraw();
     }
 
+    public void SetCampaignEngine(CampaignEngine engine, ProgressionCatalog progCatalog)
+    {
+        _campaignEngine = engine;
+        _progCatalog = progCatalog;
+        if (_draftPool.Count == 0)
+        {
+            RegenerateDraftPool(_draftSeed);
+        }
+    }
+
     public void Initialize(NarrativeCatalog narrativeCatalog, bool hasSaveFile, string? saveSummary = null)
     {
         _narrativeCatalog = narrativeCatalog;
@@ -105,9 +141,29 @@ public partial class TitleAndCreationView : Control
         }
         SetHasSaveFile(hasSaveFile, saveSummary);
         ShowTitle();
+        RebuildStepStrip();
         RebuildOriginCards();
         RebuildTalentCards();
+        if (_campaignEngine is not null && _draftPool.Count == 0)
+        {
+            RegenerateDraftPool(_draftSeed);
+        }
         QueueRedraw();
+    }
+
+    public void Initialize(
+        NarrativeCatalog narrativeCatalog,
+        CampaignEngine campaignEngine,
+        ProgressionCatalog progCatalog,
+        bool hasSaveFile,
+        string? saveSummary = null)
+    {
+        _campaignEngine = campaignEngine;
+        _progCatalog = progCatalog;
+        _draftSeed = 20261226;
+        _draftPool.Clear();
+        _selectedDiscipleIds.Clear();
+        Initialize(narrativeCatalog, hasSaveFile, saveSummary);
     }
 
     public void SetHasSaveFile(bool hasSave, string? saveSummary = null)
@@ -119,18 +175,57 @@ public partial class TitleAndCreationView : Control
             : "繼續江湖（讀取存檔）";
     }
 
-    public void ShowCreation()
+    public void ShowCreation() => ShowCreationStep(0);
+
+    public void ShowCreationStep(int step)
     {
+        _currentStep = Math.Clamp(step, 0, 2);
         _titleBox.Visible = false;
         _creationBox.Visible = true;
-        RebuildOriginCards();
-        RebuildTalentCards();
+        _stepOriginBox.Visible = _currentStep == 0;
+        _stepTalentBox.Visible = _currentStep == 1;
+        _stepDiscipleBox.Visible = _currentStep == 2;
+
+        RebuildStepStrip();
+        if (_currentStep == 0)
+        {
+            RebuildOriginCards();
+        }
+        else if (_currentStep == 1)
+        {
+            UpdateOriginReminder();
+            RebuildTalentCards();
+        }
+        else
+        {
+            if (_draftPool.Count == 0 && _campaignEngine is not null)
+            {
+                RegenerateDraftPool(_draftSeed);
+            }
+            else
+            {
+                RebuildDiscipleCards();
+            }
+        }
     }
 
     public void ShowTitle()
     {
         _titleBox.Visible = true;
         _creationBox.Visible = false;
+    }
+
+    private void RegenerateDraftPool(int seed)
+    {
+        if (_campaignEngine is null) return;
+        _draftSeed = seed;
+        _draftPool = _campaignEngine.GenerateStarterDisciplePool(seed, CampaignEngine.StarterDraftPoolSize).ToList();
+        _selectedDiscipleIds.Clear();
+        foreach (var d in _draftPool.Take(CampaignEngine.StarterDraftPickCount))
+        {
+            _selectedDiscipleIds.Add(d.Id);
+        }
+        RebuildDiscipleCards();
     }
 
     public override void _Draw()
@@ -164,7 +259,6 @@ public partial class TitleAndCreationView : Control
             DrawRect(new Rect2(0, i * (h / bands), w, bandH), c);
         }
 
-        // Faint twilight atmospheric wash near the mountain horizon
         var glowBase = new Color(0.28f, 0.36f, 0.46f, 0.0f);
         var glowPeak = new Color(0.32f, 0.40f, 0.50f, 0.09f);
         const int glowStrips = 10;
@@ -196,7 +290,6 @@ public partial class TitleAndCreationView : Control
         var breathe = 1f + 0.03f * MathF.Sin(_animTime * 0.65f);
         var haloColor = new Color(0.92f, 0.84f, 0.64f, 1f);
 
-        // Soft 16-step radial halo with smooth quadratic falloff
         const int haloRings = 16;
         for (var i = haloRings; i >= 1; i--)
         {
@@ -206,13 +299,11 @@ public partial class TitleAndCreationView : Control
             DrawCircle(center, radius, new Color(haloColor.R, haloColor.G, haloColor.B, alpha));
         }
 
-        // Crisp pale ivory moon disk with subtle warm inner tint
         DrawCircle(center, 41f, new Color(0.95f, 0.90f, 0.76f, 0.92f));
         DrawCircle(center + new Vector2(-3f, -2f), 36f, new Color(0.98f, 0.95f, 0.86f, 0.55f));
         DrawCircle(center + new Vector2(9f, 7f), 14f, new Color(0.85f, 0.79f, 0.66f, 0.14f));
         DrawCircle(center + new Vector2(-10f, 10f), 9f, new Color(0.84f, 0.78f, 0.66f, 0.12f));
 
-        // Faint drifting cloud wisps crossing lower edge of moon
         var drift1 = MathF.Sin(_animTime * 0.18f) * 26f;
         var drift2 = MathF.Sin(_animTime * 0.13f + 1.8f) * 32f;
         DrawMistEllipse(new Vector2(center.X - 24f + drift1, center.Y + 28f), 74f, 8f, new Color(0.11f, 0.15f, 0.21f, 0.26f));
@@ -249,7 +340,6 @@ public partial class TitleAndCreationView : Control
 
     private void DrawLayeredMountains(float w, float h)
     {
-        // Layer 1: Distant cool blue-grey peaks
         Vector2[] farRidge =
         [
             new(0, h * 0.66f),
@@ -265,10 +355,8 @@ public partial class TitleAndCreationView : Control
         DrawMountainPoly(farRidge, h, Color.FromHtml("#18212E"));
         DrawPolyline(farRidge, new Color(0.42f, 0.52f, 0.66f, 0.16f), 1.5f);
 
-        // Mist ribbon separating far and mid peaks
         DrawMistRibbon(w, h * 0.60f, h * 0.11f, 0.10f, 0.4f);
 
-        // Layer 2: Mid-range ink peaks with lighter ridge highlight
         Vector2[] midRidge =
         [
             new(0, h * 0.72f),
@@ -284,10 +372,8 @@ public partial class TitleAndCreationView : Control
         DrawMountainPoly(midRidge, h, Color.FromHtml("#131A24"));
         DrawPolyline(midRidge, new Color(0.55f, 0.63f, 0.74f, 0.14f), 1.6f);
 
-        // Mist ribbon separating mid and foreground peaks
         DrawMistRibbon(w, h * 0.73f, h * 0.09f, 0.07f, 2.2f);
 
-        // Layer 3: Darker foreground ink peaks
         Vector2[] nearRidge =
         [
             new(0, h * 0.80f),
@@ -338,13 +424,11 @@ public partial class TitleAndCreationView : Control
         DrawRect(new Rect2(pad, pad, w - pad * 2, h - pad * 2), outer, filled: false, width: 1.5f);
         DrawRect(new Rect2(pad2, pad2, w - pad2 * 2, h - pad2 * 2), inner, filled: false, width: 1f);
 
-        // Traditional L-shaped double-line corner brackets at all 4 corners
         DrawCornerBracket(new Vector2(pad, pad), 1f, 1f, bright);
         DrawCornerBracket(new Vector2(w - pad, pad), -1f, 1f, bright);
         DrawCornerBracket(new Vector2(pad, h - pad), 1f, -1f, bright);
         DrawCornerBracket(new Vector2(w - pad, h - pad), -1f, -1f, bright);
 
-        // Procedural vermilion seal stamp (朱印) at bottom-right inside frame
         var sealSize = 46f;
         var sealPos = new Vector2(w - pad2 - sealSize - 18f, h - pad2 - sealSize - 16f);
         var sealRect = new Rect2(sealPos, new Vector2(sealSize, sealSize));
@@ -371,16 +455,13 @@ public partial class TitleAndCreationView : Control
         const float innerOffset = 10f;
         const float innerLen = 22f;
 
-        // Outer L
         DrawLine(corner, corner + new Vector2(dx * outerLen, 0), color, 2.5f);
         DrawLine(corner, corner + new Vector2(0, dy * outerLen), color, 2.5f);
 
-        // Inner L
         var innerStart = corner + new Vector2(dx * innerOffset, dy * innerOffset);
         DrawLine(innerStart, innerStart + new Vector2(dx * innerLen, 0), new Color(color.R, color.G, color.B, color.A * 0.78f), 1.5f);
         DrawLine(innerStart, innerStart + new Vector2(0, dy * innerLen), new Color(color.R, color.G, color.B, color.A * 0.78f), 1.5f);
 
-        // Small decorative square dot in corner pocket
         DrawRect(new Rect2(corner + new Vector2(dx * 5f - 2f, dy * 5f - 2f), new Vector2(4f, 4f)), color, filled: true);
     }
 
@@ -394,7 +475,7 @@ public partial class TitleAndCreationView : Control
         };
         AddChild(center);
 
-        // Title view with subtle translucent ink backdrop plate
+        // Title view
         var titlePlate = new PanelContainer { CustomMinimumSize = new Vector2(540, 0) };
         titlePlate.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
             new Color(0.06f, 0.08f, 0.12f, 0.48f),
@@ -413,7 +494,6 @@ public partial class TitleAndCreationView : Control
         _titleBox.AddChild(titleLbl);
 
         _titleBox.AddChild(CreateDividedHeading("開宗立派 · 標籤武學 · 陣法演武", 17, ThemeHelper.TextMuted, 0.42f));
-
         _titleBox.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) });
 
         var newBtn = ThemeHelper.CreateAccentButton("開宗立派（新遊戲）", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 20);
@@ -433,70 +513,24 @@ public partial class TitleAndCreationView : Control
         sandboxBtn.Pressed += () => SandboxRequested?.Invoke();
         _titleBox.AddChild(sandboxBtn);
 
-        // Bind visibility toggle to plate
         _titleBox.VisibilityChanged += () => titlePlate.Visible = _titleBox.Visible;
 
-        // Creation view
-        _creationBox = new VBoxContainer { Visible = false, CustomMinimumSize = new Vector2(1080, 0) };
-        _creationBox.AddThemeConstantOverride("separation", 10);
+        // 3-step Creation Wizard
+        _creationBox = new VBoxContainer { Visible = false, CustomMinimumSize = new Vector2(1140, 0) };
+        _creationBox.AddThemeConstantOverride("separation", 12);
         center.AddChild(_creationBox);
 
-        _creationBox.AddChild(CreateDividedHeading("開宗立派 · 擇定淵源與天賦", 28, ThemeHelper.GoldAccent, 0.36f, outline: true));
+        _creationBox.AddChild(CreateDividedHeading("開宗立派 · 三步儀軌", 26, ThemeHelper.GoldAccent, 0.36f, outline: true));
 
-        var nameRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        nameRow.AddThemeConstantOverride("separation", 12);
-        _creationBox.AddChild(nameRow);
-        var nameLbl = new Label { Text = "宗門名號：" };
-        nameLbl.AddThemeFontSizeOverride("font_size", 16);
-        nameRow.AddChild(nameLbl);
-        _sectNameInput = new LineEdit { Text = "青嵐劍派", CustomMinimumSize = new Vector2(280, 36) };
-        _sectNameInput.AddThemeFontSizeOverride("font_size", 16);
-        nameRow.AddChild(_sectNameInput);
+        _stepStrip = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        _stepStrip.AddThemeConstantOverride("separation", 10);
+        _creationBox.AddChild(_stepStrip);
 
-        _originCardsRow = new HBoxContainer();
-        _originCardsRow.AddThemeConstantOverride("separation", 14);
-        _creationBox.AddChild(_originCardsRow);
+        BuildStep1Origin();
+        BuildStep2Talents();
+        BuildStep3Disciples();
 
-        // Talent section header + live counter pill
-        var talentHeaderRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        talentHeaderRow.AddThemeConstantOverride("separation", 12);
-        var talentLineCol = new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.30f);
-        talentHeaderRow.AddChild(new ColorRect { Color = talentLineCol, CustomMinimumSize = new Vector2(42, 1), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-        var talentTitleLbl = new Label { Text = "開山天賦 · 擇定兩項" };
-        talentTitleLbl.AddThemeFontSizeOverride("font_size", 18);
-        talentTitleLbl.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        talentHeaderRow.AddChild(talentTitleLbl);
-
-        var counterPill = new PanelContainer();
-        counterPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2E2615"), ThemeHelper.GoldAccent, 1, 6, 4));
-        _talentCounterLabel = new Label { Text = $"已選 0/{CampaignEngine.MaxSelectedTalents}" };
-        _talentCounterLabel.AddThemeFontSizeOverride("font_size", 13);
-        _talentCounterLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        counterPill.AddChild(_talentCounterLabel);
-        talentHeaderRow.AddChild(counterPill);
-        talentHeaderRow.AddChild(new ColorRect { Color = talentLineCol, CustomMinimumSize = new Vector2(42, 1), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-        _creationBox.AddChild(talentHeaderRow);
-
-        _talentGrid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _talentGrid.AddThemeConstantOverride("h_separation", 10);
-        _talentGrid.AddThemeConstantOverride("v_separation", 8);
-        _creationBox.AddChild(_talentGrid);
-
-        var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        btnRow.AddThemeConstantOverride("separation", 16);
-        _creationBox.AddChild(btnRow);
-
-        var backBtn = new Button { Text = "返回標題", CustomMinimumSize = new Vector2(150, 42), MouseDefaultCursorShape = CursorShape.PointingHand };
-        backBtn.Pressed += ShowTitle;
-        btnRow.AddChild(backBtn);
-
-        _confirmBtn = ThemeHelper.CreateAccentButton("踏入江湖！", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 18);
-        _confirmBtn.CustomMinimumSize = new Vector2(210, 42);
-        _confirmBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
-        _confirmBtn.Pressed += () => NewCampaignConfirmed?.Invoke(_sectNameInput.Text, _selectedOriginId, [.. _selectedTalentIds]);
-        btnRow.AddChild(_confirmBtn);
-
-        // Subtle footer version/theme label anchored near bottom center
+        // Subtle footer
         var footer = new Label
         {
             Text = "水墨宗門 × 陣法演武",
@@ -505,12 +539,232 @@ public partial class TitleAndCreationView : Control
             AnchorTop = 1,
             AnchorBottom = 1,
             AnchorRight = 1,
-            OffsetTop = -62,
-            OffsetBottom = -36
+            OffsetTop = -56,
+            OffsetBottom = -30
         };
         footer.AddThemeFontSizeOverride("font_size", 13);
         footer.AddThemeColorOverride("font_color", new Color(ThemeHelper.TextMuted.R, ThemeHelper.TextMuted.G, ThemeHelper.TextMuted.B, 0.72f));
         AddChild(footer);
+    }
+
+    private void BuildStep1Origin()
+    {
+        _stepOriginBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _stepOriginBox.AddThemeConstantOverride("separation", 14);
+        _creationBox.AddChild(_stepOriginBox);
+
+        var nameRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        nameRow.AddThemeConstantOverride("separation", 12);
+        _stepOriginBox.AddChild(nameRow);
+        var nameLbl = new Label { Text = "宗門名號：" };
+        nameLbl.AddThemeFontSizeOverride("font_size", 17);
+        nameRow.AddChild(nameLbl);
+        _sectNameInput = new LineEdit { Text = "青嵐劍派", CustomMinimumSize = new Vector2(300, 40) };
+        _sectNameInput.AddThemeFontSizeOverride("font_size", 17);
+        nameRow.AddChild(_sectNameInput);
+
+        _originCardsRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _originCardsRow.AddThemeConstantOverride("separation", 16);
+        _stepOriginBox.AddChild(_originCardsRow);
+
+        var hintLbl = new Label
+        {
+            Text = "擇定宗門淵源將影響開局資源、藏經閣起點與正邪門派關係；下一步將挑選兩項開派天賦。",
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        hintLbl.AddThemeFontSizeOverride("font_size", 13);
+        hintLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        _stepOriginBox.AddChild(hintLbl);
+
+        var footer = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        footer.AddThemeConstantOverride("separation", 18);
+        _stepOriginBox.AddChild(footer);
+
+        var backBtn = new Button { Text = "返回標題", CustomMinimumSize = new Vector2(150, 44), MouseDefaultCursorShape = CursorShape.PointingHand };
+        backBtn.AddThemeFontSizeOverride("font_size", 15);
+        backBtn.Pressed += ShowTitle;
+        footer.AddChild(backBtn);
+
+        _nextToTalentBtn = ThemeHelper.CreateAccentButton("下一步：開派天賦 →", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 17);
+        _nextToTalentBtn.CustomMinimumSize = new Vector2(230, 44);
+        _nextToTalentBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _nextToTalentBtn.Pressed += () => ShowCreationStep(1);
+        footer.AddChild(_nextToTalentBtn);
+    }
+
+    private void BuildStep2Talents()
+    {
+        _stepTalentBox = new VBoxContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _stepTalentBox.AddThemeConstantOverride("separation", 12);
+        _creationBox.AddChild(_stepTalentBox);
+
+        var headerRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        headerRow.AddThemeConstantOverride("separation", 14);
+        _stepTalentBox.AddChild(headerRow);
+
+        var reminderPill = new PanelContainer();
+        reminderPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#141B25"), ThemeHelper.BorderSubtle, 1, 6, 6));
+        _originReminderLabel = new Label { Text = "已選淵源：—" };
+        _originReminderLabel.AddThemeFontSizeOverride("font_size", 13);
+        _originReminderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
+        reminderPill.AddChild(_originReminderLabel);
+        headerRow.AddChild(reminderPill);
+
+        var titleLbl = new Label { Text = "擇定兩項開派天賦" };
+        titleLbl.AddThemeFontSizeOverride("font_size", 18);
+        titleLbl.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        headerRow.AddChild(titleLbl);
+
+        var counterPill = new PanelContainer();
+        counterPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2E2615"), ThemeHelper.GoldAccent, 1, 6, 5));
+        _talentCounterLabel = new Label { Text = $"已選 0/{CampaignEngine.MaxSelectedTalents}" };
+        _talentCounterLabel.AddThemeFontSizeOverride("font_size", 14);
+        _talentCounterLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        counterPill.AddChild(_talentCounterLabel);
+        headerRow.AddChild(counterPill);
+
+        _talentGrid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _talentGrid.AddThemeConstantOverride("h_separation", 12);
+        _talentGrid.AddThemeConstantOverride("v_separation", 10);
+        _stepTalentBox.AddChild(_talentGrid);
+
+        var footer = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        footer.AddThemeConstantOverride("separation", 18);
+        _stepTalentBox.AddChild(footer);
+
+        var backBtn = new Button { Text = "← 上一步：宗門淵源", CustomMinimumSize = new Vector2(200, 44), MouseDefaultCursorShape = CursorShape.PointingHand };
+        backBtn.AddThemeFontSizeOverride("font_size", 15);
+        backBtn.Pressed += () => ShowCreationStep(0);
+        footer.AddChild(backBtn);
+
+        _nextToDiscipleBtn = ThemeHelper.CreateAccentButton("下一步：挑選弟子 →", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 17);
+        _nextToDiscipleBtn.CustomMinimumSize = new Vector2(230, 44);
+        _nextToDiscipleBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _nextToDiscipleBtn.Pressed += () => ShowCreationStep(2);
+        footer.AddChild(_nextToDiscipleBtn);
+    }
+
+    private void BuildStep3Disciples()
+    {
+        _stepDiscipleBox = new VBoxContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _stepDiscipleBox.AddThemeConstantOverride("separation", 10);
+        _creationBox.AddChild(_stepDiscipleBox);
+
+        var headerRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        headerRow.AddThemeConstantOverride("separation", 12);
+        _stepDiscipleBox.AddChild(headerRow);
+
+        _discipleCounterPill = new PanelContainer();
+        _discipleCounterPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2E2615"), ThemeHelper.GoldAccent, 1, 6, 6));
+        _discipleCounterLabel = new Label { Text = $"已選 0/{CampaignEngine.StarterDraftPickCount}" };
+        _discipleCounterLabel.AddThemeFontSizeOverride("font_size", 14);
+        _discipleCounterLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        _discipleCounterPill.AddChild(_discipleCounterLabel);
+        headerRow.AddChild(_discipleCounterPill);
+
+        _roleSummaryPill = new PanelContainer();
+        _roleSummaryPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#141B25"), ThemeHelper.BorderSubtle, 1, 6, 6));
+        _roleSummaryLabel = new Label { Text = "前排護衛 0 · 強攻輸出 0 · 靈動刺客 0 · 策應輔助 0" };
+        _roleSummaryLabel.AddThemeFontSizeOverride("font_size", 13);
+        _roleSummaryLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
+        _roleSummaryPill.AddChild(_roleSummaryLabel);
+        headerRow.AddChild(_roleSummaryPill);
+
+        var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        headerRow.AddChild(spacer);
+
+        var rerollBtn = ThemeHelper.CreateAccentButton("重尋英才 (刷新候選)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        rerollBtn.CustomMinimumSize = new Vector2(190, 36);
+        rerollBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        rerollBtn.Pressed += () => RegenerateDraftPool(_draftSeed + 7919);
+        headerRow.AddChild(rerollBtn);
+
+        _discipleGrid = new GridContainer { Columns = 4, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _discipleGrid.AddThemeConstantOverride("h_separation", 10);
+        _discipleGrid.AddThemeConstantOverride("v_separation", 10);
+        _stepDiscipleBox.AddChild(_discipleGrid);
+
+        var footer = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        footer.AddThemeConstantOverride("separation", 18);
+        _stepDiscipleBox.AddChild(footer);
+
+        var backBtn = new Button { Text = "← 上一步：開派天賦", CustomMinimumSize = new Vector2(200, 44), MouseDefaultCursorShape = CursorShape.PointingHand };
+        backBtn.AddThemeFontSizeOverride("font_size", 15);
+        backBtn.Pressed += () => ShowCreationStep(1);
+        footer.AddChild(backBtn);
+
+        _confirmBtn = ThemeHelper.CreateAccentButton("踏入江湖！", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 18);
+        _confirmBtn.CustomMinimumSize = new Vector2(220, 44);
+        _confirmBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _confirmBtn.Pressed += () =>
+        {
+            var picked = _draftPool.Where(d => _selectedDiscipleIds.Contains(d.Id)).ToList();
+            NewCampaignConfirmed?.Invoke(
+                _sectNameInput.Text,
+                _selectedOriginId,
+                [.. _selectedTalentIds],
+                picked.Count > 0 ? picked : null);
+        };
+        footer.AddChild(_confirmBtn);
+    }
+
+    private void RebuildStepStrip()
+    {
+        if (_stepStrip is null) return;
+        foreach (var child in _stepStrip.GetChildren())
+        {
+            _stepStrip.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        string[] labels = ["1. 宗門淵源", "2. 開派天賦", "3. 挑選開山弟子"];
+        for (var i = 0; i < labels.Length; i++)
+        {
+            if (i > 0)
+            {
+                var arrow = new Label { Text = "→" };
+                arrow.AddThemeFontSizeOverride("font_size", 15);
+                arrow.AddThemeColorOverride("font_color", i <= _currentStep ? Color.FromHtml("#7CE0A0") : ThemeHelper.TextMuted);
+                _stepStrip.AddChild(arrow);
+            }
+
+            var isCurrent = i == _currentStep;
+            var isDone = i < _currentStep;
+            var textCol = isCurrent
+                ? Color.FromHtml("#F2CE7E")
+                : isDone
+                    ? Color.FromHtml("#7CE0A0")
+                    : ThemeHelper.TextMuted;
+            var borderCol = isCurrent
+                ? Color.FromHtml("#F2CE7E")
+                : isDone
+                    ? Color.FromHtml("#3E8A5E")
+                    : ThemeHelper.BorderSubtle;
+            var bgCol = isCurrent
+                ? Color.FromHtml("#2E2615")
+                : isDone
+                    ? Color.FromHtml("#162B22")
+                    : new Color(0.09f, 0.12f, 0.16f, 0.85f);
+
+            var pill = new PanelContainer();
+            pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, isCurrent ? 2 : 1, 8, 6));
+            var lbl = new Label { Text = isDone ? $"✓ {labels[i]}" : labels[i] };
+            lbl.AddThemeFontSizeOverride("font_size", 14);
+            lbl.AddThemeColorOverride("font_color", textCol);
+            pill.AddChild(lbl);
+            _stepStrip.AddChild(pill);
+        }
+    }
+
+    private void UpdateOriginReminder()
+    {
+        if (_narrativeCatalog is null || _originReminderLabel is null) return;
+        var origin = _narrativeCatalog.Origins.FirstOrDefault(o => o.Id == _selectedOriginId);
+        if (origin is not null)
+        {
+            var sectName = string.IsNullOrWhiteSpace(_sectNameInput?.Text) ? "未命名" : _sectNameInput.Text.Trim();
+            _originReminderLabel.Text = $"宗門：{sectName} · 淵源：{origin.Name}（{origin.Tagline}）";
+        }
     }
 
     private static HBoxContainer CreateDividedHeading(string text, int fontSize, Color textColor, float lineAlpha, bool outline = false)
@@ -551,6 +805,14 @@ public partial class TitleAndCreationView : Control
         _ => (Color.FromHtml("#84C9FA"), Color.FromHtml("#3E6E94"), Color.FromHtml("#162532"))
     };
 
+    private static (string ShortLabel, Color Text, Color Border, Color Bg) GetRolePalette(RoleTemplate role) => role switch
+    {
+        RoleTemplate.Vanguard => ("護衛", Color.FromHtml("#84C9FA"), Color.FromHtml("#3E6E94"), Color.FromHtml("#162532")),
+        RoleTemplate.Striker => ("輸出", Color.FromHtml("#F48A8A"), Color.FromHtml("#A44444"), Color.FromHtml("#301A1D")),
+        RoleTemplate.Assassin => ("刺客", Color.FromHtml("#D6A8F5"), Color.FromHtml("#7B539E"), Color.FromHtml("#261B33")),
+        _ => ("策應", Color.FromHtml("#7CE0A0"), Color.FromHtml("#3E8A5E"), Color.FromHtml("#162B22"))
+    };
+
     private void RebuildOriginCards()
     {
         if (_narrativeCatalog is null) return;
@@ -565,7 +827,7 @@ public partial class TitleAndCreationView : Control
             var selected = origin.Id == _selectedOriginId;
             var accent = GetOriginAccentColor(origin.Id);
 
-            var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(332, 198) };
+            var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(356, 250) };
             card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 selected ? Color.FromHtml("#242D3C") : new Color(0.10f, 0.13f, 0.17f, 0.92f),
                 selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
@@ -575,7 +837,6 @@ public partial class TitleAndCreationView : Control
             outerV.AddThemeConstantOverride("separation", 0);
             card.AddChild(outerV);
 
-            // Subtle origin-themed top accent bar (inset cleanly inside rounded card border)
             var accentMargin = new MarginContainer();
             accentMargin.AddThemeConstantOverride("margin_left", 16);
             accentMargin.AddThemeConstantOverride("margin_right", 16);
@@ -587,41 +848,39 @@ public partial class TitleAndCreationView : Control
             });
             outerV.AddChild(accentMargin);
 
-            var bodyMargin = new MarginContainer();
-            bodyMargin.SizeFlagsVertical = SizeFlags.ExpandFill;
-            bodyMargin.AddThemeConstantOverride("margin_left", 14);
-            bodyMargin.AddThemeConstantOverride("margin_right", 14);
-            bodyMargin.AddThemeConstantOverride("margin_top", 9);
-            bodyMargin.AddThemeConstantOverride("margin_bottom", 9);
+            var bodyMargin = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+            bodyMargin.AddThemeConstantOverride("margin_left", 16);
+            bodyMargin.AddThemeConstantOverride("margin_right", 16);
+            bodyMargin.AddThemeConstantOverride("margin_top", 12);
+            bodyMargin.AddThemeConstantOverride("margin_bottom", 12);
             outerV.AddChild(bodyMargin);
 
             var v = new VBoxContainer();
-            v.AddThemeConstantOverride("separation", 5);
+            v.AddThemeConstantOverride("separation", 8);
             bodyMargin.AddChild(v);
 
             var headerRow = new HBoxContainer();
             var title = new Label { Text = origin.Name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            title.AddThemeFontSizeOverride("font_size", 19);
+            title.AddThemeFontSizeOverride("font_size", 21);
             title.AddThemeColorOverride("font_color", selected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
             headerRow.AddChild(title);
 
             var tag = new Label { Text = origin.Tagline };
-            tag.AddThemeFontSizeOverride("font_size", 12);
+            tag.AddThemeFontSizeOverride("font_size", 13);
             tag.AddThemeColorOverride("font_color", accent);
             headerRow.AddChild(tag);
             v.AddChild(headerRow);
 
-            // Data-driven color-coded bonus pills
             var pillsFlow = new HFlowContainer();
-            pillsFlow.AddThemeConstantOverride("h_separation", 5);
-            pillsFlow.AddThemeConstantOverride("v_separation", 4);
+            pillsFlow.AddThemeConstantOverride("h_separation", 6);
+            pillsFlow.AddThemeConstantOverride("v_separation", 5);
             foreach (var badge in CampaignEngine.GetOriginBonusBadges(origin))
             {
                 var (textCol, borderCol, bgCol) = GetBadgePalette(badge.Tone);
                 var pill = new PanelContainer();
-                pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 4, 3));
+                pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 4, 4));
                 var pillLbl = new Label { Text = badge.Label };
-                pillLbl.AddThemeFontSizeOverride("font_size", 11);
+                pillLbl.AddThemeFontSizeOverride("font_size", 12);
                 pillLbl.AddThemeColorOverride("font_color", textCol);
                 pill.AddChild(pillLbl);
                 pillsFlow.AddChild(pill);
@@ -629,22 +888,22 @@ public partial class TitleAndCreationView : Control
             v.AddChild(pillsFlow);
 
             var desc = new Label { Text = origin.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsVertical = SizeFlags.ExpandFill };
-            desc.AddThemeFontSizeOverride("font_size", 12);
+            desc.AddThemeFontSizeOverride("font_size", 13);
             desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             v.AddChild(desc);
 
             Button pickBtn;
             if (selected)
             {
-                pickBtn = ThemeHelper.CreateAccentButton("✓ 已選擇", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
+                pickBtn = ThemeHelper.CreateAccentButton("✓ 已選擇", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 14);
                 pickBtn.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
             }
             else
             {
                 pickBtn = new Button { Text = "選擇此出身" };
-                pickBtn.AddThemeFontSizeOverride("font_size", 13);
+                pickBtn.AddThemeFontSizeOverride("font_size", 14);
             }
-            pickBtn.CustomMinimumSize = new Vector2(0, 30);
+            pickBtn.CustomMinimumSize = new Vector2(0, 34);
             pickBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
 
             var oid = origin.Id;
@@ -675,9 +934,9 @@ public partial class TitleAndCreationView : Control
             _talentCounterLabel.Text = $"已選 {count}/{CampaignEngine.MaxSelectedTalents}";
             _talentCounterLabel.AddThemeColorOverride("font_color", isFull ? Color.FromHtml("#7CE0A0") : ThemeHelper.GoldAccent);
         }
-        if (_confirmBtn is not null)
+        if (_nextToDiscipleBtn is not null)
         {
-            _confirmBtn.Disabled = count != CampaignEngine.MaxSelectedTalents;
+            _nextToDiscipleBtn.Disabled = count != CampaignEngine.MaxSelectedTalents;
         }
 
         foreach (var talent in _narrativeCatalog.Talents)
@@ -693,7 +952,7 @@ public partial class TitleAndCreationView : Control
             {
                 Flat = false,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(0, 82),
+                CustomMinimumSize = new Vector2(0, 112),
                 MouseDefaultCursorShape = CursorShape.PointingHand,
                 TooltipText = talent.Description
             };
@@ -709,18 +968,18 @@ public partial class TitleAndCreationView : Control
 
             var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             v.SetAnchorsPreset(LayoutPreset.FullRect);
-            v.AddThemeConstantOverride("separation", 4);
+            v.AddThemeConstantOverride("separation", 6);
             var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
             margin.SetAnchorsPreset(LayoutPreset.FullRect);
-            margin.AddThemeConstantOverride("margin_left", 10);
-            margin.AddThemeConstantOverride("margin_right", 10);
-            margin.AddThemeConstantOverride("margin_top", 7);
-            margin.AddThemeConstantOverride("margin_bottom", 7);
+            margin.AddThemeConstantOverride("margin_left", 12);
+            margin.AddThemeConstantOverride("margin_right", 12);
+            margin.AddThemeConstantOverride("margin_top", 10);
+            margin.AddThemeConstantOverride("margin_bottom", 10);
             margin.AddChild(v);
             cardBtn.AddChild(margin);
 
             var topRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            topRow.AddThemeConstantOverride("separation", 6);
+            topRow.AddThemeConstantOverride("separation", 8);
             var catPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
             catPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 4, 3));
             var catLbl = new Label { Text = talent.Category, MouseFilter = MouseFilterEnum.Ignore };
@@ -735,7 +994,7 @@ public partial class TitleAndCreationView : Control
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 MouseFilter = MouseFilterEnum.Ignore
             };
-            nameLbl.AddThemeFontSizeOverride("font_size", 15);
+            nameLbl.AddThemeFontSizeOverride("font_size", 16);
             nameLbl.AddThemeColorOverride("font_color", selected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
             topRow.AddChild(nameLbl);
             v.AddChild(topRow);
@@ -744,7 +1003,7 @@ public partial class TitleAndCreationView : Control
             effectPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 selected ? Color.FromHtml("#332A17") : Color.FromHtml("#18202B"),
                 selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
-                1, 4, 3));
+                1, 4, 4));
             var effectLbl = new Label { Text = talent.EffectSummary, MouseFilter = MouseFilterEnum.Ignore };
             effectLbl.AddThemeFontSizeOverride("font_size", 12);
             effectLbl.AddThemeColorOverride("font_color", selected ? Color.FromHtml("#F5D88A") : textCol);
@@ -755,9 +1014,9 @@ public partial class TitleAndCreationView : Control
             {
                 Text = talent.Tagline,
                 MouseFilter = MouseFilterEnum.Ignore,
-                ClipText = true
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
-            taglineLbl.AddThemeFontSizeOverride("font_size", 11);
+            taglineLbl.AddThemeFontSizeOverride("font_size", 12);
             taglineLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             v.AddChild(taglineLbl);
 
@@ -782,4 +1041,241 @@ public partial class TitleAndCreationView : Control
             _talentGrid.AddChild(cardBtn);
         }
     }
+
+    private void RebuildDiscipleCards()
+    {
+        if (_discipleGrid is null) return;
+        foreach (var child in _discipleGrid.GetChildren())
+        {
+            _discipleGrid.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var selectedList = _draftPool.Where(d => _selectedDiscipleIds.Contains(d.Id)).ToList();
+        var count = selectedList.Count;
+        var isFull = count == CampaignEngine.StarterDraftPickCount;
+
+        var vanguards = selectedList.Count(d => d.Loadout.Role == RoleTemplate.Vanguard);
+        var strikers = selectedList.Count(d => d.Loadout.Role == RoleTemplate.Striker);
+        var assassins = selectedList.Count(d => d.Loadout.Role == RoleTemplate.Assassin);
+        var supports = selectedList.Count(d => d.Loadout.Role == RoleTemplate.Support);
+        var hasWarning = !isFull || vanguards == 0;
+
+        if (_discipleCounterLabel is not null)
+        {
+            _discipleCounterLabel.Text = $"已選 {count}/{CampaignEngine.StarterDraftPickCount}";
+            _discipleCounterLabel.AddThemeColorOverride("font_color", isFull ? Color.FromHtml("#7CE0A0") : Color.FromHtml("#F6AD55"));
+        }
+        if (_discipleCounterPill is not null)
+        {
+            _discipleCounterPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                isFull ? Color.FromHtml("#162B22") : Color.FromHtml("#2E2615"),
+                isFull ? Color.FromHtml("#3E8A5E") : ThemeHelper.GoldAccent,
+                1, 6, 6));
+        }
+
+        if (_roleSummaryLabel is not null && _roleSummaryPill is not null)
+        {
+            var summary = $"前排護衛 {vanguards} · 強攻輸出 {strikers} · 靈動刺客 {assassins} · 策應輔助 {supports}";
+            if (vanguards == 0 && count > 0) summary += "（⚠ 建議至少 1 護衛）";
+            _roleSummaryLabel.Text = summary;
+            _roleSummaryLabel.AddThemeColorOverride("font_color", hasWarning ? Color.FromHtml("#F6AD55") : Color.FromHtml("#DCE3EE"));
+            _roleSummaryPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                hasWarning ? Color.FromHtml("#2F2316") : Color.FromHtml("#141B25"),
+                hasWarning ? Color.FromHtml("#B87A35") : ThemeHelper.BorderSubtle,
+                1, 6, 6));
+        }
+
+        if (_confirmBtn is not null)
+        {
+            _confirmBtn.Disabled = !isFull;
+        }
+
+        foreach (var disc in _draftPool)
+        {
+            var selected = _selectedDiscipleIds.Contains(disc.Id);
+            var (roleShort, roleTextCol, roleBorderCol, roleBgCol) = GetRolePalette(disc.Loadout.Role);
+            var cardBorder = selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle;
+            var cardBg = selected
+                ? Color.FromHtml("#222C3B")
+                : new Color(0.09f, 0.12f, 0.16f, isFull ? 0.72f : 0.92f);
+
+            var cardBtn = new Button
+            {
+                Flat = false,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, 178),
+                MouseDefaultCursorShape = CursorShape.PointingHand
+            };
+            var normalStyle = ThemeHelper.MakeBox(cardBg, cardBorder, selected ? 2 : 1, 8, 0);
+            var hoverStyle = ThemeHelper.MakeBox(
+                selected ? Color.FromHtml("#2A3546") : Color.FromHtml("#1A222E"),
+                selected ? ThemeHelper.GoldAccent : roleBorderCol,
+                selected ? 2 : 1, 8, 0);
+            cardBtn.AddThemeStyleboxOverride("normal", normalStyle);
+            cardBtn.AddThemeStyleboxOverride("hover", hoverStyle);
+            cardBtn.AddThemeStyleboxOverride("pressed", hoverStyle);
+            cardBtn.AddThemeStyleboxOverride("focus", normalStyle);
+
+            var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+            margin.SetAnchorsPreset(LayoutPreset.FullRect);
+            margin.AddThemeConstantOverride("margin_left", 11);
+            margin.AddThemeConstantOverride("margin_right", 11);
+            margin.AddThemeConstantOverride("margin_top", 9);
+            margin.AddThemeConstantOverride("margin_bottom", 9);
+            cardBtn.AddChild(margin);
+
+            var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            v.AddThemeConstantOverride("separation", 6);
+            margin.AddChild(v);
+
+            // Row 1: Name + Check + Role Pill
+            var topRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            topRow.AddThemeConstantOverride("separation", 6);
+            var nameLbl = new Label
+            {
+                Text = selected ? $"✓ {disc.Name}" : disc.Name,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            nameLbl.AddThemeFontSizeOverride("font_size", 16);
+            nameLbl.AddThemeColorOverride("font_color", selected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+            topRow.AddChild(nameLbl);
+
+            var rolePill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            rolePill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(roleBgCol, roleBorderCol, 1, 4, 3));
+            var roleLbl = new Label { Text = roleShort, MouseFilter = MouseFilterEnum.Ignore };
+            roleLbl.AddThemeFontSizeOverride("font_size", 11);
+            roleLbl.AddThemeColorOverride("font_color", roleTextCol);
+            rolePill.AddChild(roleLbl);
+            topRow.AddChild(rolePill);
+            v.AddChild(topRow);
+
+            // Row 2: Potential badge + Selected tag
+            var subRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            subRow.AddThemeConstantOverride("separation", 6);
+            var highPot = disc.Potential >= 1.20;
+            var potPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            potPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                highPot ? Color.FromHtml("#2E2615") : Color.FromHtml("#151C26"),
+                highPot ? Color.FromHtml("#A88438") : ThemeHelper.BorderSubtle,
+                1, 4, 2));
+            var potLbl = new Label { Text = $"資質 {disc.Potential:F2}", MouseFilter = MouseFilterEnum.Ignore };
+            potLbl.AddThemeFontSizeOverride("font_size", 11);
+            potLbl.AddThemeColorOverride("font_color", highPot ? Color.FromHtml("#F2CE7E") : ThemeHelper.TextMuted);
+            potPill.AddChild(potLbl);
+            subRow.AddChild(potPill);
+
+            if (selected)
+            {
+                var pickedLbl = new Label { Text = "已入選", MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalAlignment = HorizontalAlignment.Right };
+                pickedLbl.AddThemeFontSizeOverride("font_size", 11);
+                pickedLbl.AddThemeColorOverride("font_color", Color.FromHtml("#7CE0A0"));
+                subRow.AddChild(pickedLbl);
+            }
+            v.AddChild(subRow);
+
+            // Row 3: Compact stats
+            var statLbl = new Label
+            {
+                Text = $"血{disc.MaxHp} 攻{disc.Atk} 防{disc.Def} 速{disc.Speed} 韌{disc.MaxGuard}",
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            statLbl.AddThemeFontSizeOverride("font_size", 11);
+            statLbl.AddThemeColorOverride("font_color", Color.FromHtml("#CBD5E1"));
+            v.AddChild(statLbl);
+
+            // Row 4: 2 Trait pills with tooltip
+            var traitsRow = new HFlowContainer { MouseFilter = MouseFilterEnum.Ignore };
+            traitsRow.AddThemeConstantOverride("h_separation", 4);
+            traitsRow.AddThemeConstantOverride("v_separation", 3);
+            var tipParts = new List<string> { $"{disc.Name}（{disc.Title}）" };
+            if (_progCatalog is not null)
+            {
+                foreach (var tid in disc.TraitIds)
+                {
+                    var tr = _progCatalog.Traits.FirstOrDefault(t => t.Id == tid);
+                    if (tr is null) continue;
+                    tipParts.Add($"【{tr.Name}】{tr.Description}");
+                    var tp = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+                    tp.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#17202B"), Color.FromHtml("#3A4A5E"), 1, 4, 2));
+                    var tl = new Label { Text = tr.Name, MouseFilter = MouseFilterEnum.Ignore };
+                    tl.AddThemeFontSizeOverride("font_size", 11);
+                    tl.AddThemeColorOverride("font_color", Color.FromHtml("#A8C6E8"));
+                    tp.AddChild(tl);
+                    traitsRow.AddChild(tp);
+                }
+            }
+            cardBtn.TooltipText = string.Join("\n", tipParts);
+            v.AddChild(traitsRow);
+
+            // Row 5: Basic starter skills trio
+            var skillRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            skillRow.AddThemeConstantOverride("separation", 5);
+            var tierPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            tierPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#1A2320"), Color.FromHtml("#3E7059"), 1, 3, 2));
+            var tierLbl = new Label { Text = "入門", MouseFilter = MouseFilterEnum.Ignore };
+            tierLbl.AddThemeFontSizeOverride("font_size", 10);
+            tierLbl.AddThemeColorOverride("font_color", Color.FromHtml("#7CE0A0"));
+            tierPill.AddChild(tierLbl);
+            skillRow.AddChild(tierPill);
+
+            var skillText = $"{ShortSkillName(disc.Loadout.ActiveSkillId)} / {ShortSkillName(disc.Loadout.InternalArtId)} / {ShortSkillName(disc.Loadout.PassiveRuleId)}";
+            var skillLbl = new Label
+            {
+                Text = skillText,
+                MouseFilter = MouseFilterEnum.Ignore,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                ClipText = true
+            };
+            skillLbl.AddThemeFontSizeOverride("font_size", 11);
+            skillLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            skillRow.AddChild(skillLbl);
+            v.AddChild(skillRow);
+
+            var did = disc.Id;
+            cardBtn.Pressed += () =>
+            {
+                if (_selectedDiscipleIds.Contains(did))
+                {
+                    _selectedDiscipleIds.Remove(did);
+                }
+                else if (_selectedDiscipleIds.Count < CampaignEngine.StarterDraftPickCount)
+                {
+                    _selectedDiscipleIds.Add(did);
+                }
+                else
+                {
+                    PulseDiscipleCounter();
+                    return;
+                }
+                RebuildDiscipleCards();
+            };
+
+            _discipleGrid.AddChild(cardBtn);
+        }
+    }
+
+    private void PulseDiscipleCounter()
+    {
+        if (!IsInsideTree() || _discipleCounterPill is null) return;
+        _counterPulseTween?.Kill();
+        _discipleCounterPill.PivotOffset = _discipleCounterPill.Size * 0.5f;
+        _counterPulseTween = CreateTween();
+        _counterPulseTween.TweenProperty(_discipleCounterPill, "scale", new Vector2(1.12f, 1.12f), 0.08);
+        _counterPulseTween.TweenProperty(_discipleCounterPill, "scale", Vector2.One, 0.12);
+    }
+
+    private static string ShortSkillName(string skillId) => skillId switch
+    {
+        "act_basic_sword" => "青嵐劍法",
+        "act_basic_blade" => "基礎刀法",
+        "act_basic_palm" => "基礎掌法",
+        "act_basic_spear" => "基礎槍法",
+        "int_basic_breath" => "吐納訣",
+        "int_basic_body" => "煉體訣",
+        "pas_basic_footwork" => "靈步",
+        "pas_basic_focus" => "守勢",
+        _ => skillId
+    };
 }

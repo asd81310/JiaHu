@@ -85,6 +85,8 @@ public sealed class CampaignEngine(
 {
     public const int BoulderClearSilverCost = 60;
     public const int MaxSelectedTalents = 2;
+    public const int StarterDraftPoolSize = 8;
+    public const int StarterDraftPickCount = 5;
     private const int MaxChronicleEntries = 80;
     private EquipmentExpansionCatalog? _equipmentExpansion;
     private ConstructionCatalog? _constructionCatalog;
@@ -791,6 +793,268 @@ public sealed class CampaignEngine(
             .ToList();
         var talentSuffix = talentNames.Count > 0 ? $"（天賦：{string.Join(" · ", talentNames)}）" : "";
         AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】以《{origin.Name}》開宗立派——{origin.Tagline}！{talentSuffix}");
+        return state;
+    }
+
+    private static readonly string[] DraftSurnames =
+    [
+        "沈", "柳", "顧", "石", "蘇", "林", "葉", "蕭", "陳",
+        "趙", "江", "陸", "秦", "楚", "莫", "韓", "唐", "謝"
+    ];
+
+    private static readonly string[] DraftGivenNames =
+    [
+        "無咎", "長風", "如煙", "撼山", "念慈", "凌雲", "孤城", "青竹", "玄機", "驚鴻",
+        "問天", "若水", "斷秋", "懷璧", "清霜", "聽雨", "明遠", "子陵", "景行", "星河"
+    ];
+
+    public static string GetRoleDisplayName(RoleTemplate role) => role switch
+    {
+        RoleTemplate.Vanguard => "前排護衛",
+        RoleTemplate.Striker => "強攻輸出",
+        RoleTemplate.Assassin => "靈動刺客",
+        RoleTemplate.Support => "策應輔助",
+        _ => role.ToString()
+    };
+
+    public IReadOnlyList<DiscipleState> GenerateStarterDisciplePool(int seed, int count = StarterDraftPoolSize)
+    {
+        if (count <= 0) return [];
+        var rng = new Random(seed);
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<DiscipleState>(count);
+
+        RoleTemplate[] guaranteedRoles =
+        [
+            RoleTemplate.Vanguard,
+            RoleTemplate.Vanguard,
+            RoleTemplate.Striker,
+            RoleTemplate.Assassin,
+            RoleTemplate.Support
+        ];
+        RoleTemplate[] allRoles =
+        [
+            RoleTemplate.Vanguard,
+            RoleTemplate.Striker,
+            RoleTemplate.Assassin,
+            RoleTemplate.Support
+        ];
+
+        string PickUniqueName()
+        {
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                var full = DraftSurnames[rng.Next(DraftSurnames.Length)] + DraftGivenNames[rng.Next(DraftGivenNames.Length)];
+                if (usedNames.Add(full)) return full;
+            }
+            var fallback = $"俠客{usedNames.Count + 1}";
+            usedNames.Add(fallback);
+            return fallback;
+        }
+
+        string PickBasicActive(RoleTemplate role)
+        {
+            string[] preferred = role switch
+            {
+                RoleTemplate.Vanguard => ["act_basic_spear", "act_basic_palm"],
+                RoleTemplate.Striker => ["act_basic_sword", "act_basic_blade"],
+                RoleTemplate.Assassin => ["act_basic_blade", "act_basic_sword"],
+                _ => ["act_basic_palm", "act_basic_spear"]
+            };
+            var valid = preferred
+                .Where(id => battleCatalog.ActiveSkills.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
+                .ToList();
+            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
+            var anyBasic = battleCatalog.ActiveSkills.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
+            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "act_basic_sword";
+        }
+
+        string PickBasicInternal(RoleTemplate role)
+        {
+            string[] preferred = role switch
+            {
+                RoleTemplate.Vanguard => ["int_basic_body"],
+                RoleTemplate.Support => ["int_basic_breath", "int_basic_body"],
+                _ => ["int_basic_breath"]
+            };
+            var valid = preferred
+                .Where(id => battleCatalog.InternalArts.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
+                .ToList();
+            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
+            var anyBasic = battleCatalog.InternalArts.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
+            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "int_basic_breath";
+        }
+
+        string PickBasicPassive(RoleTemplate role)
+        {
+            string[] preferred = role switch
+            {
+                RoleTemplate.Vanguard => ["pas_basic_focus"],
+                RoleTemplate.Striker => ["pas_basic_footwork", "pas_basic_focus"],
+                RoleTemplate.Assassin => ["pas_basic_footwork"],
+                _ => ["pas_basic_focus"]
+            };
+            var valid = preferred
+                .Where(id => battleCatalog.PassiveRules.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
+                .ToList();
+            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
+            var anyBasic = battleCatalog.PassiveRules.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
+            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "pas_basic_footwork";
+        }
+
+        string PickTitle(RoleTemplate role)
+        {
+            string[] pool = role switch
+            {
+                RoleTemplate.Vanguard => ["開山護法·玄鐵重鋒", "開山護法·山嶽守衛", "鎮門護衛·不動如山"],
+                RoleTemplate.Striker => ["內門劍客·疾風銳刃", "內門刀客·破軍先鋒", "開山鋒刃·氣貫長虹"],
+                RoleTemplate.Assassin => ["暗影刀客·無聲掠影", "暗影刺客·鬼魅穿雲", "冷鋒游俠·一擊必殺"],
+                _ => ["丹心策士·清風調和", "妙手策士·濟世安邦", "隨行醫修·護心養氣"]
+            };
+            return pool[rng.Next(pool.Length)];
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var role = i < guaranteedRoles.Length ? guaranteedRoles[i] : allRoles[rng.Next(allRoles.Length)];
+            var (maxHp, atk, def, speed, maxGuard) = role switch
+            {
+                RoleTemplate.Vanguard => (
+                    rng.Next(660, 741),
+                    rng.Next(54, 65),
+                    rng.Next(32, 41),
+                    rng.Next(45, 53),
+                    rng.Next(110, 126)),
+                RoleTemplate.Striker => (
+                    rng.Next(560, 621),
+                    rng.Next(66, 75),
+                    rng.Next(24, 31),
+                    rng.Next(54, 62),
+                    rng.Next(90, 103)),
+                RoleTemplate.Assassin => (
+                    rng.Next(510, 571),
+                    rng.Next(65, 74),
+                    rng.Next(21, 28),
+                    rng.Next(58, 67),
+                    rng.Next(80, 93)),
+                _ => (
+                    rng.Next(580, 651),
+                    rng.Next(56, 65),
+                    rng.Next(27, 34),
+                    rng.Next(51, 59),
+                    rng.Next(94, 107))
+            };
+
+            var potential = Math.Round(0.95 + rng.NextDouble() * 0.40, 2);
+            var traitIds = progCatalog.Traits
+                .OrderBy(_ => rng.Next())
+                .Take(2)
+                .Select(t => t.Id)
+                .ToList();
+
+            var actId = PickBasicActive(role);
+            var intId = PickBasicInternal(role);
+            var pasId = PickBasicPassive(role);
+
+            var disc = new DiscipleState
+            {
+                Id = $"draft_{seed}_{i + 1}",
+                Name = PickUniqueName(),
+                Title = PickTitle(role),
+                RealmId = "realm_1",
+                RealmExp = 0,
+                Potential = potential,
+                MaxHp = maxHp,
+                Atk = atk,
+                Def = def,
+                Speed = speed,
+                MaxGuard = maxGuard,
+                MaxQi = 100,
+                InjuryStatus = InjuryStatus.Healthy,
+                InjuryDecadesLeft = 0,
+                TraitIds = traitIds,
+                Loadout = new DiscipleLoadout
+                {
+                    Role = role,
+                    ActiveSkillId = actId,
+                    InternalArtId = intId,
+                    PassiveRuleId = pasId
+                }
+            };
+            disc.LearnedSkills[actId] = new SkillMasteryState { SkillId = actId, Level = 1, Exp = 0 };
+            disc.LearnedSkills[intId] = new SkillMasteryState { SkillId = intId, Level = 1, Exp = 0 };
+            disc.LearnedSkills[pasId] = new SkillMasteryState { SkillId = pasId, Level = 1, Exp = 0 };
+            result.Add(disc);
+        }
+
+        return result;
+    }
+
+    public GameState CreateNewCampaignCustom(
+        NarrativeCatalog narrativeCatalog,
+        string sectName,
+        string originId,
+        IReadOnlyList<string>? selectedTalentIds,
+        IReadOnlyList<DiscipleState>? draftedDisciples,
+        int? seedOverride = null)
+    {
+        var state = CreateNewCampaignWithOrigin(narrativeCatalog, sectName, originId, seedOverride, selectedTalentIds);
+        var origin = narrativeCatalog.GetOrigin(originId);
+
+        if (draftedDisciples is not null && draftedDisciples.Count > 0)
+        {
+            var picked = draftedDisciples.Take(StarterDraftPickCount).ToList();
+            var normalized = new List<DiscipleState>(picked.Count);
+            for (var i = 0; i < picked.Count; i++)
+            {
+                var src = picked[i];
+                var actId = string.IsNullOrWhiteSpace(src.Loadout.ActiveSkillId) ? "act_basic_sword" : src.Loadout.ActiveSkillId;
+                var intId = string.IsNullOrWhiteSpace(src.Loadout.InternalArtId) ? "int_basic_breath" : src.Loadout.InternalArtId;
+                var pasId = string.IsNullOrWhiteSpace(src.Loadout.PassiveRuleId) ? "pas_basic_footwork" : src.Loadout.PassiveRuleId;
+
+                var clone = new DiscipleState
+                {
+                    Id = $"ply_{i + 1}",
+                    Name = src.Name,
+                    Title = src.Title,
+                    RealmId = "realm_1",
+                    RealmExp = origin.AllDisciplesRealmExpBonus,
+                    Potential = src.Potential,
+                    MaxHp = src.MaxHp,
+                    Atk = src.Atk,
+                    Def = src.Def,
+                    Speed = src.Speed,
+                    MaxGuard = src.MaxGuard,
+                    MaxQi = src.MaxQi > 0 ? src.MaxQi : 100,
+                    InjuryStatus = InjuryStatus.Healthy,
+                    InjuryDecadesLeft = 0,
+                    TraitIds = [.. src.TraitIds],
+                    Loadout = new DiscipleLoadout
+                    {
+                        Role = src.Loadout.Role,
+                        Tactic = src.Loadout.Tactic,
+                        ActiveSkillId = actId,
+                        InternalArtId = intId,
+                        PassiveRuleId = pasId
+                    }
+                };
+                clone.LearnedSkills[actId] = new SkillMasteryState { SkillId = actId, Level = 1, Exp = 0 };
+                clone.LearnedSkills[intId] = new SkillMasteryState { SkillId = intId, Level = 1, Exp = 0 };
+                clone.LearnedSkills[pasId] = new SkillMasteryState { SkillId = pasId, Level = 1, Exp = 0 };
+                normalized.Add(clone);
+            }
+            state.Disciples = normalized;
+        }
+
+        SyncSectTalentCombatBonuses(state);
+        state.World.ChronicleLog.Clear();
+        var talentNames = state.Sect.SelectedTalentIds
+            .Select(id => narrativeCatalog.TryGetTalent(id)?.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToList();
+        var talentSuffix = talentNames.Count > 0 ? $"（天賦：{string.Join(" · ", talentNames)}）" : "";
+        var rosterNames = string.Join("、", state.Disciples.Select(d => d.Name));
+        AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】以《{origin.Name}》開宗立派——{origin.Tagline}！{talentSuffix}（開山弟子：{rosterNames}）");
         return state;
     }
 
