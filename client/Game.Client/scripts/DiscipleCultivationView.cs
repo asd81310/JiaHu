@@ -79,7 +79,7 @@ public partial class DiscipleCultivationView : Control
         AddChild(columns);
 
         // Left column: resources + disciple roster
-        var leftPanel = new PanelContainer { CustomMinimumSize = new Vector2(310, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
+        var leftPanel = new PanelContainer { CustomMinimumSize = new Vector2(355, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddChild(leftPanel);
         var leftVBox = new VBoxContainer();
         leftVBox.AddThemeConstantOverride("separation", 8);
@@ -339,15 +339,21 @@ public partial class DiscipleCultivationView : Control
             var realm = _progCatalog.GetRealm(d.RealmId);
             var selected = d.Id == _selectedDiscipleId;
 
+            var isReady = _service.IsBreakthroughReady(_state, d);
+            var realmProgress = realm.NextRealmId is null
+                ? "巔峰"
+                : $"修為 {d.RealmExp}/{realm.RequiredExpToNext}";
+            var readyTag = isReady ? "  ✦可破境" : "";
+
             var card = new Button
             {
-                Text = $"{d.Name}  [{realm.Name}]\n戰力 {eff.CombatPowerScore}  |  {DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}  |  潛質 {d.Potential:F2}",
+                Text = $"{d.Name}  [{realm.Name}]{readyTag}\n{realmProgress} | 戰力 {eff.CombatPowerScore} | {DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)} | 潛質 {d.Potential:F2}",
                 Alignment = HorizontalAlignment.Left
             };
             card.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(
                 selected ? Color.FromHtml("#2B3445") : ThemeHelper.PanelAlt,
-                selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
-                selected ? 2 : 1, 6, 8));
+                (selected || isReady) ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
+                (selected || isReady) ? 2 : 1, 6, 8));
             var id = d.Id;
             card.Pressed += () =>
             {
@@ -422,15 +428,18 @@ public partial class DiscipleCultivationView : Control
         {
             var def = _progCatalog.GetEquipment(item.EquipmentDefId);
             var itemName = _service.GetItemDisplayName(item);
+            var rarity = _service.GetItemRarity(item);
             var statSummary = _service.GetItemStatSummary(item);
             if (def.Slot == EquipmentSlot.Weapon)
             {
-                _weaponOption.AddItem($"{itemName} ({statSummary})");
+                var deltaSummary = _service.GetItemDeltaSummary(item, disc.WeaponInstance);
+                _weaponOption.AddItem($"{itemName} [{rarity}] ({statSummary} | {deltaSummary})");
                 _weaponInstanceIds.Add(item.InstanceId);
             }
             else
             {
-                _armorOption.AddItem($"{itemName} ({statSummary})");
+                var deltaSummary = _service.GetItemDeltaSummary(item, disc.ArmorInstance);
+                _armorOption.AddItem($"{itemName} [{rarity}] ({statSummary} | {deltaSummary})");
                 _armorInstanceIds.Add(item.InstanceId);
             }
         }
@@ -503,21 +512,37 @@ public partial class DiscipleCultivationView : Control
         foreach (var manualId in _state.Sect.UnlockedManualIds.Where(id => !disc.LearnedSkills.ContainsKey(id)))
         {
             _service.TryGetSkillInfo(manualId, out var sName, out var slot);
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 8);
+            var card = new PanelContainer();
+            card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 4);
+            card.AddChild(v);
+
+            var top = new HBoxContainer();
+            top.AddThemeConstantOverride("separation", 8);
+            v.AddChild(top);
             var lbl = new Label
             {
                 Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
-            row.AddChild(lbl);
+            lbl.AddThemeFontSizeOverride("font_size", 14);
+            top.AddChild(lbl);
             var learnBtn = new Button { Text = "修習", CustomMinimumSize = new Vector2(68, 0) };
             var mid = manualId;
             learnBtn.Pressed += () => ExecuteAction(_service.LearnSkill(_state, _selectedDiscipleId, mid));
-            row.AddChild(learnBtn);
-            var spacer = new Control { CustomMinimumSize = new Vector2(10, 0) };
-            row.AddChild(spacer);
-            _libraryList.AddChild(row);
+            top.AddChild(learnBtn);
+
+            var detailLbl = new Label
+            {
+                Text = _service.GetSkillPreviewText(manualId),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
+            };
+            detailLbl.AddThemeFontSizeOverride("font_size", 11);
+            detailLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            v.AddChild(detailLbl);
+
+            _libraryList.AddChild(card);
         }
     }
 

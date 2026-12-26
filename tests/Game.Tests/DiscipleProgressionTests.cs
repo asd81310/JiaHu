@@ -204,4 +204,88 @@ public class DiscipleProgressionTests
         var badAct = () => GameStateSerializer.Deserialize("""{ "schemaVersion": 999 }""");
         badAct.Should().Throw<InvalidDataException>().WithMessage("*SchemaVersion*");
     }
+
+    [Fact]
+    public void GetSkillPreviewText_ShouldFormatActiveInternalAndPassiveWithTierBonuses()
+    {
+        var (service, progCatalog, _) = CreateFixture();
+        var battleCatalog = TestCatalogFixture.Load();
+
+        var active = battleCatalog.ActiveSkills.First();
+        var activePreview = service.GetSkillPreviewText(active.Id);
+        activePreview.Should().Contain(active.Description);
+        activePreview.Should().Contain("氣");
+        activePreview.Should().Contain("CD ");
+        activePreview.Should().Contain("傷害 ");
+        if (progCatalog.TryGetSkillTierBonus(active.Id) is not null)
+        {
+            activePreview.Should().Contain("3層：").And.Contain("5層：");
+        }
+
+        var internalArt = battleCatalog.InternalArts.First();
+        var internalPreview = service.GetSkillPreviewText(internalArt.Id);
+        internalPreview.Should().Contain(internalArt.Description);
+        internalPreview.Should().Contain("回氣 ");
+        if (progCatalog.TryGetSkillTierBonus(internalArt.Id) is not null)
+        {
+            internalPreview.Should().Contain("3層：").And.Contain("5層：");
+        }
+
+        var passive = battleCatalog.PassiveRules.First();
+        var passivePreview = service.GetSkillPreviewText(passive.Id);
+        passivePreview.Should().Contain(passive.Description);
+        if (progCatalog.TryGetSkillTierBonus(passive.Id) is not null)
+        {
+            passivePreview.Should().Contain("3層：").And.Contain("5層：");
+        }
+    }
+
+    [Fact]
+    public void GetItemDeltaSummary_ShouldHandleEmptySlotUpgradesDowngradesAndEqual()
+    {
+        var (service, _, state) = CreateFixture();
+        var ironBlade = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_iron_blade"); // +12 atk
+        var bloodFang = state.Sect.InventoryItems.First(i => i.EquipmentDefId == "eq_blood_fang"); // +22 atk +2 spd
+
+        service.GetItemDeltaSummary(ironBlade, null).Should().Be("攻+12");
+        service.GetItemDeltaSummary(bloodFang, ironBlade).Should().Contain("攻+10").And.Contain("速+2");
+        service.GetItemDeltaSummary(ironBlade, bloodFang).Should().Contain("攻-10").And.Contain("速-2");
+        service.GetItemDeltaSummary(ironBlade, ironBlade).Should().Be("屬性持平");
+    }
+
+    [Fact]
+    public void IsBreakthroughReady_ShouldReflectRealmExpPillsAndInjuryStatus()
+    {
+        var (service, progCatalog, state) = CreateFixture();
+        var disc = state.Disciples[0];
+        var curRealm = progCatalog.GetRealm(disc.RealmId);
+
+        // Insufficient exp
+        disc.RealmExp = Math.Max(0, curRealm.RequiredExpToNext - 1);
+        service.IsBreakthroughReady(state, disc).Should().BeFalse();
+
+        // Enough exp & pills, healthy -> ready
+        disc.RealmExp = curRealm.RequiredExpToNext;
+        state.Sect.Resources.BreakthroughPills = Math.Max(1, curRealm.RequiredPillsToNext);
+        service.IsBreakthroughReady(state, disc).Should().BeTrue();
+
+        // Light injury -> still ready
+        service.SetInjury(state, disc.Id, InjuryStatus.LightInjury, 1);
+        service.IsBreakthroughReady(state, disc).Should().BeTrue();
+
+        // Severe injury -> blocked
+        service.SetInjury(state, disc.Id, InjuryStatus.SevereInjury, 2);
+        service.IsBreakthroughReady(state, disc).Should().BeFalse();
+
+        // Healthy but insufficient pills (on a realm that requires pills)
+        service.SetInjury(state, disc.Id, InjuryStatus.Healthy, 0);
+        disc.RealmId = "realm_3";
+        var r3 = progCatalog.GetRealm("realm_3");
+        disc.RealmExp = r3.RequiredExpToNext;
+        state.Sect.Resources.BreakthroughPills = r3.RequiredPillsToNext - 1;
+        service.IsBreakthroughReady(state, disc).Should().BeFalse();
+
+        state.Sect.Resources.BreakthroughPills = r3.RequiredPillsToNext;
+        service.IsBreakthroughReady(state, disc).Should().BeTrue();
+    }
 }

@@ -353,7 +353,9 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             : ProgressionActionResult.Fail("目前無可自動穿戴的空閒裝備或弟子皆已著裝。");
     }
 
-    public string GetItemStatSummary(EquipmentItemState item)
+    public sealed record EquipmentStatValues(double Hp, double Atk, double Def, double Speed, double Guard);
+
+    private EquipmentStatValues ComputeItemStatValues(EquipmentItemState item, List<string>? specials = null)
     {
         var def = progCatalog.GetEquipment(item.EquipmentDefId);
         var enhanceMult = 1.0 + item.EnhanceLevel * 0.12;
@@ -362,8 +364,7 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         var defVal = def.DefBonus * enhanceMult;
         var spd = def.SpeedBonus * enhanceMult;
         var guard = def.GuardBonus * enhanceMult;
-        var specials = new List<string>();
-        if (def.CombatRule is not null) specials.Add(def.CombatRule.Name);
+        if (def.CombatRule is not null) specials?.Add(def.CombatRule.Name);
 
         if (_equipmentExpansion is not null)
         {
@@ -375,18 +376,105 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
                 defVal += aff.DefBonus;
                 spd += aff.SpeedBonus;
                 guard += aff.GuardBonus;
-                if (aff.CombatRule is not null) specials.Add(aff.CombatRule.Name);
+                if (aff.CombatRule is not null) specials?.Add(aff.CombatRule.Name);
             }
         }
 
+        return new EquipmentStatValues(hp, atk, defVal, spd, guard);
+    }
+
+    public string GetItemStatSummary(EquipmentItemState item)
+    {
+        var specials = new List<string>();
+        var v = ComputeItemStatValues(item, specials);
+
         var parts = new List<string>();
-        if (Math.Abs(atk) >= 0.5) parts.Add($"攻{atk:+0;-#}");
-        if (Math.Abs(hp) >= 0.5) parts.Add($"血{hp:+0;-#}");
-        if (Math.Abs(defVal) >= 0.5) parts.Add($"防{defVal:+0;-#}");
-        if (Math.Abs(spd) >= 0.5) parts.Add($"速{spd:+0;-#}");
-        if (Math.Abs(guard) >= 0.5) parts.Add($"韌{guard:+0;-#}");
+        if (Math.Abs(v.Atk) >= 0.5) parts.Add($"攻{v.Atk:+0;-#}");
+        if (Math.Abs(v.Hp) >= 0.5) parts.Add($"血{v.Hp:+0;-#}");
+        if (Math.Abs(v.Def) >= 0.5) parts.Add($"防{v.Def:+0;-#}");
+        if (Math.Abs(v.Speed) >= 0.5) parts.Add($"速{v.Speed:+0;-#}");
+        if (Math.Abs(v.Guard) >= 0.5) parts.Add($"韌{v.Guard:+0;-#}");
         if (specials.Count > 0) parts.Add($"[{string.Join("/", specials)}]");
         return parts.Count > 0 ? string.Join(" ", parts) : "基礎";
+    }
+
+    public string GetItemDeltaSummary(EquipmentItemState candidate, EquipmentItemState? equipped)
+    {
+        var c = ComputeItemStatValues(candidate);
+        var e = equipped is null ? new EquipmentStatValues(0, 0, 0, 0, 0) : ComputeItemStatValues(equipped);
+
+        var parts = new List<string>();
+        var dAtk = c.Atk - e.Atk;
+        var dHp = c.Hp - e.Hp;
+        var dDef = c.Def - e.Def;
+        var dSpd = c.Speed - e.Speed;
+        var dGuard = c.Guard - e.Guard;
+
+        if (Math.Abs(dAtk) >= 0.5) parts.Add($"攻{dAtk:+0;-#}");
+        if (Math.Abs(dHp) >= 0.5) parts.Add($"血{dHp:+0;-#}");
+        if (Math.Abs(dDef) >= 0.5) parts.Add($"防{dDef:+0;-#}");
+        if (Math.Abs(dSpd) >= 0.5) parts.Add($"速{dSpd:+0;-#}");
+        if (Math.Abs(dGuard) >= 0.5) parts.Add($"韌{dGuard:+0;-#}");
+        return parts.Count > 0 ? string.Join(" ", parts) : "屬性持平";
+    }
+
+    public bool IsBreakthroughReady(GameState state, DiscipleState disc)
+    {
+        if (disc.InjuryStatus is InjuryStatus.SevereInjury or InjuryStatus.Dead) return false;
+        var curRealm = progCatalog.GetRealm(disc.RealmId);
+        if (curRealm.NextRealmId is null) return false;
+        return disc.RealmExp >= curRealm.RequiredExpToNext
+               && state.Sect.Resources.BreakthroughPills >= curRealm.RequiredPillsToNext;
+    }
+
+    public string GetSkillPreviewText(string skillId)
+    {
+        string body;
+        var act = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == skillId);
+        if (act is not null)
+        {
+            var aoe = act.IsAoE ? " / 群攻" : "";
+            body = $"{act.Description}（{act.QiCost:0}氣 / CD {act.CooldownSeconds:0.#}s / 傷害 {(act.DamageMultiplier * 100):0}%{aoe}）";
+        }
+        else
+        {
+            var art = battleCatalog.InternalArts.FirstOrDefault(x => x.Id == skillId);
+            if (art is not null)
+            {
+                var bonuses = new List<string>();
+                if (Math.Abs(art.HpBonus) >= 0.5) bonuses.Add($"氣血{art.HpBonus:+0;-#}");
+                if (Math.Abs(art.AtkBonus) >= 0.5) bonuses.Add($"攻{art.AtkBonus:+0;-#}");
+                if (Math.Abs(art.DefBonus) >= 0.5) bonuses.Add($"防{art.DefBonus:+0;-#}");
+                if (Math.Abs(art.SpeedBonus) >= 0.5) bonuses.Add($"速{art.SpeedBonus:+0;-#}");
+                var bonusPrefix = bonuses.Count > 0 ? string.Join(" ", bonuses) + " / " : "";
+                body = $"{art.Description}（{bonusPrefix}回氣 {art.QiPerSecond:0.#}/s）";
+            }
+            else
+            {
+                var pas = battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == skillId);
+                if (pas is not null)
+                {
+                    var limits = new List<string>();
+                    if (pas.CooldownSeconds > 0) limits.Add($"CD {pas.CooldownSeconds:0.#}s");
+                    if (pas.MaxTriggersPerBattle > 0) limits.Add($"限 {pas.MaxTriggersPerBattle} 次/場");
+                    body = limits.Count > 0
+                        ? $"{pas.Description}（{string.Join(" / ", limits)}）"
+                        : pas.Description;
+                }
+                else
+                {
+                    body = skillId;
+                }
+            }
+        }
+
+        var tierBonus = progCatalog.TryGetSkillTierBonus(skillId);
+        if (tierBonus is not null)
+        {
+            return $"{body}\n3層：{tierBonus.Tier3Summary} | 5層：{tierBonus.Tier5Summary}";
+        }
+
+        return body;
     }
 
     public ProgressionActionResult SetInjury(GameState state, string discipleId, InjuryStatus status, int baseDecades)
