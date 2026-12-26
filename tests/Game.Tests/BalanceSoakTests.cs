@@ -19,7 +19,7 @@ public class BalanceSoakTests(ITestOutputHelper output)
         DiscipleProgressionService ProgSvc,
         BattleAdapter Adapter,
         CampaignEngine Engine,
-        GameState State) CreateFixture()
+        GameState State) CreateFixture(string originId = "ori_orthodox")
     {
         var battleCat = TestCatalogFixture.Load();
         var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
@@ -32,7 +32,7 @@ public class BalanceSoakTests(ITestOutputHelper output)
         var engine = new CampaignEngine(battleCat, progCat, worldCat, progSvc, adapter);
         engine.AttachEquipmentExpansion(eqCat);
         engine.AttachConstructionCatalog(conCat);
-        var state = engine.CreateNewCampaignWithOrigin(narCat, "青嵐劍派", "ori_orthodox", 20261226);
+        var state = engine.CreateNewCampaignWithOrigin(narCat, "青嵐劍派", originId, 20261226);
         return (battleCat, progCat, worldCat, narCat, progSvc, adapter, engine, state);
     }
 
@@ -82,10 +82,13 @@ public class BalanceSoakTests(ITestOutputHelper output)
         forecast.SimulatedWins.Should().BeLessThanOrEqualTo(1, "un-developed Turn 1 squad should not beat the final crisis wave");
     }
 
-    [Fact]
-    public void ThirtySixDecadeFullCampaign_ShouldProgressSmoothlyAndDefeatAllThreeCrisisWaves()
+    [Theory]
+    [InlineData("ori_orthodox")]
+    [InlineData("ori_crimson")]
+    [InlineData("ori_hermit")]
+    public void ThirtySixDecadeFullCampaign_ShouldProgressSmoothlyAndDefeatAllThreeCrisisWaves(string originId)
     {
-        var (battleCat, progCat, worldCat, narCat, progSvc, adapter, engine, state) = CreateFixture();
+        var (battleCat, progCat, worldCat, narCat, progSvc, adapter, engine, state) = CreateFixture(originId);
         var formId = battleCat.Formations.FirstOrDefault(f => f.Id == "frm_spearhead")?.Id ?? battleCat.Formations[0].Id;
 
         // Auto-equip starter gear right away

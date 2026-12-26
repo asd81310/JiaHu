@@ -1173,6 +1173,7 @@ public partial class Main : Control
         _combatLog.AppendText($"[color=#E6B85C]演武開始！【{label}】（種子 {setup.Seed}）[/color]\n");
         _resultPanel.Visible = false;
         _forecastLabel.Visible = false;
+        if (_smartDeployBtn is not null) _smartDeployBtn.Visible = false;
         var pForm = _catalog.GetFormation(setup.PlayerFormationId);
         var eForm = _catalog.GetFormation(setup.EnemyFormationId);
         _formationDescLabel.Text =
