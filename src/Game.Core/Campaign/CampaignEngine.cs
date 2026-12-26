@@ -694,6 +694,21 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok($"已撤下【{worldCatalog.GetHall(hallId).Name}】堂主。");
     }
 
+    public string GetHallHeadCandidateLabel(string hallId, DiscipleState disc)
+    {
+        var hallDef = worldCatalog.GetHall(hallId);
+        var traitBonus = disc.TraitIds.Sum(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate);
+        var pct = (int)Math.Round((0.10 + traitBonus) * 100);
+        var preferred = disc.TraitIds.FirstOrDefault(tid => tid == hallDef.PreferredTraitId)
+                        ?? disc.TraitIds.FirstOrDefault(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate > 0);
+        if (preferred is not null)
+        {
+            var tName = progCatalog.GetTrait(preferred).Name;
+            return $"{disc.Name} ★{tName} (+{pct}%)";
+        }
+        return $"{disc.Name} (+{pct}%)";
+    }
+
     public CampaignActionResult SetDiscipleSchedule(GameState state, string discipleId, DiscipleActivity activity, string? skillId = null)
     {
         var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);

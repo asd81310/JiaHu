@@ -281,4 +281,15 @@ public class CoreLoopPolishTests
 
         GameStateSerializer.TryReadSummary("{broken json").Should().BeNull();
     }
+
+    [Fact]
+    public void GetHallHeadCandidateLabel_ShouldHighlightMatchingTraitBonus()
+    {
+        var (engine, _, _, state, _) = CreateFixture();
+        var artisan = state.Disciples.First(d => d.TraitIds.Contains("trt_artisan"));
+        var label = engine.GetHallHeadCandidateLabel("WorkshopHall", artisan);
+        label.Should().Contain("★");
+        label.Should().Contain("巧手神匠");
+        label.Should().Contain("+30%");
+    }
 }

@@ -352,7 +352,7 @@ public partial class SectDashboardView : Control
             var selectedIdx = 0;
             for (var i = 0; i < alive.Count; i++)
             {
-                headOpt.AddItem($"堂主：{alive[i].Name}");
+                headOpt.AddItem($"堂主：{_engine.GetHallHeadCandidateLabel(def.Id, alive[i])}");
                 if (hs.HeadDiscipleId == alive[i].Id) selectedIdx = i + 1;
             }
             headOpt.Selected = selectedIdx;
@@ -432,13 +432,17 @@ public partial class SectDashboardView : Control
         {
             foreach (var c in _state.World.RecruitCandidates)
             {
+                var traitNames = c.TraitIds.Select(tid => _progCatalog.GetTrait(tid).Name);
+                var roleName = JiaHu.Core.Battle.BattleSimulation.GetRoleDisplayName(c.Role);
                 var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 6);
                 var lbl = new Label
                 {
-                    Text = $"{c.Name} ({c.Title}) 潛{c.Potential:F2} — {c.HireCost}銀",
-                    SizeFlagsHorizontal = SizeFlags.ExpandFill
+                    Text = $"{c.Name} [{roleName}] · 潛{c.Potential:F2} · {c.HireCost}銀\n特質：{string.Join("、", traitNames)}",
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
                 };
-                lbl.AddThemeFontSizeOverride("font_size", 13);
+                lbl.AddThemeFontSizeOverride("font_size", 12);
                 row.AddChild(lbl);
                 var btn = new Button { Text = "招募" };
                 var cid = c.CandidateId;

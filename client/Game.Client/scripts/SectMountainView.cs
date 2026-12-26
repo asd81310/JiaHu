@@ -211,7 +211,7 @@ public partial class SectMountainView : Control
                 var selIdx = 0;
                 for (var i = 0; i < alive.Count; i++)
                 {
-                    headOpt.AddItem($"堂主：{alive[i].Name}");
+                    headOpt.AddItem($"堂主：{_engine.GetHallHeadCandidateLabel(def.Id, alive[i])}");
                     if (hs.HeadDiscipleId == alive[i].Id) selIdx = i + 1;
                 }
                 headOpt.Selected = selIdx;
