@@ -530,12 +530,39 @@ public partial class SectDashboardView : Control
             infoBox.AddChild(realmLbl);
 
             var preview = _engine.PreviewDiscipleDecadeOutcome(_state, d);
+            var previewTooltip = preview.Summary;
+            if (!preview.IsWarning && (d.ScheduledActivity == DiscipleActivity.TrainRealm || d.ScheduledActivity == DiscipleActivity.TrainSkill))
+            {
+                var modNotes = new List<string> { $"潛質 ×{d.Potential:F2}" };
+                if (d.ScheduledActivity == DiscipleActivity.TrainRealm)
+                {
+                    foreach (var tid in d.TraitIds)
+                    {
+                        var tr = _progCatalog.GetTrait(tid);
+                        if (Math.Abs(tr.ProgressionMod.RealmExpBonusRate) > 1e-6)
+                            modNotes.Add($"{tr.Name} {(tr.ProgressionMod.RealmExpBonusRate >= 0 ? "+" : "")}{tr.ProgressionMod.RealmExpBonusRate * 100:F0}%");
+                    }
+                }
+                else
+                {
+                    var skillId = d.ScheduledSkillId ?? d.Loadout.ActiveSkillId;
+                    _progService.TryGetSkillInfo(skillId, out _, out var slot);
+                    foreach (var tid in d.TraitIds)
+                    {
+                        var tr = _progCatalog.GetTrait(tid);
+                        var rate = tr.ProgressionMod.SkillExpBonusRate + (slot == SkillSlotType.Active ? tr.ProgressionMod.ActiveSkillExpBonusRate : 0);
+                        if (Math.Abs(rate) > 1e-6)
+                            modNotes.Add($"{tr.Name} {(rate >= 0 ? "+" : "")}{rate * 100:F0}%");
+                    }
+                }
+                previewTooltip = $"{preview.Summary}（{string.Join(" · ", modNotes)}）";
+            }
             var previewLbl = new Label
             {
                 Text = preview.Summary,
                 ClipText = true,
                 TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-                TooltipText = preview.Summary
+                TooltipText = previewTooltip
             };
             previewLbl.AddThemeFontSizeOverride("font_size", 11);
             previewLbl.AddThemeColorOverride("font_color", preview.IsWarning ? Color.FromHtml("#F5A623") : Color.FromHtml("#68D391"));

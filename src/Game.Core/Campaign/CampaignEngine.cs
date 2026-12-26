@@ -629,20 +629,40 @@ public sealed class CampaignEngine(
         };
     }
 
-    public DiscipleSchedulePreview PreviewDiscipleDecadeOutcome(GameState state, DiscipleState disc)
+    private (int TrainBaseExp, double TrainHeadMult, double LibMult, double RealmBonusMult) ComputeDecadeTrainingRates(GameState state)
     {
-        if (disc.InjuryStatus == InjuryStatus.Dead)
-            return new DiscipleSchedulePreview("已陣亡", IsWarning: true);
-
         var trainHall = state.Sect.Halls["TrainingHall"];
         var libHall = state.Sect.Halls["LibraryHall"];
-        var infHall = state.Sect.Halls["InfirmaryHall"];
         var mBonus = EvaluateMountainBonuses(state);
         var tMods = GetActiveTalentModifiers(state);
         var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
         var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
         var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
         var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate + tMods.SkillExpBonusRate) * libHeadMult;
+        var realmBonusMult = 1.0 + mBonus.RealmExpBonusRate + tMods.RealmExpBonusRate;
+        return (trainBaseExp, trainHeadMult, libMult, realmBonusMult);
+    }
+
+    private int ComputeRealmExpBase(GameState state)
+    {
+        var rates = ComputeDecadeTrainingRates(state);
+        return (int)Math.Round(rates.TrainBaseExp * rates.TrainHeadMult * rates.RealmBonusMult);
+    }
+
+    private int ComputeSkillExpBase(GameState state)
+    {
+        var rates = ComputeDecadeTrainingRates(state);
+        return (int)Math.Round(rates.TrainBaseExp * rates.TrainHeadMult * rates.LibMult);
+    }
+
+    public DiscipleSchedulePreview PreviewDiscipleDecadeOutcome(GameState state, DiscipleState disc)
+    {
+        if (disc.InjuryStatus == InjuryStatus.Dead)
+            return new DiscipleSchedulePreview("已陣亡", IsWarning: true);
+
+        var infHall = state.Sect.Halls["InfirmaryHall"];
+        var mBonus = EvaluateMountainBonuses(state);
+        var tMods = GetActiveTalentModifiers(state);
 
         switch (disc.ScheduledActivity)
         {
@@ -651,7 +671,8 @@ public sealed class CampaignEngine(
                 var realm = progCatalog.GetRealm(disc.RealmId);
                 if (realm.NextRealmId is null)
                     return new DiscipleSchedulePreview("⚠ 境界已滿（建議改排）", IsWarning: true);
-                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate + tMods.RealmExpBonusRate));
+                var baseExp = ComputeRealmExpBase(state);
+                var exp = progService.EstimateRealmExpGain(disc, baseExp);
                 return new DiscipleSchedulePreview($"修為 +{exp}/旬");
             }
             case DiscipleActivity.TrainSkill:
@@ -661,7 +682,8 @@ public sealed class CampaignEngine(
                 var m = disc.LearnedSkills.GetValueOrDefault(skillId);
                 if (m is not null && m.Level >= progCatalog.MaxMasteryLevel)
                     return new DiscipleSchedulePreview($"⚠ 《{sName}》已滿層（建議改排）", IsWarning: true);
-                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * libMult);
+                var baseExp = ComputeSkillExpBase(state);
+                var exp = progService.EstimateSkillExpGain(disc, skillId, baseExp);
                 return new DiscipleSchedulePreview($"演練《{sName}》+{exp}/旬");
             }
             case DiscipleActivity.HallDuty:
@@ -2071,7 +2093,7 @@ public sealed class CampaignEngine(
                 StepNumber: 3,
                 TotalSteps: totalSteps,
                 Title: "為核心弟子穿戴開山兵器／護甲",
-                Reason: "倉庫已有開局神兵護甲，點「自動配裝」或手動替主力穿戴，戰力立刻暴漲！",
+                Reason: "倉庫已有開局兵器護甲，點「自動配裝」或手動替主力穿戴，戰力立刻暴漲！",
                 ActionLabel: "前往弟子養成 →",
                 TargetTabIndex: 2);
         }
@@ -2227,18 +2249,12 @@ public sealed class CampaignEngine(
         var logs = new List<string>();
         var rng = new Random(state.CampaignSeed + state.Clock.Year * 37 + state.Clock.Month * 13 + state.Clock.Decade * 5);
 
-        var trainHall = state.Sect.Halls["TrainingHall"];
-        var libHall = state.Sect.Halls["LibraryHall"];
-        var commHall = state.Sect.Halls["CommerceHall"];
-        var workHall = state.Sect.Halls["WorkshopHall"];
         var infHall = state.Sect.Halls["InfirmaryHall"];
 
         var mBonus = EvaluateMountainBonuses(state);
         var tMods = GetActiveTalentModifiers(state);
-        var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
-        var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
-        var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
-        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate + tMods.SkillExpBonusRate) * libHeadMult;
+        var realmExpBase = ComputeRealmExpBase(state);
+        var skillExpBase = ComputeSkillExpBase(state);
 
         // Disciple scheduled actions & injury ticking
         foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
@@ -2257,7 +2273,7 @@ public sealed class CampaignEngine(
 
             if (disc.ScheduledActivity == DiscipleActivity.TrainRealm)
             {
-                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate + tMods.RealmExpBonusRate)));
+                var r = progService.CultivateRealm(state, disc.Id, realmExpBase);
                 if (r.Success) logs.Add(r.Message);
             }
             else if (disc.ScheduledActivity == DiscipleActivity.TrainSkill)
@@ -2265,7 +2281,7 @@ public sealed class CampaignEngine(
                 var skillId = disc.ScheduledSkillId ?? disc.Loadout.ActiveSkillId;
                 if (disc.LearnedSkills.TryGetValue(skillId, out var m) && m.Level < progCatalog.MaxMasteryLevel)
                 {
-                    var r = progService.TrainSkill(state, disc.Id, skillId, (int)Math.Round(trainBaseExp * trainHeadMult * libMult));
+                    var r = progService.TrainSkill(state, disc.Id, skillId, skillExpBase);
                     if (r.Success) logs.Add(r.Message);
                 }
             }

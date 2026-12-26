@@ -318,4 +318,95 @@ public class SectConstructionTests
         dutyPreview.IsWarning.Should().BeFalse();
         dutyPreview.Summary.Should().Contain("值守產出");
     }
+
+    [Fact]
+    public void PreviewDiscipleDecadeOutcome_TrainRealm_MatchesAdvanceDecadeActualGainIncludingPotentialAndTraits()
+    {
+        var (engine, _, state) = CreateFixture();
+        var alive = state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+        alive.Should().HaveCountGreaterThanOrEqualTo(3);
+
+        // Give distinct potentials so flat previews cannot accidentally pass
+        double[] potentials = [0.95, 1.12, 1.25, 1.38, 1.05];
+        var previewByDisc = new Dictionary<string, int>();
+        var expBeforeByDisc = new Dictionary<string, int>();
+
+        for (var i = 0; i < alive.Count; i++)
+        {
+            var d = alive[i];
+            d.Potential = potentials[i % potentials.Length];
+            engine.SetDiscipleSchedule(state, d.Id, DiscipleActivity.TrainRealm).Success.Should().BeTrue();
+            var preview = engine.PreviewDiscipleDecadeOutcome(state, d);
+            preview.IsWarning.Should().BeFalse();
+
+            var match = System.Text.RegularExpressions.Regex.Match(preview.Summary, @"\+(\d+)/旬");
+            match.Success.Should().BeTrue($"preview '{preview.Summary}' should contain +N/旬");
+            previewByDisc[d.Id] = int.Parse(match.Groups[1].Value);
+            expBeforeByDisc[d.Id] = d.RealmExp;
+        }
+
+        // Confirm previews genuinely differentiate across potentials
+        previewByDisc.Values.Distinct().Count().Should().BeGreaterThan(1);
+
+        engine.AdvanceDecade(state);
+
+        foreach (var d in alive)
+        {
+            var actualDelta = d.RealmExp - expBeforeByDisc[d.Id];
+            actualDelta.Should().Be(previewByDisc[d.Id],
+                $"disciple {d.Name} (Potential {d.Potential:F2}) previewed +{previewByDisc[d.Id]} but gained +{actualDelta}");
+        }
+    }
+
+    [Fact]
+    public void PreviewDiscipleDecadeOutcome_TrainSkill_MatchesAdvanceDecadeActualGainIncludingPotentialAndTraits()
+    {
+        var (engine, _, state) = CreateFixture();
+        var alive = state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+        alive.Should().HaveCountGreaterThanOrEqualTo(3);
+
+        double[] potentials = [0.92, 1.15, 1.28, 1.07, 1.33];
+        var previewByDisc = new Dictionary<string, int>();
+        var skillByDisc = new Dictionary<string, string>();
+        var expBeforeByDisc = new Dictionary<string, int>();
+
+        for (var i = 0; i < alive.Count; i++)
+        {
+            var d = alive[i];
+            d.Potential = potentials[i % potentials.Length];
+            var skillId = d.Loadout.ActiveSkillId;
+            d.LearnedSkills[skillId].Level = 1;
+            d.LearnedSkills[skillId].Exp = 0;
+            engine.SetDiscipleSchedule(state, d.Id, DiscipleActivity.TrainSkill, skillId).Success.Should().BeTrue();
+
+            var preview = engine.PreviewDiscipleDecadeOutcome(state, d);
+            preview.IsWarning.Should().BeFalse();
+
+            var match = System.Text.RegularExpressions.Regex.Match(preview.Summary, @"\+(\d+)/旬");
+            match.Success.Should().BeTrue($"preview '{preview.Summary}' should contain +N/旬");
+            previewByDisc[d.Id] = int.Parse(match.Groups[1].Value);
+            skillByDisc[d.Id] = skillId;
+            expBeforeByDisc[d.Id] = d.LearnedSkills[skillId].Exp;
+        }
+
+        previewByDisc.Values.Distinct().Count().Should().BeGreaterThan(1);
+
+        engine.AdvanceDecade(state);
+
+        foreach (var d in alive)
+        {
+            var mastery = d.LearnedSkills[skillByDisc[d.Id]];
+            // Starting at Lv.1 Exp 0, Lv.1->2 threshold is >= 100 so single-decade exp delta is exact
+            var actualDelta = mastery.Exp - expBeforeByDisc[d.Id];
+            if (mastery.Level == 1)
+            {
+                actualDelta.Should().Be(previewByDisc[d.Id],
+                    $"disciple {d.Name} (Potential {d.Potential:F2}) previewed +{previewByDisc[d.Id]} but gained +{actualDelta}");
+            }
+            else
+            {
+                mastery.Level.Should().BeGreaterThan(1);
+            }
+        }
+    }
 }
