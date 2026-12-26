@@ -84,9 +84,11 @@ public sealed class CampaignEngine(
     BattleAdapter battleAdapter)
 {
     public const int BoulderClearSilverCost = 60;
+    public const int MaxSelectedTalents = 2;
     private const int MaxChronicleEntries = 80;
     private EquipmentExpansionCatalog? _equipmentExpansion;
     private ConstructionCatalog? _constructionCatalog;
+    private NarrativeCatalog? _narrativeCatalog;
 
     public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
     {
@@ -97,6 +99,77 @@ public sealed class CampaignEngine(
     public void AttachConstructionCatalog(ConstructionCatalog catalog)
     {
         _constructionCatalog = catalog;
+    }
+
+    public void AttachNarrativeCatalog(NarrativeCatalog catalog)
+    {
+        _narrativeCatalog = catalog;
+    }
+
+    public SectTalentModifiers GetActiveTalentModifiers(GameState state)
+    {
+        if (_narrativeCatalog is null || state.Sect.SelectedTalentIds.Count == 0)
+            return SectTalentModifiers.Empty;
+
+        double activePower = 0, maxHp = 0, defRate = 0, silverIncome = 0, realmExp = 0, skillExp = 0, buildDiscount = 0;
+        int startScroll = 0, pillHerbDisc = 0, injuryBonus = 0, craftOreDisc = 0, extraAffix = 0, giftRel = 0, exchDisc = 0, monthlyRep = 0;
+
+        foreach (var id in state.Sect.SelectedTalentIds.Distinct(StringComparer.Ordinal))
+        {
+            var t = _narrativeCatalog.TryGetTalent(id);
+            if (t is null) continue;
+            activePower += t.ActiveSkillPowerBonusRate;
+            maxHp += t.MaxHpBonusRate;
+            defRate += t.DefBonusRate;
+            silverIncome += t.SilverIncomeBonusRate;
+            realmExp += t.RealmExpBonusRate;
+            skillExp += t.SkillExpBonusRate;
+            buildDiscount += t.BuildSilverDiscountRate;
+            startScroll += t.StartingScrollBonus;
+            pillHerbDisc += t.RefinePillHerbDiscount;
+            injuryBonus += t.InjuryRecoveryBonus;
+            craftOreDisc += t.CraftOreDiscount;
+            extraAffix += t.ExtraAffixChancePercent;
+            giftRel += t.GiftRelationBonus;
+            exchDisc += t.ExchangeSilverDiscount;
+            monthlyRep += t.ExtraReputationMonthly;
+        }
+
+        return new SectTalentModifiers(
+            activePower, maxHp, defRate, silverIncome, realmExp, skillExp, buildDiscount,
+            startScroll, pillHerbDisc, injuryBonus, craftOreDisc, extraAffix, giftRel, exchDisc, monthlyRep);
+    }
+
+    public void SyncSectTalentCombatBonuses(GameState state)
+    {
+        var mods = GetActiveTalentModifiers(state);
+        progService.SetSectTalentCombatBonuses(mods.ActiveSkillPowerBonusRate, mods.MaxHpBonusRate, mods.DefBonusRate);
+    }
+
+    public int GetBuildSilverCost(GameState state, BuildingDef def)
+    {
+        var mods = GetActiveTalentModifiers(state);
+        return Math.Max(1, (int)Math.Round(def.BuildSilverCost * (1.0 - mods.BuildSilverDiscountRate)));
+    }
+
+    public int GetRefinePillHerbCost(GameState state)
+    {
+        var mods = GetActiveTalentModifiers(state);
+        return Math.Max(1, 10 - mods.RefinePillHerbDiscount);
+    }
+
+    public (int SilverCost, int OreCost) GetEquipmentCraftCost(GameState state, ItemRarity rarity)
+    {
+        var (silverCost, oreCost) = GetEquipmentCraftCost(rarity);
+        var mods = GetActiveTalentModifiers(state);
+        return (silverCost, Math.Max(1, oreCost - mods.CraftOreDiscount));
+    }
+
+    public int GetFactionManualExchangeCost(GameState state, int relation)
+    {
+        var baseCost = GetFactionManualExchangeCost(relation);
+        var mods = GetActiveTalentModifiers(state);
+        return Math.Max(40, baseCost - mods.ExchangeSilverDiscount);
     }
 
     public GameState CreateNewCampaign(int? seedOverride = null)
@@ -206,11 +279,12 @@ public sealed class CampaignEngine(
         if (existingCount >= def.MaxCount)
             return CampaignActionResult.Fail($"【{def.Name}】已達建造上限（{existingCount}/{def.MaxCount}）。");
 
-        if (state.Sect.Resources.Silver < def.BuildSilverCost || state.Sect.Resources.Ore < def.BuildOreCost)
-            return CampaignActionResult.Fail($"建造資源不足（需 {def.BuildSilverCost} 銀兩、{def.BuildOreCost} 礦材）。");
+        var buildSilverCost = GetBuildSilverCost(state, def);
+        if (state.Sect.Resources.Silver < buildSilverCost || state.Sect.Resources.Ore < def.BuildOreCost)
+            return CampaignActionResult.Fail($"建造資源不足（需 {buildSilverCost} 銀兩、{def.BuildOreCost} 礦材）。");
 
         var linksBefore = EvaluateMountainBonuses(state).ActiveLinks.Count;
-        state.Sect.Resources.Silver -= def.BuildSilverCost;
+        state.Sect.Resources.Silver -= buildSilverCost;
         state.Sect.Resources.Ore -= def.BuildOreCost;
         tile.BuildingDefId = def.Id;
         tile.Level = 1;
@@ -413,7 +487,7 @@ public sealed class CampaignEngine(
         var salary = isMonthEnd ? state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20 : 0;
         var brSilver = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlySilver) : 0;
         var brRep = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlyReputation) : 0;
-        var synRep = isMonthEnd ? mBonus.MonthlyReputationBonus : 0;
+        var synRep = isMonthEnd ? mBonus.MonthlyReputationBonus + GetActiveTalentModifiers(state).ExtraReputationMonthly : 0;
         var mainHallRep = isMonthEnd ? ComputeMainHallMonthlyReputationBonus(state) : 0;
         return new DecadeYieldPreview(silverGain, oreGain, herbGain, mBonus.ActiveLinks.Count, salary, brSilver, brRep, synRep, isMonthEnd, dutyRep, mainHallRep);
     }
@@ -562,10 +636,11 @@ public sealed class CampaignEngine(
         var libHall = state.Sect.Halls["LibraryHall"];
         var infHall = state.Sect.Halls["InfirmaryHall"];
         var mBonus = EvaluateMountainBonuses(state);
+        var tMods = GetActiveTalentModifiers(state);
         var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
         var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
         var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
-        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate) * libHeadMult;
+        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate + tMods.SkillExpBonusRate) * libHeadMult;
 
         switch (disc.ScheduledActivity)
         {
@@ -574,7 +649,7 @@ public sealed class CampaignEngine(
                 var realm = progCatalog.GetRealm(disc.RealmId);
                 if (realm.NextRealmId is null)
                     return new DiscipleSchedulePreview("⚠ 境界已滿（建議改排）", IsWarning: true);
-                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate));
+                var exp = (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate + tMods.RealmExpBonusRate));
                 return new DiscipleSchedulePreview($"修為 +{exp}/旬");
             }
             case DiscipleActivity.TrainSkill:
@@ -601,7 +676,7 @@ public sealed class CampaignEngine(
             {
                 if (disc.InjuryStatus == InjuryStatus.Healthy)
                     return new DiscipleSchedulePreview("⚠ 無傷勢（療傷無收益）", IsWarning: true);
-                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + 1;
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus + 1;
                 return new DiscipleSchedulePreview($"療傷 -{recovery}旬");
             }
             default:
@@ -621,7 +696,8 @@ public sealed class CampaignEngine(
         var workBase = workHall.Level > 0 ? 5 + (workHall.Level - 1) * 3 : 1;
         var infBase = infHall.Level > 0 ? 5 + (infHall.Level - 1) * 3 : 1;
         var (dutySilver, dutyOre, dutyHerb, _, _) = ComputeHallDutyTotals(state);
-        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus)) + dutySilver;
+        var tMods = GetActiveTalentModifiers(state);
+        var silverGain = (int)Math.Round(((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus) + dutySilver) * (1.0 + tMods.SilverIncomeBonusRate));
         var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult) + dutyOre;
         var herbGain = (int)Math.Round((infBase + mBonus.FlatHerbPerDecade) * infMult) + dutyHerb;
         return (silverGain, oreGain, herbGain);
@@ -631,19 +707,36 @@ public sealed class CampaignEngine(
         NarrativeCatalog narrativeCatalog,
         string sectName,
         string originId,
-        int? seedOverride = null)
+        int? seedOverride = null,
+        IReadOnlyList<string>? selectedTalentIds = null)
     {
+        _narrativeCatalog ??= narrativeCatalog;
         var state = CreateNewCampaign(seedOverride);
         var origin = narrativeCatalog.GetOrigin(originId);
 
         state.Sect.Name = string.IsNullOrWhiteSpace(sectName) ? state.Sect.Name : sectName.Trim();
         state.Sect.OriginId = origin.Id;
+        state.Sect.SelectedTalentIds = selectedTalentIds is null
+            ? []
+            : selectedTalentIds
+                .Where(id => !string.IsNullOrWhiteSpace(id) && narrativeCatalog.TryGetTalent(id) is not null)
+                .Distinct(StringComparer.Ordinal)
+                .Take(MaxSelectedTalents)
+                .ToList();
+
         state.Sect.Resources.Silver += origin.SilverBonus;
         state.Sect.Resources.Ore += origin.OreBonus;
         state.Sect.Resources.Herb += origin.HerbBonus;
         state.Sect.Resources.ManualScroll += origin.ManualScrollBonus;
         state.Sect.Resources.BreakthroughPills += origin.PillBonus;
         state.Sect.Resources.Reputation += origin.ReputationBonus;
+
+        var tMods = GetActiveTalentModifiers(state);
+        if (tMods.StartingScrollBonus > 0)
+        {
+            state.Sect.Resources.ManualScroll += tMods.StartingScrollBonus;
+        }
+        SyncSectTalentCombatBonuses(state);
 
         if (origin.StartingLibraryLevel > 1 && state.Sect.Halls.TryGetValue("LibraryHall", out var lib))
         {
@@ -692,7 +785,12 @@ public sealed class CampaignEngine(
 
         UpdateSectTier(state);
         state.World.ChronicleLog.Clear();
-        AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】以《{origin.Name}》開宗立派——{origin.Tagline}！");
+        var talentNames = state.Sect.SelectedTalentIds
+            .Select(id => narrativeCatalog.TryGetTalent(id)?.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToList();
+        var talentSuffix = talentNames.Count > 0 ? $"（天賦：{string.Join(" · ", talentNames)}）" : "";
+        AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】以《{origin.Name}》開宗立派——{origin.Tagline}！{talentSuffix}");
         return state;
     }
 
@@ -1097,7 +1195,7 @@ public sealed class CampaignEngine(
         if (def is null) return CampaignActionResult.Fail("找不到指定裝備配方。");
         if (def.Rarity == ItemRarity.Legendary) return CampaignActionResult.Fail("傳世神兵請使用「鍛造傳世」功能。");
 
-        var (silverCost, oreCost) = GetEquipmentCraftCost(def.Rarity);
+        var (silverCost, oreCost) = GetEquipmentCraftCost(state, def.Rarity);
         if (state.Sect.Resources.Silver < silverCost || state.Sect.Resources.Ore < oreCost)
             return CampaignActionResult.Fail($"打造資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
 
@@ -1115,7 +1213,8 @@ public sealed class CampaignEngine(
             var rng = new Random(seedOverride ?? (state.CampaignSeed + state.World.NextIdCounter * 17));
             var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 1;
             var hasArtisan = HasHallHeadWithTrait(state, "WorkshopHall", "trt_artisan");
-            var affixCount = (workLv >= 2 || hasArtisan || rng.Next(100) < 40) ? 2 : 1;
+            var doubleAffixChance = 40 + GetActiveTalentModifiers(state).ExtraAffixChancePercent;
+            var affixCount = (workLv >= 2 || hasArtisan || rng.Next(100) < doubleAffixChance) ? 2 : 1;
             if (affixCount >= 2 && instance.RolledRarity < ItemRarity.Rare) instance.RolledRarity = ItemRarity.Rare;
 
             var rolled = _equipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(affixCount).ToList();
@@ -1217,7 +1316,7 @@ public sealed class CampaignEngine(
     {
         if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
             return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
-        const int herbCost = 10;
+        var herbCost = GetRefinePillHerbCost(state);
         const int silverCost = 80;
         if (state.Sect.Resources.Herb < herbCost || state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"煉丹資源不足（需 {herbCost} 藥材、{silverCost} 銀兩）。");
@@ -1420,7 +1519,8 @@ public sealed class CampaignEngine(
             return CampaignActionResult.Fail($"銀兩不足（需 {silverCost}）。");
 
         state.Sect.Resources.Silver -= silverCost;
-        fac.Relation = Math.Clamp(fac.Relation + 18, -100, 100);
+        var relDelta = 18 + GetActiveTalentModifiers(state).GiftRelationBonus;
+        fac.Relation = Math.Clamp(fac.Relation + relDelta, -100, 100);
         var msg = $"贈禮【{fac.Name}】（-{silverCost} 銀兩），關係提升至 {fac.Relation}。";
         AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
@@ -1544,7 +1644,7 @@ public sealed class CampaignEngine(
         if (fac is null)
             return new FactionManualExchangeStatus(0, 0, null, null, false, "找不到指定門派。", 100);
 
-        var silverCost = GetFactionManualExchangeCost(fac.Relation);
+        var silverCost = GetFactionManualExchangeCost(state, fac.Relation);
         var pool = GetFactionManualPool(fac.Id);
         var unlockedCount = pool.Count(id => state.Sect.UnlockedManualIds.Contains(id));
         var totalCount = pool.Length;
@@ -1578,7 +1678,7 @@ public sealed class CampaignEngine(
         if (fac.Relation < 30)
             return CampaignActionResult.Fail($"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
 
-        var silverCost = GetFactionManualExchangeCost(fac.Relation);
+        var silverCost = GetFactionManualExchangeCost(state, fac.Relation);
         if (state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"銀兩不足（門派換藝需 {silverCost} 銀兩）。");
 
@@ -1870,17 +1970,18 @@ public sealed class CampaignEngine(
         var infHall = state.Sect.Halls["InfirmaryHall"];
 
         var mBonus = EvaluateMountainBonuses(state);
+        var tMods = GetActiveTalentModifiers(state);
         var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
         var trainHeadMult = GetHallHeadBonusMultiplier(state, "TrainingHall");
         var libHeadMult = GetHallHeadBonusMultiplier(state, "LibraryHall");
-        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate) * libHeadMult;
+        var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate + tMods.SkillExpBonusRate) * libHeadMult;
 
         // Disciple scheduled actions & injury ticking
         foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
         {
             if (disc.InjuryStatus != InjuryStatus.Healthy)
             {
-                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery;
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus;
                 if (disc.ScheduledActivity == DiscipleActivity.Recuperate) recovery++;
                 disc.InjuryDecadesLeft = Math.Max(0, disc.InjuryDecadesLeft - recovery);
                 if (disc.InjuryDecadesLeft <= 0)
@@ -1892,7 +1993,7 @@ public sealed class CampaignEngine(
 
             if (disc.ScheduledActivity == DiscipleActivity.TrainRealm)
             {
-                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate)));
+                var r = progService.CultivateRealm(state, disc.Id, (int)Math.Round(trainBaseExp * trainHeadMult * (1.0 + mBonus.RealmExpBonusRate + tMods.RealmExpBonusRate)));
                 if (r.Success) logs.Add(r.Message);
             }
             else if (disc.ScheduledActivity == DiscipleActivity.TrainSkill)
@@ -1948,6 +2049,12 @@ public sealed class CampaignEngine(
             {
                 state.Sect.Resources.Reputation += mBonus.MonthlyReputationBonus;
                 logs.Add($"【風水名望】客似雲來，本月額外聲望 +{mBonus.MonthlyReputationBonus}。");
+            }
+
+            if (tMods.ExtraReputationMonthly > 0)
+            {
+                state.Sect.Resources.Reputation += tMods.ExtraReputationMonthly;
+                logs.Add($"【開山天賦】聚靈福地，本月額外聲望 +{tMods.ExtraReputationMonthly}。");
             }
 
             var mainHallRep = ComputeMainHallMonthlyReputationBonus(state);

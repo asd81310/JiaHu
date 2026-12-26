@@ -5,6 +5,16 @@ namespace JiaHu.Core.Progression;
 public sealed class DiscipleProgressionService(GameCatalog battleCatalog, ProgressionCatalog progCatalog)
 {
     private EquipmentExpansionCatalog? _equipmentExpansion;
+    private double _sectActivePowerBonusRate;
+    private double _sectMaxHpBonusRate;
+    private double _sectDefBonusRate;
+
+    public void SetSectTalentCombatBonuses(double activeSkillPowerBonusRate, double maxHpBonusRate, double defBonusRate)
+    {
+        _sectActivePowerBonusRate = activeSkillPowerBonusRate;
+        _sectMaxHpBonusRate = maxHpBonusRate;
+        _sectDefBonusRate = defBonusRate;
+    }
 
     public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
     {
@@ -916,7 +926,7 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         }
 
         var internalArt = battleCatalog.GetInternalArt(disc.Loadout.InternalArtId);
-        var activeMult = GetSkillPowerMultiplier(disc, disc.Loadout.ActiveSkillId);
+        var activeMult = GetSkillPowerMultiplier(disc, disc.Loadout.ActiveSkillId) * (1.0 + _sectActivePowerBonusRate);
         var internalMult = GetSkillPowerMultiplier(disc, disc.Loadout.InternalArtId);
         var passiveMult = GetSkillPowerMultiplier(disc, disc.Loadout.PassiveRuleId);
 
@@ -929,9 +939,9 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             _ => 1.0
         };
 
-        var maxHp = Math.Round((disc.MaxHp * realm.StatMultiplier + internalArt.HpBonus * internalMult + traitHp + eqHp) * injuryMult, 1);
+        var maxHp = Math.Round((disc.MaxHp * realm.StatMultiplier + internalArt.HpBonus * internalMult + traitHp + eqHp) * (1.0 + _sectMaxHpBonusRate) * injuryMult, 1);
         var atk = Math.Round((disc.Atk * realm.StatMultiplier + internalArt.AtkBonus * internalMult + traitAtk + eqAtk) * (1.0 + traitAtkPct) * injuryMult, 1);
-        var defVal = Math.Round((disc.Def * realm.StatMultiplier + internalArt.DefBonus * internalMult + traitDef + eqDef) * (1.0 + traitDefPct) * injuryMult, 1);
+        var defVal = Math.Round((disc.Def * realm.StatMultiplier + internalArt.DefBonus * internalMult + traitDef + eqDef) * (1.0 + traitDefPct) * (1.0 + _sectDefBonusRate) * injuryMult, 1);
         var spd = Math.Round((disc.Speed * Math.Min(1.25, 1.0 + (realm.StatMultiplier - 1.0) * 0.25) + internalArt.SpeedBonus * internalMult + traitSpd + eqSpd) * injuryMult, 1);
         var guard = Math.Round((disc.MaxGuard * Math.Min(1.5, 1.0 + (realm.StatMultiplier - 1.0) * 0.4) + traitGuard + eqGuard) * injuryMult, 1);
         var maxQi = disc.MaxQi;

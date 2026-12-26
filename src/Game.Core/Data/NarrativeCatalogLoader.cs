@@ -72,6 +72,20 @@ public static class NarrativeCatalogLoader
                     throw new InvalidDataException($"Origin '{o.Id}' 引用無效裝備：'{eid}'。");
         }
 
+        if (catalog.Talents.Count > 0)
+        {
+            var seenTalentIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var t in catalog.Talents)
+            {
+                if (string.IsNullOrWhiteSpace(t.Id))
+                    throw new InvalidDataException("SectTalentDef.Id 不得為空。");
+                if (string.IsNullOrWhiteSpace(t.Name))
+                    throw new InvalidDataException($"SectTalentDef '{t.Id}' 的 Name 不得為空。");
+                if (!seenTalentIds.Add(t.Id))
+                    throw new InvalidDataException($"SectTalentDef ID 重複：'{t.Id}'。");
+            }
+        }
+
         foreach (var e in catalog.MapEdges)
         {
             if (!nodeIds.Contains(e.FromId) || !nodeIds.Contains(e.ToId))

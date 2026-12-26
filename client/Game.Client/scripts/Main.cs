@@ -121,6 +121,7 @@ public partial class Main : Control
         _campaignEngine = new CampaignEngine(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter);
         _campaignEngine.AttachEquipmentExpansion(_equipmentExpansion);
         _campaignEngine.AttachConstructionCatalog(_constructionCatalog);
+        _campaignEngine.AttachNarrativeCatalog(_narrativeCatalog);
         _gameState = _campaignEngine.CreateNewCampaign();
 
         GD.Print($"JiaHu Spike01 catalog loaded: {_catalog.ActiveSkills.Count} active, {_catalog.InternalArts.Count} internal, {_catalog.PassiveRules.Count} passive, {_catalog.Stages.Count} stages.");
@@ -160,8 +161,8 @@ public partial class Main : Control
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "01_title_and_creation.png"));
 
-            // Start campaign with Origin
-            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, "青嵐劍派", "ori_orthodox", 20261226);
+            // Start campaign with Origin + 2 Sect Talents
+            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, "青嵐劍派", "ori_orthodox", 20261226, ["tal_sword_qi", "tal_merchant_vein"]);
             _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
             _cultivationView.BindState(_gameState);
@@ -916,10 +917,10 @@ public partial class Main : Control
 
         // Slice 5: Title & Origin Creation View
         _titleView = new TitleAndCreationView { ZIndex = 70 };
-        _titleView.NewCampaignConfirmed += (sectName, originId) =>
+        _titleView.NewCampaignConfirmed += (sectName, originId, talentIds) =>
         {
             _endingShown = false;
-            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId);
+            _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId, selectedTalentIds: talentIds);
             _guideDismissed = false;
             _mountainView.BindState(_gameState);
             _sectView.BindState(_gameState);
@@ -1028,10 +1029,27 @@ public partial class Main : Control
     private void RefreshCampaignHeader()
     {
         var r = _gameState.Sect.Resources;
+        var origin = _narrativeCatalog.Origins.FirstOrDefault(o => o.Id == _gameState.Sect.OriginId);
+        var activeTalents = _gameState.Sect.SelectedTalentIds
+            .Select(id => _narrativeCatalog.TryGetTalent(id))
+            .Where(t => t is not null)
+            .ToList();
+        var talentTag = activeTalents.Count > 0
+            ? $" · {string.Join("/", activeTalents.Select(t => t!.Name))}"
+            : "";
+
         _campaignHeaderLabel.Text =
-            $"【{_gameState.Sect.Name} · {CampaignEngine.GetSectTierDisplayName(_gameState.Sect.Tier)}】  " +
+            $"【{_gameState.Sect.Name} · {CampaignEngine.GetSectTierDisplayName(_gameState.Sect.Tier)}{talentTag}】  " +
             $"第 {_gameState.Clock.Year} 年 {_gameState.Clock.Month} 月 {CampaignEngine.GetDecadeDisplayName(_gameState.Clock.Decade)}   |   " +
             $"銀兩 {r.Silver}  |  礦 {r.Ore}  |  藥 {r.Herb}  |  殘卷 {r.ManualScroll}  |  破境丹 {r.BreakthroughPills}  |  聲望 {r.Reputation}  |  弟子 {_gameState.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead)}/{_campaignEngine.GetMaxCoreDisciples(_gameState)}";
+
+        var tipLines = new List<string>();
+        if (origin is not null) tipLines.Add($"淵源：{origin.Name}（{origin.Tagline}）");
+        foreach (var t in activeTalents)
+        {
+            tipLines.Add($"天賦：{t!.Name} — {t.EffectSummary}");
+        }
+        _campaignHeaderLabel.TooltipText = tipLines.Count > 0 ? string.Join("\n", tipLines) : "";
 
         var readyBreaks = _campaignEngine.CountReadyBreakthroughs(_gameState);
         var injuredCount = _gameState.Disciples.Count(d => d.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury);
@@ -1152,6 +1170,7 @@ public partial class Main : Control
         _gameState = GameStateSerializer.Deserialize(File.ReadAllText(path));
         _campaignEngine.RestoreCustomSkillsToCatalog(_gameState);
         _campaignEngine.SyncHallsFromGrid(_gameState);
+        _campaignEngine.SyncSectTalentCombatBonuses(_gameState);
         _mountainView.BindState(_gameState);
         _sectView.BindState(_gameState);
         _cultivationView.BindState(_gameState);

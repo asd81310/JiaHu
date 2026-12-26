@@ -52,6 +52,7 @@ public sealed class SectState
 {
     public string Name { get; set; } = "";
     public string OriginId { get; set; } = "ori_orthodox";
+    public List<string> SelectedTalentIds { get; set; } = [];
     public SectTier Tier { get; set; } = SectTier.Unranked;
     public SectResources Resources { get; set; } = new();
     public Dictionary<string, HallState> Halls { get; set; } = new(StringComparer.Ordinal);

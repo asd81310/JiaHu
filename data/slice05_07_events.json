@@ -56,6 +56,104 @@
       "evilRelationDelta": 0
     }
   ],
+  "talents": [
+    {
+      "id": "tal_sword_qi",
+      "name": "劍氣縱橫",
+      "category": "武道",
+      "tone": "red",
+      "tagline": "劍鋒凌厲，破陣摧堅",
+      "description": "本門弟子外功造詣深厚，實戰中所有外功傷害與威力額外提升 10%。",
+      "effectSummary": "外功威力 +10%",
+      "activeSkillPowerBonusRate": 0.10
+    },
+    {
+      "id": "tal_merchant_vein",
+      "name": "商賈通脈",
+      "category": "商道",
+      "tone": "gold",
+      "tagline": "財源廣進，商路四通",
+      "description": "開山祖師善於經營江湖商號，每旬宗門銀兩產出額外提升 20%。",
+      "effectSummary": "旬產銀 +20%",
+      "silverIncomeBonusRate": 0.20
+    },
+    {
+      "id": "tal_medicine_king",
+      "name": "藥王真傳",
+      "category": "丹醫",
+      "tone": "green",
+      "tagline": "懸壺濟世，煉丹妙手",
+      "description": "承襲藥王谷煉丹古方，煉製破境丹藥材消耗減少 3，且每旬傷勢恢復額外 +1 旬。",
+      "effectSummary": "煉丹藥材 -3 / 療傷 +1旬",
+      "refinePillHerbDiscount": 3,
+      "injuryRecoveryBonus": 1
+    },
+    {
+      "id": "tal_hundred_forges",
+      "name": "百煉傳承",
+      "category": "百藝",
+      "tone": "purple",
+      "tagline": "爐火純青，巧奪天工",
+      "description": "工坊爐火日夜不熄，打造裝備礦材消耗減少 2，且雙詞條打造機率提升 25%。",
+      "effectSummary": "打造礦材 -2 / 雙詞條 +25%",
+      "craftOreDiscount": 2,
+      "extraAffixChancePercent": 25
+    },
+    {
+      "id": "tal_library_clan",
+      "name": "藏經世家",
+      "category": "藏經",
+      "tone": "cyan",
+      "tagline": "書香門第，秘籍浩瀚",
+      "description": "開局額外獲贈武學殘卷 2 份，且弟子演練武學熟練度獲取額外提升 20%。",
+      "effectSummary": "演練熟練 +20% / 開局殘卷 +2",
+      "skillExpBonusRate": 0.20,
+      "startingScrollBonus": 2
+    },
+    {
+      "id": "tal_jianghu_honor",
+      "name": "江湖義氣",
+      "category": "外交",
+      "tone": "gold",
+      "tagline": "重諾守信，廣結善緣",
+      "description": "門派以義立身，贈禮提升好感額外 +8，且與他派換藝銀兩消耗減少 20。",
+      "effectSummary": "贈禮好感 +8 / 換藝銀兩 -20",
+      "giftRelationBonus": 8,
+      "exchangeSilverDiscount": 20
+    },
+    {
+      "id": "tal_spirit_ground",
+      "name": "聚靈福地",
+      "category": "風水",
+      "tone": "green",
+      "tagline": "鍾靈毓秀，地靈人傑",
+      "description": "山門選址洞天福地，建造新建築銀兩消耗減少 15%，且月結額外獲得聲望 +4。",
+      "effectSummary": "建造銀耗 -15% / 月結聲望 +4",
+      "buildSilverDiscountRate": 0.15,
+      "extraReputationMonthly": 4
+    },
+    {
+      "id": "tal_diligent_path",
+      "name": "勤能補拙",
+      "category": "修煉",
+      "tone": "cyan",
+      "tagline": "天道酬勤，厚積薄發",
+      "description": "門下弟子刻苦精進，每旬閉關修為獲取額外提升 20%。",
+      "effectSummary": "閉關修為 +20%",
+      "realmExpBonusRate": 0.20
+    },
+    {
+      "id": "tal_unyielding_blood",
+      "name": "血戰不屈",
+      "category": "武道",
+      "tone": "red",
+      "tagline": "百戰餘生，氣血渾厚",
+      "description": "本門弟子根骨堅韌，全門實戰氣血上限 +10%，防禦 +8%。",
+      "effectSummary": "全門氣血 +10% / 防禦 +8%",
+      "maxHpBonusRate": 0.10,
+      "defBonusRate": 0.08
+    }
+  ],
   "mapNodes": [
     { "id": "player_sect", "displayName": "本門山門", "regionName": "中州青嵐", "x": 0.45, "y": 0.50 },
     { "id": "fac_iron_bandits", "displayName": "鐵衣山寨", "regionName": "黑風谷", "x": 0.25, "y": 0.34 },

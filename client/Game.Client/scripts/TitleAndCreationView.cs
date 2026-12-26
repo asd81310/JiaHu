@@ -5,7 +5,7 @@ namespace JiaHu.Client;
 
 public partial class TitleAndCreationView : Control
 {
-    public event Action<string, string>? NewCampaignConfirmed;
+    public event Action<string, string, IReadOnlyList<string>>? NewCampaignConfirmed;
     public event Action? ContinueRequested;
     public event Action? SandboxRequested;
 
@@ -38,7 +38,11 @@ public partial class TitleAndCreationView : Control
     private Button _continueBtn = null!;
     private LineEdit _sectNameInput = null!;
     private HBoxContainer _originCardsRow = null!;
+    private GridContainer _talentGrid = null!;
+    private Label _talentCounterLabel = null!;
+    private Button _confirmBtn = null!;
     private string _selectedOriginId = "ori_orthodox";
+    private readonly List<string> _selectedTalentIds = [];
     private float _animTime;
 
     private static StarSpec[] GenerateStars()
@@ -94,9 +98,15 @@ public partial class TitleAndCreationView : Control
     {
         _narrativeCatalog = narrativeCatalog;
         _selectedOriginId = narrativeCatalog.Origins[0].Id;
+        _selectedTalentIds.Clear();
+        foreach (var t in narrativeCatalog.Talents.Take(CampaignEngine.MaxSelectedTalents))
+        {
+            _selectedTalentIds.Add(t.Id);
+        }
         SetHasSaveFile(hasSaveFile, saveSummary);
         ShowTitle();
         RebuildOriginCards();
+        RebuildTalentCards();
         QueueRedraw();
     }
 
@@ -114,6 +124,7 @@ public partial class TitleAndCreationView : Control
         _titleBox.Visible = false;
         _creationBox.Visible = true;
         RebuildOriginCards();
+        RebuildTalentCards();
     }
 
     public void ShowTitle()
@@ -427,38 +438,63 @@ public partial class TitleAndCreationView : Control
 
         // Creation view
         _creationBox = new VBoxContainer { Visible = false, CustomMinimumSize = new Vector2(1080, 0) };
-        _creationBox.AddThemeConstantOverride("separation", 18);
+        _creationBox.AddThemeConstantOverride("separation", 10);
         center.AddChild(_creationBox);
 
-        _creationBox.AddChild(CreateDividedHeading("開宗立派 · 擇定淵源", 32, ThemeHelper.GoldAccent, 0.36f, outline: true));
+        _creationBox.AddChild(CreateDividedHeading("開宗立派 · 擇定淵源與天賦", 28, ThemeHelper.GoldAccent, 0.36f, outline: true));
 
         var nameRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         nameRow.AddThemeConstantOverride("separation", 12);
         _creationBox.AddChild(nameRow);
         var nameLbl = new Label { Text = "宗門名號：" };
-        nameLbl.AddThemeFontSizeOverride("font_size", 18);
+        nameLbl.AddThemeFontSizeOverride("font_size", 16);
         nameRow.AddChild(nameLbl);
-        _sectNameInput = new LineEdit { Text = "青嵐劍派", CustomMinimumSize = new Vector2(300, 42) };
-        _sectNameInput.AddThemeFontSizeOverride("font_size", 18);
+        _sectNameInput = new LineEdit { Text = "青嵐劍派", CustomMinimumSize = new Vector2(280, 36) };
+        _sectNameInput.AddThemeFontSizeOverride("font_size", 16);
         nameRow.AddChild(_sectNameInput);
 
         _originCardsRow = new HBoxContainer();
-        _originCardsRow.AddThemeConstantOverride("separation", 16);
+        _originCardsRow.AddThemeConstantOverride("separation", 14);
         _creationBox.AddChild(_originCardsRow);
+
+        // Talent section header + live counter pill
+        var talentHeaderRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        talentHeaderRow.AddThemeConstantOverride("separation", 12);
+        var talentLineCol = new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.30f);
+        talentHeaderRow.AddChild(new ColorRect { Color = talentLineCol, CustomMinimumSize = new Vector2(42, 1), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        var talentTitleLbl = new Label { Text = "開山天賦 · 擇定兩項" };
+        talentTitleLbl.AddThemeFontSizeOverride("font_size", 18);
+        talentTitleLbl.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        talentHeaderRow.AddChild(talentTitleLbl);
+
+        var counterPill = new PanelContainer();
+        counterPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2E2615"), ThemeHelper.GoldAccent, 1, 6, 4));
+        _talentCounterLabel = new Label { Text = $"已選 0/{CampaignEngine.MaxSelectedTalents}" };
+        _talentCounterLabel.AddThemeFontSizeOverride("font_size", 13);
+        _talentCounterLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        counterPill.AddChild(_talentCounterLabel);
+        talentHeaderRow.AddChild(counterPill);
+        talentHeaderRow.AddChild(new ColorRect { Color = talentLineCol, CustomMinimumSize = new Vector2(42, 1), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        _creationBox.AddChild(talentHeaderRow);
+
+        _talentGrid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _talentGrid.AddThemeConstantOverride("h_separation", 10);
+        _talentGrid.AddThemeConstantOverride("v_separation", 8);
+        _creationBox.AddChild(_talentGrid);
 
         var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         btnRow.AddThemeConstantOverride("separation", 16);
         _creationBox.AddChild(btnRow);
 
-        var backBtn = new Button { Text = "返回標題", CustomMinimumSize = new Vector2(160, 48), MouseDefaultCursorShape = CursorShape.PointingHand };
+        var backBtn = new Button { Text = "返回標題", CustomMinimumSize = new Vector2(150, 42), MouseDefaultCursorShape = CursorShape.PointingHand };
         backBtn.Pressed += ShowTitle;
         btnRow.AddChild(backBtn);
 
-        var confirmBtn = ThemeHelper.CreateAccentButton("踏入江湖！", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 20);
-        confirmBtn.CustomMinimumSize = new Vector2(220, 48);
-        confirmBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
-        confirmBtn.Pressed += () => NewCampaignConfirmed?.Invoke(_sectNameInput.Text, _selectedOriginId);
-        btnRow.AddChild(confirmBtn);
+        _confirmBtn = ThemeHelper.CreateAccentButton("踏入江湖！", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 18);
+        _confirmBtn.CustomMinimumSize = new Vector2(210, 42);
+        _confirmBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _confirmBtn.Pressed += () => NewCampaignConfirmed?.Invoke(_sectNameInput.Text, _selectedOriginId, [.. _selectedTalentIds]);
+        btnRow.AddChild(_confirmBtn);
 
         // Subtle footer version/theme label anchored near bottom center
         var footer = new Label
@@ -529,7 +565,7 @@ public partial class TitleAndCreationView : Control
             var selected = origin.Id == _selectedOriginId;
             var accent = GetOriginAccentColor(origin.Id);
 
-            var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(332, 260) };
+            var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(332, 198) };
             card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 selected ? Color.FromHtml("#242D3C") : new Color(0.10f, 0.13f, 0.17f, 0.92f),
                 selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
@@ -553,37 +589,39 @@ public partial class TitleAndCreationView : Control
 
             var bodyMargin = new MarginContainer();
             bodyMargin.SizeFlagsVertical = SizeFlags.ExpandFill;
-            bodyMargin.AddThemeConstantOverride("margin_left", 16);
-            bodyMargin.AddThemeConstantOverride("margin_right", 16);
-            bodyMargin.AddThemeConstantOverride("margin_top", 14);
-            bodyMargin.AddThemeConstantOverride("margin_bottom", 14);
+            bodyMargin.AddThemeConstantOverride("margin_left", 14);
+            bodyMargin.AddThemeConstantOverride("margin_right", 14);
+            bodyMargin.AddThemeConstantOverride("margin_top", 9);
+            bodyMargin.AddThemeConstantOverride("margin_bottom", 9);
             outerV.AddChild(bodyMargin);
 
             var v = new VBoxContainer();
-            v.AddThemeConstantOverride("separation", 9);
+            v.AddThemeConstantOverride("separation", 5);
             bodyMargin.AddChild(v);
 
-            var title = new Label { Text = origin.Name };
-            title.AddThemeFontSizeOverride("font_size", 22);
+            var headerRow = new HBoxContainer();
+            var title = new Label { Text = origin.Name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            title.AddThemeFontSizeOverride("font_size", 19);
             title.AddThemeColorOverride("font_color", selected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
-            v.AddChild(title);
+            headerRow.AddChild(title);
 
             var tag = new Label { Text = origin.Tagline };
-            tag.AddThemeFontSizeOverride("font_size", 14);
+            tag.AddThemeFontSizeOverride("font_size", 12);
             tag.AddThemeColorOverride("font_color", accent);
-            v.AddChild(tag);
+            headerRow.AddChild(tag);
+            v.AddChild(headerRow);
 
             // Data-driven color-coded bonus pills
             var pillsFlow = new HFlowContainer();
-            pillsFlow.AddThemeConstantOverride("h_separation", 6);
-            pillsFlow.AddThemeConstantOverride("v_separation", 6);
+            pillsFlow.AddThemeConstantOverride("h_separation", 5);
+            pillsFlow.AddThemeConstantOverride("v_separation", 4);
             foreach (var badge in CampaignEngine.GetOriginBonusBadges(origin))
             {
                 var (textCol, borderCol, bgCol) = GetBadgePalette(badge.Tone);
                 var pill = new PanelContainer();
-                pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 5, 5));
+                pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 4, 3));
                 var pillLbl = new Label { Text = badge.Label };
-                pillLbl.AddThemeFontSizeOverride("font_size", 12);
+                pillLbl.AddThemeFontSizeOverride("font_size", 11);
                 pillLbl.AddThemeColorOverride("font_color", textCol);
                 pill.AddChild(pillLbl);
                 pillsFlow.AddChild(pill);
@@ -591,22 +629,22 @@ public partial class TitleAndCreationView : Control
             v.AddChild(pillsFlow);
 
             var desc = new Label { Text = origin.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsVertical = SizeFlags.ExpandFill };
-            desc.AddThemeFontSizeOverride("font_size", 13);
+            desc.AddThemeFontSizeOverride("font_size", 12);
             desc.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
             v.AddChild(desc);
 
             Button pickBtn;
             if (selected)
             {
-                pickBtn = ThemeHelper.CreateAccentButton("✓ 已選擇", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 15);
+                pickBtn = ThemeHelper.CreateAccentButton("✓ 已選擇", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
                 pickBtn.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
             }
             else
             {
                 pickBtn = new Button { Text = "選擇此出身" };
-                pickBtn.AddThemeFontSizeOverride("font_size", 15);
+                pickBtn.AddThemeFontSizeOverride("font_size", 13);
             }
-            pickBtn.CustomMinimumSize = new Vector2(0, 38);
+            pickBtn.CustomMinimumSize = new Vector2(0, 30);
             pickBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
 
             var oid = origin.Id;
@@ -618,6 +656,130 @@ public partial class TitleAndCreationView : Control
             v.AddChild(pickBtn);
 
             _originCardsRow.AddChild(card);
+        }
+    }
+
+    private void RebuildTalentCards()
+    {
+        if (_narrativeCatalog is null || _talentGrid is null) return;
+        foreach (var child in _talentGrid.GetChildren())
+        {
+            _talentGrid.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var count = _selectedTalentIds.Count;
+        var isFull = count >= CampaignEngine.MaxSelectedTalents;
+        if (_talentCounterLabel is not null)
+        {
+            _talentCounterLabel.Text = $"已選 {count}/{CampaignEngine.MaxSelectedTalents}";
+            _talentCounterLabel.AddThemeColorOverride("font_color", isFull ? Color.FromHtml("#7CE0A0") : ThemeHelper.GoldAccent);
+        }
+        if (_confirmBtn is not null)
+        {
+            _confirmBtn.Disabled = count != CampaignEngine.MaxSelectedTalents;
+        }
+
+        foreach (var talent in _narrativeCatalog.Talents)
+        {
+            var selected = _selectedTalentIds.Contains(talent.Id);
+            var (textCol, borderCol, bgCol) = GetBadgePalette(talent.Tone);
+            var cardBorder = selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle;
+            var cardBg = selected
+                ? Color.FromHtml("#262D3B")
+                : new Color(0.09f, 0.12f, 0.16f, isFull ? 0.72f : 0.90f);
+
+            var cardBtn = new Button
+            {
+                Flat = false,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0, 82),
+                MouseDefaultCursorShape = CursorShape.PointingHand,
+                TooltipText = talent.Description
+            };
+            var normalStyle = ThemeHelper.MakeBox(cardBg, cardBorder, selected ? 2 : 1, 8, 8);
+            var hoverStyle = ThemeHelper.MakeBox(
+                selected ? Color.FromHtml("#2C3546") : Color.FromHtml("#1B222D"),
+                selected ? ThemeHelper.GoldAccent : borderCol,
+                selected ? 2 : 1, 8, 8);
+            cardBtn.AddThemeStyleboxOverride("normal", normalStyle);
+            cardBtn.AddThemeStyleboxOverride("hover", hoverStyle);
+            cardBtn.AddThemeStyleboxOverride("pressed", hoverStyle);
+            cardBtn.AddThemeStyleboxOverride("focus", normalStyle);
+
+            var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            v.SetAnchorsPreset(LayoutPreset.FullRect);
+            v.AddThemeConstantOverride("separation", 4);
+            var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+            margin.SetAnchorsPreset(LayoutPreset.FullRect);
+            margin.AddThemeConstantOverride("margin_left", 10);
+            margin.AddThemeConstantOverride("margin_right", 10);
+            margin.AddThemeConstantOverride("margin_top", 7);
+            margin.AddThemeConstantOverride("margin_bottom", 7);
+            margin.AddChild(v);
+            cardBtn.AddChild(margin);
+
+            var topRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            topRow.AddThemeConstantOverride("separation", 6);
+            var catPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            catPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bgCol, borderCol, 1, 4, 3));
+            var catLbl = new Label { Text = talent.Category, MouseFilter = MouseFilterEnum.Ignore };
+            catLbl.AddThemeFontSizeOverride("font_size", 11);
+            catLbl.AddThemeColorOverride("font_color", textCol);
+            catPill.AddChild(catLbl);
+            topRow.AddChild(catPill);
+
+            var nameLbl = new Label
+            {
+                Text = selected ? $"✓ {talent.Name}" : talent.Name,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            nameLbl.AddThemeFontSizeOverride("font_size", 15);
+            nameLbl.AddThemeColorOverride("font_color", selected ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
+            topRow.AddChild(nameLbl);
+            v.AddChild(topRow);
+
+            var effectPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+            effectPill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
+                selected ? Color.FromHtml("#332A17") : Color.FromHtml("#18202B"),
+                selected ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
+                1, 4, 3));
+            var effectLbl = new Label { Text = talent.EffectSummary, MouseFilter = MouseFilterEnum.Ignore };
+            effectLbl.AddThemeFontSizeOverride("font_size", 12);
+            effectLbl.AddThemeColorOverride("font_color", selected ? Color.FromHtml("#F5D88A") : textCol);
+            effectPill.AddChild(effectLbl);
+            v.AddChild(effectPill);
+
+            var taglineLbl = new Label
+            {
+                Text = talent.Tagline,
+                MouseFilter = MouseFilterEnum.Ignore,
+                ClipText = true
+            };
+            taglineLbl.AddThemeFontSizeOverride("font_size", 11);
+            taglineLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            v.AddChild(taglineLbl);
+
+            var tid = talent.Id;
+            cardBtn.Pressed += () =>
+            {
+                if (_selectedTalentIds.Contains(tid))
+                {
+                    _selectedTalentIds.Remove(tid);
+                }
+                else if (_selectedTalentIds.Count < CampaignEngine.MaxSelectedTalents)
+                {
+                    _selectedTalentIds.Add(tid);
+                }
+                else
+                {
+                    return;
+                }
+                RebuildTalentCards();
+            };
+
+            _talentGrid.AddChild(cardBtn);
         }
     }
 }
