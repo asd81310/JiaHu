@@ -11,6 +11,7 @@ public partial class WorldFactionsView : Control
     public event Action<MissionOfferState>? PlayMissionRequested;
     public event Action? PlayCrisisWaveRequested;
     public event Action<BattleCampaignOutcome>? MissionAutoResolved;
+    public event Action? TriggerQiyuRequested;
 
     private CampaignEngine _engine = null!;
     private NarrativeCatalog _narrativeCatalog = null!;
@@ -88,10 +89,23 @@ public partial class WorldFactionsView : Control
         _crisisFightBtn.Pressed += () => PlayCrisisWaveRequested?.Invoke();
         cRow.AddChild(_crisisFightBtn);
 
-        _feedbackLabel = new Label { Text = "點擊地圖節點可查看門派外交與分舵；選擇委託可先進入「實戰布陣」再開戰。" };
+        var headerRow = new HBoxContainer();
+        headerRow.AddThemeConstantOverride("separation", 10);
+        root.AddChild(headerRow);
+
+        _feedbackLabel = new Label
+        {
+            Text = "點擊地圖節點可查看門派外交與分舵；選擇委託可先進入「實戰布陣」再開戰。",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         _feedbackLabel.AddThemeFontSizeOverride("font_size", 13);
         _feedbackLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
-        root.AddChild(_feedbackLabel);
+        headerRow.AddChild(_feedbackLabel);
+
+        var qiyuBtn = ThemeHelper.CreateAccentButton("江湖探訪（奇遇）", ThemeHelper.GoldAccent, Color.FromHtml("#3A2F1D"), 13);
+        qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
+        headerRow.AddChild(qiyuBtn);
 
         var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         cols.AddThemeConstantOverride("separation", 12);
@@ -240,7 +254,7 @@ public partial class WorldFactionsView : Control
             var loseDeltaStr = m.DefeatRelationDelta > 0 ? $"+{m.DefeatRelationDelta}" : m.DefeatRelationDelta.ToString();
             var desc = new Label
             {
-                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹{dropLine}\n外交：戰勝 {winDeltaStr} / 戰敗 {loseDeltaStr}{lethalNote}  |  {m.Description}",
+                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{CampaignEngine.FormatMissionRewardSummary(m.Reward)}{dropLine}\n外交：戰勝 {winDeltaStr} / 戰敗 {loseDeltaStr}{lethalNote}  |  {m.Description}",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             desc.AddThemeFontSizeOverride("font_size", 12);
@@ -297,10 +311,14 @@ public partial class WorldFactionsView : Control
             var branchLine = summary.BranchCount > 0
                 ? $"分舵月貢（{summary.BranchCount} 處）：+{summary.TotalBranchMonthlySilver} 銀 / +{summary.TotalBranchMonthlyRep} 聲望  ·  {string.Join("、", _state.World.Branches.Select(b => b.Name.Replace("·分舵", "")))}"
                 : "分舵月貢：尚未設立（達【二流門派】或擊破該派後花費 300 銀設立）";
+            var crimson = _state.World.Factions.FirstOrDefault(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+            var threatLine = crimson is not null
+                ? $"\n赤血教威脅：勢力 {crimson.Power}"
+                : "";
             _nodeDescLabel.Text =
                 $"位階：{CampaignEngine.GetSectTierDisplayName(_state.Sect.Tier)}  |  江湖奇遇見聞：{summary.SeenQiyuCount}/{summary.TotalQiyuCount}\n" +
                 $"外交態勢：可換藝 {summary.ExchangeReadyCount} · 敵對 {summary.HostileCount} · 重創 {summary.DefeatedCount}\n" +
-                branchLine;
+                branchLine + threatLine;
             return;
         }
 
@@ -324,20 +342,23 @@ public partial class WorldFactionsView : Control
         _nodeStanceBadge.AddThemeColorOverride("font_color", Color.FromHtml(tier.ColorHex));
         _nodeStanceBadge.Visible = true;
         var missionHint = _engine.GetFactionMissionHint(_state, fac.Id);
+        var manualLine = fac.Id == CampaignEngine.CrimsonAllianceFactionId
+            ? "招牌秘籍：魔道魁首（不開放換藝）"
+            : $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）";
         _nodeDescLabel.Text =
             $"關係：{(fac.Relation > 0 ? $"+{fac.Relation}" : fac.Relation.ToString())}（{milestoneHint}）  |  勢力強度：{fac.Power}\n" +
-            $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）  |  {(hasBranch ? "★已設分舵（+95銀/+8聲望/月）" : "未設分舵")}\n" +
+            $"{manualLine}  |  {(hasBranch ? "★已設分舵（+95銀/+8聲望/月）" : "未設分舵")}\n" +
             $"委託動態：{missionHint}\n" +
             fac.Description;
 
-        var canGift = silver >= 120;
+        var canGift = _engine.CanGiftFaction(_state, fac.Id, out var giftDisabledReason);
         var giftBtn = new Button
         {
             Text = "贈禮交好 (120銀)",
             Disabled = !canGift,
             TooltipText = canGift
                 ? $"消耗 120 銀兩，與【{fac.Name}】+18 關係"
-                : $"銀兩不足（需 120 銀兩，目前 {silver}）"
+                : (giftDisabledReason ?? "暫無法贈禮")
         };
         giftBtn.Pressed += () =>
         {
@@ -365,12 +386,15 @@ public partial class WorldFactionsView : Control
         };
         _nodeActionsRow.AddChild(exchangeBtn);
 
+        var crimsonBlocked = fac.Id == CampaignEngine.CrimsonAllianceFactionId && _state.World.Crisis is not { Resolved: true, Victory: true };
         var meetsTierOrDefeated = _state.Sect.Tier >= SectTier.SecondRate || fac.Defeated;
         var hasBranchSilver = silver >= 300;
-        var canBranch = !hasBranch && meetsTierOrDefeated && hasBranchSilver;
+        var canBranch = !hasBranch && !crimsonBlocked && meetsTierOrDefeated && hasBranchSilver;
         string branchTooltip;
         if (hasBranch)
             branchTooltip = $"已在【{fac.Name}】地界設有分舵（每月進貢 +95 銀兩、+8 聲望）";
+        else if (crimsonBlocked)
+            branchTooltip = "赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。";
         else if (!meetsTierOrDefeated)
             branchTooltip = "需達【二流門派】或先擊破該派，方可設立分舵";
         else if (!hasBranchSilver)

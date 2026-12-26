@@ -823,11 +823,7 @@ public partial class Main : Control
             RefreshCampaignStateAcrossViews();
             TryShowPendingQiyuModal();
         };
-        _sectView.TriggerQiyuRequested += () =>
-        {
-            var q = _campaignEngine.TryTriggerRandomQiyu(_gameState, _narrativeCatalog, new Random(), force: true);
-            if (q is not null) _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
-        };
+        _sectView.TriggerQiyuRequested += TriggerRandomQiyuModal;
         _sectView.AdvanceDecadeRequested += () =>
         {
             var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
@@ -855,6 +851,7 @@ public partial class Main : Control
         // Slice 4 & 6: World Factions & Kyushu Map View
         _worldView = new WorldFactionsView { Visible = false };
         _worldView.StateChanged += RefreshCampaignStateAcrossViews;
+        _worldView.TriggerQiyuRequested += TriggerRandomQiyuModal;
         _worldView.PlayMissionRequested += OpenCampaignMissionPrep;
         _worldView.PlayCrisisWaveRequested += OpenCrisisWavePrep;
         _worldView.MissionAutoResolved += outcome =>
@@ -976,6 +973,12 @@ public partial class Main : Control
                 UpdateSpeedButtonStyles();
             }
         }
+    }
+
+    private void TriggerRandomQiyuModal()
+    {
+        var q = _campaignEngine.TryTriggerRandomQiyu(_gameState, _narrativeCatalog, new Random(), force: true);
+        if (q is not null) _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
     }
 
     private void TryShowPendingQiyuModal()

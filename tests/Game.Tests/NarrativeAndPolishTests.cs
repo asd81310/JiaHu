@@ -363,4 +363,69 @@ public class NarrativeAndPolishTests
         });
         engine.GetFactionMissionHint(state, "fac_shaolin_branch").Should().Be("目前有委託：嵩山別院 · 羅漢金鐘陣試煉");
     }
+
+    [Fact]
+    public void CrimsonAlliance_ShouldBlockGiftExchangeBranchAndHaveEmptyManualPool()
+    {
+        var (_, _, _, _, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(505);
+        var crimson = state.World.Factions.First(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+
+        engine.GetFactionManualPool(CampaignEngine.CrimsonAllianceFactionId).Should().BeEmpty();
+        engine.GetFactionManualPool("fac_unknown_nonexistent").Should().BeEmpty();
+
+        state.Sect.Resources.Silver = 1000;
+        state.Sect.Tier = SectTier.FirstRate;
+        state.Sect.Halls["LibraryHall"].Level = 1;
+        crimson.Relation = 60;
+
+        engine.CanGiftFaction(state, CampaignEngine.CrimsonAllianceFactionId, out var giftReason).Should().BeFalse();
+        giftReason.Should().Contain("武林公敵");
+        engine.GiftFaction(state, CampaignEngine.CrimsonAllianceFactionId).Success.Should().BeFalse();
+
+        var exStatus = engine.GetFactionManualExchangeStatus(state, CampaignEngine.CrimsonAllianceFactionId);
+        exStatus.CanExchange.Should().BeFalse();
+        exStatus.DisabledReason.Should().Contain("魔道魁首");
+        engine.ExchangeManualWithFaction(state, CampaignEngine.CrimsonAllianceFactionId).Success.Should().BeFalse();
+
+        var brRes = engine.EstablishBranch(state, CampaignEngine.CrimsonAllianceFactionId);
+        brRes.Success.Should().BeFalse();
+        brRes.Message.Should().Contain("未平定前無法設立分舵");
+    }
+
+    [Fact]
+    public void FormatMissionRewardSummary_ShouldIncludeOreAndHerbAndOmitZeros()
+    {
+        var (_, _, worldCat, _, _) = CreateFixture();
+        var bandit = worldCat.MissionTemplates.First(m => m.Id == "mis_bandit_patrol");
+        var summary = CampaignEngine.FormatMissionRewardSummary(bandit.Reward);
+
+        summary.Should().Be("160銀 / 8礦 / 6藥 / 1殘卷 / 18聲望");
+        summary.Should().NotContain("0丹");
+        CampaignEngine.FormatMissionRewardSummary(new MissionRewardSpec()).Should().Be("無額外資源");
+    }
+
+    [Fact]
+    public void AdvanceDecade_MonthEnd_ShouldAdvanceLivingWorldPowerAndLogRumors()
+    {
+        var (_, _, _, narrCat, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(606);
+        var crimson = state.World.Factions.First(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+        var initialCrimsonPower = crimson.Power;
+
+        DecadeResolutionReport? monthEndReport = null;
+        for (var i = 0; i < 3; i++)
+        {
+            monthEndReport = engine.AdvanceDecade(state, narrCat);
+        }
+
+        monthEndReport.Should().NotBeNull();
+        monthEndReport!.WasMonthEnd.Should().BeTrue();
+        crimson.Power.Should().BeGreaterThan(initialCrimsonPower);
+        monthEndReport.Logs.Should().Contain(l => l.Contains("【江湖傳聞】"));
+        state.World.ChronicleLog.Should().Contain(l => l.Contains("【江湖傳聞】"));
+
+        var loaded = GameStateSerializer.Deserialize(GameStateSerializer.Serialize(state));
+        loaded.Should().BeEquivalentTo(state);
+    }
 }

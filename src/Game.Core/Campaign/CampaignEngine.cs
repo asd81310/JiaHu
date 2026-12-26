@@ -89,6 +89,7 @@ public sealed class CampaignEngine(
     public const int MaxSelectedTalents = 2;
     public const int StarterDraftPoolSize = 8;
     public const int StarterDraftPickCount = 5;
+    public const string CrimsonAllianceFactionId = "fac_crimson_alliance";
     private const int MaxChronicleEntries = 80;
     private EquipmentExpansionCatalog? _equipmentExpansion;
     private ConstructionCatalog? _constructionCatalog;
@@ -1875,14 +1876,41 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
-    public CampaignActionResult GiftFaction(GameState state, string factionId)
+    public bool CanGiftFaction(GameState state, string factionId, out string? disabledReason)
     {
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
-        if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        if (fac is null)
+        {
+            disabledReason = "找不到指定門派。";
+            return false;
+        }
+        if (fac.Id == CrimsonAllianceFactionId)
+        {
+            disabledReason = "【赤血教總壇】乃武林公敵，不接受贈禮交好！";
+            return false;
+        }
+        if (fac.Defeated)
+        {
+            disabledReason = $"【{fac.Name}】已遭重創，無需再行贈禮。";
+            return false;
+        }
         const int silverCost = 120;
         if (state.Sect.Resources.Silver < silverCost)
-            return CampaignActionResult.Fail($"銀兩不足（需 {silverCost}）。");
+        {
+            disabledReason = $"銀兩不足（贈禮需 {silverCost} 銀兩，目前 {state.Sect.Resources.Silver}）。";
+            return false;
+        }
+        disabledReason = null;
+        return true;
+    }
 
+    public CampaignActionResult GiftFaction(GameState state, string factionId)
+    {
+        if (!CanGiftFaction(state, factionId, out var disabledReason))
+            return CampaignActionResult.Fail(disabledReason ?? "無法贈禮。");
+
+        var fac = state.World.Factions.First(f => f.Id == factionId);
+        const int silverCost = 120;
         state.Sect.Resources.Silver -= silverCost;
         var relDelta = 18 + GetActiveTalentModifiers(state).GiftRelationBonus;
         fac.Relation = Math.Clamp(fac.Relation + relDelta, -100, 100);
@@ -1904,11 +1932,21 @@ public sealed class CampaignEngine(
             "fac_qingcheng" => ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"],
             "fac_five_peaks" => ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"],
             "fac_iron_bandits" => ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"],
-            _ => battleCatalog.ActiveSkills.Select(x => x.Id)
-                .Concat(battleCatalog.InternalArts.Select(x => x.Id))
-                .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
-                .ToArray()
+            "fac_crimson_alliance" => [],
+            _ => []
         };
+
+    public static string FormatMissionRewardSummary(MissionRewardSpec reward)
+    {
+        var parts = new List<string>(6);
+        if (reward.Silver != 0) parts.Add($"{reward.Silver}銀");
+        if (reward.Ore != 0) parts.Add($"{reward.Ore}礦");
+        if (reward.Herb != 0) parts.Add($"{reward.Herb}藥");
+        if (reward.ManualScroll != 0) parts.Add($"{reward.ManualScroll}殘卷");
+        if (reward.Pills != 0) parts.Add($"{reward.Pills}丹");
+        if (reward.Reputation != 0) parts.Add($"{reward.Reputation}聲望");
+        return parts.Count > 0 ? string.Join(" / ", parts) : "無額外資源";
+    }
 
     public static FactionRelationTierInfo GetFactionRelationTier(int relation) =>
         relation switch
@@ -2018,6 +2056,12 @@ public sealed class CampaignEngine(
         if (nextManualId is not null && progService.TryGetSkillInfo(nextManualId, out var resolvedName, out _))
             nextManualName = resolvedName;
 
+        if (fac.Id == CrimsonAllianceFactionId)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "【赤血教總壇】乃魔道魁首，不開放門派換藝。", silverCost);
+
+        if (fac.Defeated)
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"【{fac.Name}】已遭重創，無法再行換藝。", silverCost);
+
         if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
             return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "請先於「山門建設」建造【藏經閣】！", silverCost);
 
@@ -2035,11 +2079,14 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId)
     {
-        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
-            return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
-
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        if (fac.Id == CrimsonAllianceFactionId)
+            return CampaignActionResult.Fail("【赤血教總壇】乃魔道魁首，不開放門派換藝。");
+        if (fac.Defeated)
+            return CampaignActionResult.Fail($"【{fac.Name}】已遭重創，無法再行換藝。");
+        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
         if (fac.Relation < 30)
             return CampaignActionResult.Fail($"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
 
@@ -2066,6 +2113,8 @@ public sealed class CampaignEngine(
     {
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        if (factionId == CrimsonAllianceFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
+            return CampaignActionResult.Fail("赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。");
         if (state.World.Branches.Any(b => b.FactionId == factionId))
             return CampaignActionResult.Fail($"已在【{fac.Name}】地界設有分舵。");
         if (state.Sect.Tier < SectTier.SecondRate && !fac.Defeated)
@@ -2423,6 +2472,8 @@ public sealed class CampaignEngine(
                 logs.Add($"【議事殿堂主】掌理宗務得宜，本月額外聲望 +{mainHallRep}。");
             }
 
+            AdvanceLivingWorldMonth(state, new Random(state.CampaignSeed + state.Clock.Year * 101 + state.Clock.Month * 31), logs);
+
             if (UpdateSectTier(state))
             {
                 logs.Add($"【門派晉升】恭喜！【{state.Sect.Name}】晉升為【{GetSectTierDisplayName(state.Sect.Tier)}】！");
@@ -2573,6 +2624,61 @@ public sealed class CampaignEngine(
                 PassiveRuleId = r.PassiveRuleId,
                 HireCost = r.HireCost
             });
+        }
+    }
+
+    private void AdvanceLivingWorldMonth(GameState state, Random rng, List<string> logs)
+    {
+        // 1. Crimson threat escalation
+        if (state.World.Crisis is not { Resolved: true })
+        {
+            var crimson = state.World.Factions.FirstOrDefault(f => f.Id == CrimsonAllianceFactionId);
+            if (crimson is not null)
+            {
+                crimson.Power = Math.Clamp(crimson.Power + rng.Next(80, 160), 1000, 9999);
+                if (state.World.Crisis is not { Active: true })
+                {
+                    logs.Add($"【江湖傳聞】赤血教總壇暗中集結魔眾，威脅加劇（勢力 {crimson.Power}）。");
+                }
+            }
+        }
+
+        // 2. Living rival power drift
+        var rivals = state.World.Factions
+            .Where(f => !f.Defeated && f.Id != CrimsonAllianceFactionId)
+            .ToList();
+        if (rivals.Count > 0)
+        {
+            var chosen = rivals[rng.Next(rivals.Count)];
+            chosen.Power = Math.Clamp(chosen.Power + rng.Next(40, 110), 1000, 9999);
+            logs.Add($"【江湖傳聞】{chosen.Name}擴張勢力，實力升至 {chosen.Power}。");
+        }
+
+        // 3. Alignment diplomacy ripple
+        if (state.Sect.Resources.Reputation >= 40)
+        {
+            var orthodox = state.World.Factions
+                .Where(f => !f.Defeated && f.Alignment == "正道")
+                .ToList();
+            if (orthodox.Count > 0 && orthodox.Average(f => f.Relation) >= 15)
+            {
+                var orthoCandidates = orthodox.Where(f => f.Relation < 100).ToList();
+                if (orthoCandidates.Count > 0)
+                {
+                    var ally = orthoCandidates[rng.Next(orthoCandidates.Count)];
+                    ally.Relation = Math.Clamp(ally.Relation + 3, -100, 100);
+                    logs.Add($"【江湖傳聞】正道同氣連枝，{ally.Name} 對本門更添敬意（關係 +3）。");
+                }
+
+                var evilCandidates = state.World.Factions
+                    .Where(f => !f.Defeated && f.Alignment == "魔道" && f.Id != CrimsonAllianceFactionId && f.Relation > -100)
+                    .ToList();
+                if (evilCandidates.Count > 0)
+                {
+                    var foe = evilCandidates[rng.Next(evilCandidates.Count)];
+                    foe.Relation = Math.Clamp(foe.Relation - 3, -100, 100);
+                }
+            }
         }
     }
 
