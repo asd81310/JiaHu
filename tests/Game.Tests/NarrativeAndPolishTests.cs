@@ -23,6 +23,38 @@ public class NarrativeAndPolishTests
     }
 
     [Fact]
+    public void GetOriginBonusBadges_ShouldSurfaceAllNonZeroBonusesAcrossOrigins()
+    {
+        var (_, _, _, narrCat, _) = CreateFixture();
+
+        var orthodox = CampaignEngine.GetOriginBonusBadges(narrCat.GetOrigin("ori_orthodox"));
+        orthodox.Select(b => b.Label).Should().Contain([
+            "銀兩 +150",
+            "聲望 +25",
+            "額外武學 ×1",
+            "正道好感 +20"
+        ]);
+
+        var crimson = CampaignEngine.GetOriginBonusBadges(narrCat.GetOrigin("ori_crimson"));
+        crimson.Select(b => b.Label).Should().Contain([
+            "礦材 +10",
+            "破境丹 +2",
+            "贈神兵 ×1",
+            "正道好感 -10",
+            "邪派好感 +15"
+        ]);
+
+        var hermit = CampaignEngine.GetOriginBonusBadges(narrCat.GetOrigin("ori_hermit"));
+        hermit.Select(b => b.Label).Should().Contain([
+            "藥材 +10",
+            "殘卷 +4",
+            "藏經閣 Lv.2",
+            "全門修為 +80",
+            "正道好感 +5"
+        ]);
+    }
+
+    [Fact]
     public void NarrativeCatalog_ShouldLoadAndCrossValidate()
     {
         var (_, _, _, narrCat, _) = CreateFixture();

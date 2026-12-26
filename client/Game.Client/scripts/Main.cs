@@ -154,6 +154,8 @@ public partial class Main : Control
 
             // 1. Title & Creation
             ShowTitleOverlay(true);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "00_title_screen.png"));
             _titleView.ShowCreation();
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "01_title_and_creation.png"));

@@ -43,6 +43,8 @@ public sealed record FactionRelationTierInfo(
     string ColorHex,
     string BenefitHint);
 
+public sealed record OriginBonusBadge(string Label, string Tone);
+
 public sealed record DiplomacySummary(
     int ExchangeReadyCount,
     int HostileCount,
@@ -1436,6 +1438,39 @@ public sealed class CampaignEngine(
 
     public static int GetFactionManualExchangeCost(int relation) =>
         relation >= 60 ? 80 : 100;
+
+    public static IReadOnlyList<OriginBonusBadge> GetOriginBonusBadges(SectOriginDef origin)
+    {
+        var badges = new List<OriginBonusBadge>();
+        static string Signed(int v) => v > 0 ? $"+{v}" : v.ToString();
+
+        if (origin.SilverBonus != 0)
+            badges.Add(new($"銀兩 {Signed(origin.SilverBonus)}", "gold"));
+        if (origin.ReputationBonus != 0)
+            badges.Add(new($"聲望 {Signed(origin.ReputationBonus)}", "gold"));
+        if (origin.OreBonus != 0)
+            badges.Add(new($"礦材 {Signed(origin.OreBonus)}", "cyan"));
+        if (origin.HerbBonus != 0)
+            badges.Add(new($"藥材 {Signed(origin.HerbBonus)}", "green"));
+        if (origin.ManualScrollBonus != 0)
+            badges.Add(new($"殘卷 {Signed(origin.ManualScrollBonus)}", "cyan"));
+        if (origin.PillBonus != 0)
+            badges.Add(new($"破境丹 {Signed(origin.PillBonus)}", "cyan"));
+        if (origin.StartingLibraryLevel > 1)
+            badges.Add(new($"藏經閣 Lv.{origin.StartingLibraryLevel}", "green"));
+        if (origin.AllDisciplesRealmExpBonus != 0)
+            badges.Add(new($"全門修為 {Signed(origin.AllDisciplesRealmExpBonus)}", "cyan"));
+        if (origin.UnlockManualIds.Count > 0)
+            badges.Add(new($"額外武學 ×{origin.UnlockManualIds.Count}", "cyan"));
+        if (origin.GrantEquipmentDefIds.Count > 0)
+            badges.Add(new($"贈神兵 ×{origin.GrantEquipmentDefIds.Count}", "purple"));
+        if (origin.OrthodoxRelationDelta != 0)
+            badges.Add(new($"正道好感 {Signed(origin.OrthodoxRelationDelta)}", origin.OrthodoxRelationDelta > 0 ? "green" : "red"));
+        if (origin.EvilRelationDelta != 0)
+            badges.Add(new($"邪派好感 {Signed(origin.EvilRelationDelta)}", origin.EvilRelationDelta > 0 ? "red" : "green"));
+
+        return badges;
+    }
 
     public DiplomacySummary GetDiplomacySummary(GameState state, int totalQiyuCount = 0)
     {
