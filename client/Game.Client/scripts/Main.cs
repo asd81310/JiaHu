@@ -46,6 +46,8 @@ public partial class Main : Control
     private Button _startStopBtn = null!;
     private Label _formationDescLabel = null!;
     private Label _forecastLabel = null!;
+    private Label _liveBattleStatusLabel = null!;
+    private int _liveSynergyCount;
     private Button _tabBuildBtn = null!;
     private Button _tabCultBtn = null!;
     private Button _tabWorldBtn = null!;
@@ -83,6 +85,8 @@ public partial class Main : Control
     private TitleAndCreationView _titleView = null!;
     private QiyuEventModal _qiyuModal = null!;
     private DecadeSummaryModal _decadeSummaryModal = null!;
+    private CampaignEndingModal _endingModal = null!;
+    private bool _endingShown;
     private Node2D _fxLayer = null!;
     private Control _battleModeRoot = null!;
     private PanelContainer _battleToolbarPanel = null!;
@@ -229,6 +233,14 @@ public partial class Main : Control
             SkipBattleToEnd();
             await WaitFramesAsync(10);
             SaveScreenshot(Path.Combine(outDir, "08_result_breakdown.png"));
+
+            // 8b. Epilogue scorecard preview
+            _resultPanel.Visible = false;
+            if (_gameState.World.Crisis is not null) _gameState.World.Crisis.Victory = true;
+            _endingModal.ShowEnding(_gameState, _campaignEngine, _progCatalog);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "08b_campaign_ending_modal.png"));
+            _endingModal.Visible = false;
 
             GD.Print($"Visual QA completed: 8 screenshots saved to {outDir}");
             GetTree().Quit(0);
@@ -548,6 +560,11 @@ public partial class Main : Control
         _forecastLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         outer.AddChild(_forecastLabel);
 
+        _liveBattleStatusLabel = new Label { Text = "", Visible = false };
+        _liveBattleStatusLabel.AddThemeFontSizeOverride("font_size", 13);
+        _liveBattleStatusLabel.AddThemeColorOverride("font_color", ThemeHelper.QiCyan);
+        outer.AddChild(_liveBattleStatusLabel);
+
         // Main Split (Battle Mode Root)
         var mainSplit = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         mainSplit.AddThemeConstantOverride("separation", 14);
@@ -701,7 +718,11 @@ public partial class Main : Control
 
         // Post-battle breakdown overlay
         _resultPanel = new ResultBreakdownPanel();
-        _resultPanel.RematchRequested += ExitBattleToPrep;
+        _resultPanel.RematchRequested += () =>
+        {
+            ExitBattleToPrep();
+            TryShowEndingModal();
+        };
         _resultPanel.NextStageRequested += () =>
         {
             ExitBattleToPrep();
@@ -716,6 +737,7 @@ public partial class Main : Control
         {
             ExitBattleToPrep();
             SwitchTab(3);
+            TryShowEndingModal();
         };
         AddChild(_resultPanel);
 
@@ -746,7 +768,7 @@ public partial class Main : Control
         _sectView.SaveRequested += SaveCampaign;
         _sectView.LoadRequested += LoadCampaign;
         outer.AddChild(_sectView);
-        _sectView.Initialize(_progCatalog, _worldCatalog, _campaignEngine, _gameState);
+        _sectView.Initialize(_progCatalog, _worldCatalog, _progService, _campaignEngine, _gameState);
 
         // Slice 1: Disciple Cultivation View
         _cultivationView = new DiscipleCultivationView { Visible = false };
@@ -783,18 +805,33 @@ public partial class Main : Control
 
         // Decade Summary Modal
         _decadeSummaryModal = new DecadeSummaryModal();
-        _decadeSummaryModal.Closed += TryShowPendingQiyuModal;
+        _decadeSummaryModal.Closed += () =>
+        {
+            TryShowPendingQiyuModal();
+            TryShowEndingModal();
+        };
         _decadeSummaryModal.GoToCultivationRequested += () =>
         {
             SwitchTab(2);
             TryShowPendingQiyuModal();
+            TryShowEndingModal();
         };
         AddChild(_decadeSummaryModal);
+
+        // Campaign Ending Modal
+        _endingModal = new CampaignEndingModal();
+        _endingModal.NewGameRequested += () =>
+        {
+            ShowTitleOverlay(true);
+            _titleView.ShowCreation();
+        };
+        AddChild(_endingModal);
 
         // Slice 5: Title & Origin Creation View
         _titleView = new TitleAndCreationView { ZIndex = 70 };
         _titleView.NewCampaignConfirmed += (sectName, originId) =>
         {
+            _endingShown = false;
             _gameState = _campaignEngine.CreateNewCampaignWithOrigin(_narrativeCatalog, sectName, originId);
             _guideDismissed = false;
             _mountainView.BindState(_gameState);
@@ -851,6 +888,14 @@ public partial class Main : Control
         _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, ev);
     }
 
+    private void TryShowEndingModal()
+    {
+        if (_endingShown || _gameState.Clock.Phase != CampaignPhase.GameOver) return;
+        if (_endingModal.Visible) return;
+        _endingShown = true;
+        _endingModal.ShowEnding(_gameState, _campaignEngine, _progCatalog);
+    }
+
     private void SwitchTab(int tabIndex)
     {
         if (tabIndex != 4 && _inBattle && !_paused)
@@ -868,6 +913,7 @@ public partial class Main : Control
         _battleToolbarPanel.Visible = tabIndex == 4;
         _formationDescLabel.Visible = tabIndex == 4;
         _forecastLabel.Visible = tabIndex == 4 && !_inBattle && _isCampaignPrepMode;
+        _liveBattleStatusLabel.Visible = tabIndex == 4 && _inBattle;
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
 
@@ -941,6 +987,7 @@ public partial class Main : Control
     {
         var path = GetSavePath();
         if (!File.Exists(path)) return;
+        _endingShown = false;
         _gameState = GameStateSerializer.Deserialize(File.ReadAllText(path));
         _campaignEngine.RestoreCustomSkillsToCatalog(_gameState);
         _campaignEngine.SyncHallsFromGrid(_gameState);
@@ -1024,6 +1071,8 @@ public partial class Main : Control
         _inBattle = true;
         _paused = false;
         _tickAccumulator = 0.0;
+        _liveSynergyCount = 0;
+        _liveBattleStatusLabel.Visible = true;
         _pauseBtn.Text = "暫停";
         _startStopBtn.Text = "返回布陣";
         _stageOption.Disabled = true;
@@ -1317,6 +1366,7 @@ public partial class Main : Control
     {
         _inBattle = false;
         _sim = null;
+        _liveBattleStatusLabel.Visible = false;
         _startStopBtn.Text = "開始演武";
         _stageOption.Disabled = false;
         _formationOption.Disabled = false;
@@ -1393,6 +1443,7 @@ public partial class Main : Control
                     break;
 
                 case SynergyEvent syn:
+                    _liveSynergyCount++;
                     _combatLog.AppendText($"[color=#E6B85C][{syn.TimeSeconds:F1}s] {syn.UnitName} 觸發【{syn.RuleName}】{syn.LabelText}[/color]\n");
                     if (animate && _runtimeCardMap.TryGetValue(syn.UnitId, out var synCard))
                     {
@@ -1424,6 +1475,25 @@ public partial class Main : Control
 
                 case CommanderSkillEvent cs:
                     _combatLog.AppendText($"[color=#B794F4][{cs.TimeSeconds:F1}s] 掌門施展【{cs.SkillName}】！[/color]\n");
+                    if (animate)
+                    {
+                        if (cs.SkillName.Contains("萬劍"))
+                        {
+                            var origin = _runtimeCardMap.Values.FirstOrDefault(c => c.Team == TeamSide.Player && c.Visible);
+                            foreach (var ec in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Enemy && c.Visible))
+                            {
+                                if (origin is not null) SpawnSwordQiLine(origin, ec, Color.FromHtml("#B794F4"));
+                                ec.PlayHitFlash();
+                            }
+                        }
+                        else if (cs.SkillName.Contains("金鐘"))
+                        {
+                            foreach (var pc in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Player && c.Visible))
+                            {
+                                pc.SpawnFloatingText("護山金鐘!", ThemeHelper.GoldAccent, large: true);
+                            }
+                        }
+                    }
                     break;
 
                 case UnitDefeatedEvent def:
@@ -1472,6 +1542,18 @@ public partial class Main : Control
 
         _momentumBar.Value = _sim.PlayerMomentum;
         _momentumLabel.Text = $"氣勢 {(int)_sim.PlayerMomentum}%";
+
+        var pAlive = _sim.PlayerUnits.Count(u => u.IsAlive);
+        var eAlive = _sim.EnemyUnits.Count(u => u.IsAlive);
+        var stanceName = _sim.PlayerStance switch
+        {
+            StanceType.Assault => "鋒矢強攻",
+            StanceType.Guard => "龜甲守禦",
+            StanceType.Spread => "散陣避鋒",
+            _ => _sim.PlayerStance.ToString()
+        };
+        _liveBattleStatusLabel.Text =
+            $"戰時 {_sim.ElapsedSeconds:F1}s  |  我方存活 {pAlive}/{_sim.PlayerUnits.Count} vs 敵方存活 {eAlive}/{_sim.EnemyUnits.Count}  |  連攜觸發 {_liveSynergyCount} 次  |  當前陣勢：{stanceName}";
 
         var canUlt = !_sim.IsEnded && _sim.PlayerMomentum >= 100.0;
         _cmdSwordsBtn.Disabled = !canUlt;

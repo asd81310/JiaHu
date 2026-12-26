@@ -230,4 +230,42 @@ public class CoreLoopPolishTests
             res.DurationSeconds.Should().BeGreaterThan(0);
         }
     }
+
+    [Fact]
+    public void GetItemStatSummary_ShouldReflectEnhancementsAndAffixes()
+    {
+        var battleCat = TestCatalogFixture.Load();
+        var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
+        var eqCat = EquipmentAffixCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice12_equipment.json"));
+        var progSvc = new DiscipleProgressionService(battleCat, progCat);
+        progSvc.AttachEquipmentExpansion(eqCat);
+
+        var plain = new EquipmentItemState { InstanceId = "i1", EquipmentDefId = "eq_iron_blade", EnhanceLevel = 0 };
+        var enhanced = new EquipmentItemState { InstanceId = "i2", EquipmentDefId = "eq_iron_blade", EnhanceLevel = 3 };
+        enhanced.AffixIds.Add(eqCat.Affixes[0].Id);
+
+        var sPlain = progSvc.GetItemStatSummary(plain);
+        var sEnhanced = progSvc.GetItemStatSummary(enhanced);
+        sPlain.Should().Contain("攻+12");
+        sEnhanced.Should().NotBe(sPlain);
+    }
+
+    [Fact]
+    public void PreviewCustomSkillFusion_ShouldReportEligibilityAndInheritedMechanic()
+    {
+        var (engine, _, progSvc, state, _) = CreateFixture();
+        var hero = state.Disciples[0];
+        var primary = hero.Loadout.ActiveSkillId;
+        var secondary = hero.Loadout.InternalArtId;
+
+        var notReady = engine.PreviewCustomSkillFusion(state, hero.Id, primary, secondary);
+        notReady.Should().Contain("尚未達標");
+
+        progSvc.TrainSkill(state, hero.Id, primary, 2000);
+        progSvc.TrainSkill(state, hero.Id, secondary, 500);
+
+        var ready = engine.PreviewCustomSkillFusion(state, hero.Id, primary, secondary);
+        ready.Should().StartWith("✓ 可自創");
+        ready.Should().Contain("威力");
+    }
 }

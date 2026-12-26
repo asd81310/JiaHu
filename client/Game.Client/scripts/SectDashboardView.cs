@@ -14,6 +14,7 @@ public partial class SectDashboardView : Control
 
     private ProgressionCatalog _progCatalog = null!;
     private WorldCatalog _worldCatalog = null!;
+    private DiscipleProgressionService _progService = null!;
     private CampaignEngine _engine = null!;
     private GameState _state = null!;
 
@@ -25,10 +26,15 @@ public partial class SectDashboardView : Control
     private OptionButton _legendaryOption = null!;
     private OptionButton _invItemOption = null!;
     private OptionButton _fusionDiscOption = null!;
+    private OptionButton _fusionPrimaryOption = null!;
+    private OptionButton _fusionSecondaryOption = null!;
+    private Label _fusionPreviewLabel = null!;
     private LineEdit _fusionNameInput = null!;
     private readonly List<string> _craftDefIds = [];
     private readonly List<string> _legendaryDefIds = [];
     private readonly List<string> _invItemIds = [];
+    private readonly List<string> _fusionPrimaryIds = [];
+    private readonly List<string> _fusionSecondaryIds = [];
     private Label _statusBanner = null!;
     private Button _advanceBtn = null!;
 
@@ -39,10 +45,11 @@ public partial class SectDashboardView : Control
         BuildUi();
     }
 
-    public void Initialize(ProgressionCatalog progCatalog, WorldCatalog worldCatalog, CampaignEngine engine, GameState state)
+    public void Initialize(ProgressionCatalog progCatalog, WorldCatalog worldCatalog, DiscipleProgressionService progService, CampaignEngine engine, GameState state)
     {
         _progCatalog = progCatalog;
         _worldCatalog = worldCatalog;
+        _progService = progService;
         _engine = engine;
         _state = state;
 
@@ -244,13 +251,29 @@ public partial class SectDashboardView : Control
         var fuseRow = new HBoxContainer();
         fuseRow.AddThemeConstantOverride("separation", 6);
         fuseVBox.AddChild(fuseRow);
-        _fusionDiscOption = new OptionButton { CustomMinimumSize = new Vector2(110, 0) };
+        _fusionDiscOption = new OptionButton { CustomMinimumSize = new Vector2(105, 0) };
+        _fusionDiscOption.ItemSelected += _ => RefreshFusionSkillOptions();
         fuseRow.AddChild(_fusionDiscOption);
         _fusionNameInput = new LineEdit { PlaceholderText = "自創絕學名稱", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         fuseRow.AddChild(_fusionNameInput);
         var fuseBtn = new Button { Text = "融會自創" };
         fuseBtn.Pressed += TryFuseCustomSkill;
         fuseRow.AddChild(fuseBtn);
+
+        var fuseSkillRow = new HBoxContainer();
+        fuseSkillRow.AddThemeConstantOverride("separation", 6);
+        fuseVBox.AddChild(fuseSkillRow);
+        _fusionPrimaryOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _fusionPrimaryOption.ItemSelected += _ => UpdateFusionPreview();
+        fuseSkillRow.AddChild(_fusionPrimaryOption);
+        _fusionSecondaryOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _fusionSecondaryOption.ItemSelected += _ => UpdateFusionPreview();
+        fuseSkillRow.AddChild(_fusionSecondaryOption);
+
+        _fusionPreviewLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _fusionPreviewLabel.AddThemeFontSizeOverride("font_size", 11);
+        _fusionPreviewLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        fuseVBox.AddChild(_fusionPreviewLabel);
 
         var recTitle = new Label { Text = "招募名冊（月初刷新）" };
         recTitle.AddThemeFontSizeOverride("font_size", 15);
@@ -388,10 +411,9 @@ public partial class SectDashboardView : Control
         _invItemIds.Clear();
         foreach (var item in _state.Sect.InventoryItems)
         {
-            var def = _progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == item.EquipmentDefId);
-            var enh = item.EnhanceLevel > 0 ? $" +{item.EnhanceLevel}" : "";
-            var label = item.CustomName is not null ? $"{item.CustomName}{enh}" : $"{def?.Name ?? item.EquipmentDefId}{enh}";
-            _invItemOption.AddItem(label);
+            var name = _progService.GetItemDisplayName(item);
+            var stats = _progService.GetItemStatSummary(item);
+            _invItemOption.AddItem($"{name} ({stats})");
             _invItemIds.Add(item.InstanceId);
         }
 
@@ -399,6 +421,7 @@ public partial class SectDashboardView : Control
         _fusionDiscOption.Clear();
         foreach (var d in _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
             _fusionDiscOption.AddItem(d.Name);
+        RefreshFusionSkillOptions();
 
         ClearChildren(_recruitList);
         if (_state.World.RecruitCandidates.Count == 0)
@@ -433,13 +456,70 @@ public partial class SectDashboardView : Control
         }
     }
 
+    private void RefreshFusionSkillOptions()
+    {
+        _fusionPrimaryOption.Clear();
+        _fusionSecondaryOption.Clear();
+        _fusionPrimaryIds.Clear();
+        _fusionSecondaryIds.Clear();
+
+        var alive = _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead).ToList();
+        if (_fusionDiscOption.Selected < 0 || _fusionDiscOption.Selected >= alive.Count)
+        {
+            _fusionPreviewLabel.Text = "";
+            return;
+        }
+
+        var disc = alive[_fusionDiscOption.Selected];
+        foreach (var m in disc.LearnedSkills.Values.OrderByDescending(x => x.Level))
+        {
+            _progService.TryGetSkillInfo(m.SkillId, out var name, out var slot);
+            if (slot == SkillSlotType.Active)
+            {
+                _fusionPrimaryOption.AddItem($"主:{name} (Lv.{m.Level})");
+                _fusionPrimaryIds.Add(m.SkillId);
+            }
+            _fusionSecondaryOption.AddItem($"輔:{name} (Lv.{m.Level})");
+            _fusionSecondaryIds.Add(m.SkillId);
+        }
+
+        if (_fusionSecondaryIds.Count > 1 && _fusionPrimaryIds.Count > 0 && _fusionSecondaryIds[0] == _fusionPrimaryIds[0])
+        {
+            _fusionSecondaryOption.Selected = 1;
+        }
+
+        UpdateFusionPreview();
+    }
+
+    private void UpdateFusionPreview()
+    {
+        var alive = _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead).ToList();
+        if (_fusionDiscOption.Selected < 0 || _fusionDiscOption.Selected >= alive.Count
+            || _fusionPrimaryOption.Selected < 0 || _fusionPrimaryOption.Selected >= _fusionPrimaryIds.Count
+            || _fusionSecondaryOption.Selected < 0 || _fusionSecondaryOption.Selected >= _fusionSecondaryIds.Count)
+        {
+            _fusionPreviewLabel.Text = "請選擇主外功與輔武學。";
+            return;
+        }
+
+        var disc = alive[_fusionDiscOption.Selected];
+        var primary = _fusionPrimaryIds[_fusionPrimaryOption.Selected];
+        var secondary = _fusionSecondaryIds[_fusionSecondaryOption.Selected];
+        var preview = _engine.PreviewCustomSkillFusion(_state, disc.Id, primary, secondary);
+        _fusionPreviewLabel.Text = preview;
+        _fusionPreviewLabel.AddThemeColorOverride("font_color",
+            preview.StartsWith("✓") ? Color.FromHtml("#68D391") : ThemeHelper.TextMuted);
+    }
+
     private void TryFuseCustomSkill()
     {
         var alive = _state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead).ToList();
-        if (_fusionDiscOption.Selected < 0 || _fusionDiscOption.Selected >= alive.Count) return;
+        if (_fusionDiscOption.Selected < 0 || _fusionDiscOption.Selected >= alive.Count
+            || _fusionPrimaryOption.Selected < 0 || _fusionPrimaryOption.Selected >= _fusionPrimaryIds.Count
+            || _fusionSecondaryOption.Selected < 0 || _fusionSecondaryOption.Selected >= _fusionSecondaryIds.Count) return;
         var disc = alive[_fusionDiscOption.Selected];
-        var primary = disc.LearnedSkills.Values.FirstOrDefault(s => s.Level >= 5)?.SkillId ?? disc.Loadout.ActiveSkillId;
-        var secondary = disc.LearnedSkills.Values.FirstOrDefault(s => s.SkillId != primary && s.Level >= 3)?.SkillId ?? disc.Loadout.InternalArtId;
+        var primary = _fusionPrimaryIds[_fusionPrimaryOption.Selected];
+        var secondary = _fusionSecondaryIds[_fusionSecondaryOption.Selected];
         Notify(_engine.FuseCustomSkill(_state, disc.Id, primary, secondary, _fusionNameInput.Text));
     }
 

@@ -973,6 +973,41 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg2, msg2);
     }
 
+    public string PreviewCustomSkillFusion(
+        GameState state,
+        string discipleId,
+        string primaryActiveSkillId,
+        string secondarySkillId)
+    {
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null) return "請先選擇弟子。";
+
+        var baseActive = battleCatalog.ActiveSkills.FirstOrDefault(s => s.Id == primaryActiveSkillId);
+        if (baseActive is null) return "主武學必須為已習得外功。";
+
+        var pLv = disc.LearnedSkills.GetValueOrDefault(primaryActiveSkillId)?.Level ?? 0;
+        var sLv = disc.LearnedSkills.GetValueOrDefault(secondarySkillId)?.Level ?? 0;
+        if (primaryActiveSkillId == secondarySkillId) return "主外功與輔武學不可相同。";
+        if (pLv < 5 || sLv < 3)
+            return $"尚未達標：需主外功 Lv.5、輔武學 Lv.3（目前主 Lv.{pLv} / 輔 Lv.{sLv}）";
+
+        var secTags = battleCatalog.ActiveSkills.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? battleCatalog.InternalArts.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? battleCatalog.PassiveRules.FirstOrDefault(x => x.Id == secondarySkillId)?.Tags
+                      ?? [];
+        var inheritHint = secTags.Contains(CombatTag.Poison) ? "附加劇毒"
+            : secTags.Contains(CombatTag.Bleed) ? "附加流血"
+            : secTags.Contains(CombatTag.Stun) ? "點穴0.8s"
+            : secTags.Contains(CombatTag.InternalInjury) ? "附加內傷"
+            : secTags.Contains(CombatTag.Shield) ? "護盾+65"
+            : "雙標籤共鳴";
+
+        var dmg = Math.Round(baseActive.DamageMultiplier * 1.22, 2);
+        var qi = Math.Max(35, baseActive.QiCost - 4);
+        var cd = Math.Max(1.6, baseActive.CooldownSeconds - 0.3);
+        return $"✓ 可自創：威力 ×{dmg:F2} / 耗氣 {qi} / CD {cd:F1}s / 繼承【{inheritHint}】";
+    }
+
     public CampaignActionResult FuseCustomSkill(
         GameState state,
         string discipleId,

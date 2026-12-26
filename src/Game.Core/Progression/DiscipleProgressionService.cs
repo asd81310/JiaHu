@@ -353,6 +353,42 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             : ProgressionActionResult.Fail("目前無可自動穿戴的空閒裝備或弟子皆已著裝。");
     }
 
+    public string GetItemStatSummary(EquipmentItemState item)
+    {
+        var def = progCatalog.GetEquipment(item.EquipmentDefId);
+        var enhanceMult = 1.0 + item.EnhanceLevel * 0.12;
+        var hp = def.HpBonus * enhanceMult;
+        var atk = def.AtkBonus * enhanceMult;
+        var defVal = def.DefBonus * enhanceMult;
+        var spd = def.SpeedBonus * enhanceMult;
+        var guard = def.GuardBonus * enhanceMult;
+        var specials = new List<string>();
+        if (def.CombatRule is not null) specials.Add(def.CombatRule.Name);
+
+        if (_equipmentExpansion is not null)
+        {
+            foreach (var affId in item.AffixIds)
+            {
+                var aff = _equipmentExpansion.GetAffix(affId);
+                hp += aff.HpBonus;
+                atk += aff.AtkBonus;
+                defVal += aff.DefBonus;
+                spd += aff.SpeedBonus;
+                guard += aff.GuardBonus;
+                if (aff.CombatRule is not null) specials.Add(aff.CombatRule.Name);
+            }
+        }
+
+        var parts = new List<string>();
+        if (Math.Abs(atk) >= 0.5) parts.Add($"攻{atk:+0;-#}");
+        if (Math.Abs(hp) >= 0.5) parts.Add($"血{hp:+0;-#}");
+        if (Math.Abs(defVal) >= 0.5) parts.Add($"防{defVal:+0;-#}");
+        if (Math.Abs(spd) >= 0.5) parts.Add($"速{spd:+0;-#}");
+        if (Math.Abs(guard) >= 0.5) parts.Add($"韌{guard:+0;-#}");
+        if (specials.Count > 0) parts.Add($"[{string.Join("/", specials)}]");
+        return parts.Count > 0 ? string.Join(" ", parts) : "基礎";
+    }
+
     public ProgressionActionResult SetInjury(GameState state, string discipleId, InjuryStatus status, int baseDecades)
     {
         var disc = FindDisciple(state, discipleId);
