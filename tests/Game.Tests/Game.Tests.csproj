@@ -23,4 +23,8 @@
     <ProjectReference Include="..\..\src\Game.Core\Game.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\data\spike01_catalog.json" Link="data\spike01_catalog.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

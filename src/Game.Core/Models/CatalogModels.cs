@@ -1,0 +1,100 @@
+namespace JiaHu.Core.Models;
+
+public sealed class DiscipleTemplateDef
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Title { get; init; } = "";
+    public double MaxHp { get; init; } = 600;
+    public double Atk { get; init; } = 60;
+    public double Def { get; init; } = 30;
+    public double Speed { get; init; } = 50;
+    public double MaxGuard { get; init; } = 100;
+    public double MaxQi { get; init; } = 100;
+    public RoleTemplate DefaultRole { get; init; } = RoleTemplate.Striker;
+    public string DefaultActiveSkillId { get; init; } = "";
+    public string DefaultInternalArtId { get; init; } = "";
+    public string DefaultPassiveRuleId { get; init; } = "";
+}
+
+public sealed class SlotAssignment
+{
+    public string DiscipleId { get; set; } = "";
+    public int Row { get; set; }
+    public int Col { get; set; }
+    public RoleTemplate Role { get; set; } = RoleTemplate.Striker;
+    public string ActiveSkillId { get; set; } = "";
+    public string InternalArtId { get; set; } = "";
+    public string PassiveRuleId { get; set; } = "";
+
+    public SlotAssignment Clone() => new()
+    {
+        DiscipleId = DiscipleId,
+        Row = Row,
+        Col = Col,
+        Role = Role,
+        ActiveSkillId = ActiveSkillId,
+        InternalArtId = InternalArtId,
+        PassiveRuleId = PassiveRuleId
+    };
+}
+
+public sealed class TeamPresetDef
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string FormationId { get; init; } = "";
+    public List<SlotAssignment> Slots { get; init; } = [];
+}
+
+public sealed class StageDef
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string DifficultyLabel { get; init; } = "";
+    public string Description { get; init; } = "";
+    public TeamPresetDef EnemyTeam { get; init; } = new();
+}
+
+public sealed class GameCatalog
+{
+    public int SchemaVersion { get; init; } = 1;
+    public List<ActiveSkillDef> ActiveSkills { get; init; } = [];
+    public List<InternalArtDef> InternalArts { get; init; } = [];
+    public List<PassiveRuleDef> PassiveRules { get; init; } = [];
+    public List<FormationDef> Formations { get; init; } = [];
+    public List<DiscipleTemplateDef> Disciples { get; init; } = [];
+    public List<TeamPresetDef> PlayerPresets { get; init; } = [];
+    public List<StageDef> Stages { get; init; } = [];
+
+    private Dictionary<string, ActiveSkillDef>? _activeMap;
+    private Dictionary<string, InternalArtDef>? _internalMap;
+    private Dictionary<string, PassiveRuleDef>? _passiveMap;
+    private Dictionary<string, FormationDef>? _formationMap;
+    private Dictionary<string, DiscipleTemplateDef>? _discipleMap;
+
+    public ActiveSkillDef GetActiveSkill(string id) =>
+        (_activeMap ??= ActiveSkills.ToDictionary(x => x.Id))[id];
+
+    public InternalArtDef GetInternalArt(string id) =>
+        (_internalMap ??= InternalArts.ToDictionary(x => x.Id))[id];
+
+    public PassiveRuleDef GetPassiveRule(string id) =>
+        (_passiveMap ??= PassiveRules.ToDictionary(x => x.Id))[id];
+
+    public FormationDef GetFormation(string id) =>
+        (_formationMap ??= Formations.ToDictionary(x => x.Id))[id];
+
+    public DiscipleTemplateDef GetDisciple(string id) =>
+        (_discipleMap ??= Disciples.ToDictionary(x => x.Id))[id];
+
+    public void RebuildIndexes()
+    {
+        _activeMap = ActiveSkills.ToDictionary(x => x.Id);
+        _internalMap = InternalArts.ToDictionary(x => x.Id);
+        _passiveMap = PassiveRules.ToDictionary(x => x.Id);
+        _formationMap = Formations.ToDictionary(x => x.Id);
+        _discipleMap = Disciples.ToDictionary(x => x.Id);
+    }
+}

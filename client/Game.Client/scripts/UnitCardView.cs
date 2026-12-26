@@ -1,0 +1,273 @@
+using Godot;
+using JiaHu.Core.Battle;
+using JiaHu.Core.Models;
+
+namespace JiaHu.Client;
+
+public partial class UnitCardView : PanelContainer
+{
+    public TeamSide Team { get; private set; }
+    public int Row { get; private set; }
+    public int Col { get; private set; }
+    public string? RuntimeId { get; private set; }
+
+    public event Action<TeamSide, int, int>? SlotClicked;
+
+    private Label _headerLabel = null!;
+    private Label _roleBadge = null!;
+    private Label _statusLabel = null!;
+    private Label _skillSummaryLabel = null!;
+    private ProgressBar _hpBar = null!;
+    private Label _hpText = null!;
+    private ProgressBar _guardBar = null!;
+    private ProgressBar _qiBar = null!;
+    private Control _contentBox = null!;
+    private Label _emptyLabel = null!;
+
+    private bool _selected;
+    private bool _occupied;
+    private bool _isDead;
+    private Vector2 _basePosition;
+    private Color _teamBorder;
+
+    public void Initialize(TeamSide team, int row, int col)
+    {
+        Team = team;
+        Row = row;
+        Col = col;
+        _teamBorder = team == TeamSide.Player ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent;
+
+        CustomMinimumSize = new Vector2(210, 152);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        MouseFilter = MouseFilterEnum.Stop;
+
+        var root = new VBoxContainer();
+        root.AddThemeConstantOverride("separation", 4);
+        AddChild(root);
+        _contentBox = root;
+
+        var topRow = new HBoxContainer();
+        root.AddChild(topRow);
+
+        _headerLabel = new Label
+        {
+            Text = "",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _headerLabel.AddThemeFontSizeOverride("font_size", 16);
+        topRow.AddChild(_headerLabel);
+
+        _roleBadge = new Label { Text = "" };
+        _roleBadge.AddThemeFontSizeOverride("font_size", 12);
+        _roleBadge.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        topRow.AddChild(_roleBadge);
+
+        _hpBar = ThemeHelper.CreateBar(_teamBorder, 14, 100);
+        root.AddChild(_hpBar);
+
+        _hpText = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Right };
+        _hpText.AddThemeFontSizeOverride("font_size", 11);
+        _hpText.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        root.AddChild(_hpText);
+
+        _guardBar = ThemeHelper.CreateBar(ThemeHelper.GoldAccent, 7, 100);
+        root.AddChild(_guardBar);
+
+        _qiBar = ThemeHelper.CreateBar(ThemeHelper.QiCyan, 6, 100);
+        root.AddChild(_qiBar);
+
+        _statusLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _statusLabel.AddThemeFontSizeOverride("font_size", 12);
+        _statusLabel.AddThemeColorOverride("font_color", ThemeHelper.BleedRed);
+        root.AddChild(_statusLabel);
+
+        _skillSummaryLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _skillSummaryLabel.AddThemeFontSizeOverride("font_size", 11);
+        _skillSummaryLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        root.AddChild(_skillSummaryLabel);
+
+        _emptyLabel = new Label
+        {
+            Text = row == 0 ? "前排空位\n(點選換位)" : "後排空位\n(點選換位)",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            Visible = false
+        };
+        _emptyLabel.AddThemeFontSizeOverride("font_size", 13);
+        _emptyLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        AddChild(_emptyLabel);
+
+        ApplyCardStyle();
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+        {
+            SlotClicked?.Invoke(Team, Row, Col);
+        }
+    }
+
+    public void SetSelected(bool selected)
+    {
+        _selected = selected;
+        ApplyCardStyle();
+    }
+
+    public void BindEmpty()
+    {
+        _occupied = false;
+        _isDead = false;
+        RuntimeId = null;
+        Modulate = Colors.White;
+        _contentBox.Visible = false;
+        _emptyLabel.Visible = true;
+        ApplyCardStyle();
+    }
+
+    public void BindPrep(GameCatalog catalog, SlotAssignment slot)
+    {
+        _occupied = true;
+        _isDead = false;
+        RuntimeId = null;
+        Modulate = Colors.White;
+        _contentBox.Visible = true;
+        _emptyLabel.Visible = false;
+
+        var disc = catalog.GetDisciple(slot.DiscipleId);
+        var act = catalog.GetActiveSkill(slot.ActiveSkillId);
+        var art = catalog.GetInternalArt(slot.InternalArtId);
+        var pas = catalog.GetPassiveRule(slot.PassiveRuleId);
+        var maxHp = disc.MaxHp + art.HpBonus;
+
+        _headerLabel.Text = disc.Name;
+        _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}]";
+        _hpBar.MaxValue = maxHp;
+        _hpBar.Value = maxHp;
+        _hpText.Text = $"氣血 {(int)maxHp} | 攻 {(int)(disc.Atk + art.AtkBonus)} | 速 {(int)(disc.Speed + art.SpeedBonus)}";
+        _guardBar.MaxValue = disc.MaxGuard;
+        _guardBar.Value = disc.MaxGuard;
+        _qiBar.MaxValue = disc.MaxQi;
+        _qiBar.Value = 20;
+        _statusLabel.Text = Row == 0 ? "前排" : "後排";
+        _statusLabel.AddThemeColorOverride("font_color", Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan);
+        _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
+        ApplyCardStyle();
+    }
+
+    public void BindBattleUnit(BattleUnit unit)
+    {
+        _occupied = true;
+        _isDead = !unit.IsAlive;
+        RuntimeId = unit.RuntimeId;
+        _contentBox.Visible = true;
+        _emptyLabel.Visible = false;
+
+        _headerLabel.Text = unit.Name;
+        _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(unit.Role)}]";
+        _hpBar.MaxValue = unit.MaxHp;
+        _hpBar.Value = unit.Hp;
+        _hpText.Text = unit.IsAlive ? $"{(int)Math.Ceiling(unit.Hp)} / {(int)unit.MaxHp}" : "重傷退場";
+        _guardBar.MaxValue = unit.MaxGuard;
+        _guardBar.Value = unit.Guard;
+        _qiBar.MaxValue = unit.MaxQi;
+        _qiBar.Value = unit.Qi;
+
+        var tags = new List<string>();
+        if (unit.IsGuardBroken) tags.Add("破韌!");
+        if (unit.BleedStacks > 0) tags.Add($"流血x{unit.BleedStacks}");
+        _statusLabel.Text = tags.Count > 0 ? string.Join(" ", tags) : (unit.IsAlive ? "穩健" : "敗陣");
+        _statusLabel.AddThemeColorOverride("font_color",
+            unit.IsGuardBroken ? ThemeHelper.GoldAccent :
+            unit.BleedStacks > 0 ? ThemeHelper.BleedRed :
+            ThemeHelper.TextMuted);
+
+        _skillSummaryLabel.Text = $"{unit.EquippedActive.Name} / {unit.EquippedPassive.Name}";
+        Modulate = unit.IsAlive ? Colors.White : new Color(0.55f, 0.55f, 0.58f, 0.72f);
+        ApplyCardStyle();
+    }
+
+    public void PlayAttackLunge(bool facingRight)
+    {
+        if (!IsInsideTree()) return;
+        _basePosition = Position;
+        var offset = facingRight ? 18f : -18f;
+        var tween = CreateTween();
+        tween.TweenProperty(this, "position:x", _basePosition.X + offset, 0.09);
+        tween.TweenProperty(this, "position:x", _basePosition.X, 0.11);
+    }
+
+    public void PlayHitFlash()
+    {
+        if (!IsInsideTree() || _isDead) return;
+        var tween = CreateTween();
+        Modulate = new Color(1.35f, 0.75f, 0.75f, 1f);
+        tween.TweenProperty(this, "modulate", Colors.White, 0.18);
+    }
+
+    public void SpawnFloatingText(string text, Color color, bool large = false)
+    {
+        if (!IsInsideTree()) return;
+        var lbl = new Label
+        {
+            Text = text,
+            TopLevel = false,
+            ZIndex = 20,
+            MouseFilter = MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        lbl.AddThemeFontSizeOverride("font_size", large ? 19 : 15);
+        lbl.AddThemeColorOverride("font_color", color);
+        lbl.AddThemeColorOverride("font_outline_color", Colors.Black);
+        lbl.AddThemeConstantOverride("outline_size", 4);
+        lbl.Position = new Vector2(Size.X * 0.2f + (GD.Randf() * 30f), large ? 14 : 36);
+        AddChild(lbl);
+
+        var tween = CreateTween();
+        tween.SetParallel(true);
+        tween.TweenProperty(lbl, "position:y", lbl.Position.Y - (large ? 52 : 34), large ? 0.95 : 0.7);
+        tween.TweenProperty(lbl, "modulate:a", 0.0f, large ? 0.95 : 0.7).SetDelay(0.2);
+        tween.Chain().TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(lbl)) lbl.QueueFree();
+        }));
+    }
+
+    private void ApplyCardStyle()
+    {
+        Color bg;
+        Color border;
+        int width;
+
+        if (_selected)
+        {
+            bg = Color.FromHtml("#2B3445");
+            border = ThemeHelper.GoldAccent;
+            width = 3;
+        }
+        else if (!_occupied)
+        {
+            bg = Color.FromHtml("#171B22");
+            border = Color.FromHtml("#2E3746");
+            width = 1;
+        }
+        else
+        {
+            bg = ThemeHelper.PanelBg;
+            border = _teamBorder;
+            width = 2;
+        }
+
+        AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bg, border, width, 8, 8));
+    }
+}

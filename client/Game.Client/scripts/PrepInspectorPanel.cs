@@ -1,0 +1,176 @@
+using Godot;
+using JiaHu.Core.Battle;
+using JiaHu.Core.Models;
+
+namespace JiaHu.Client;
+
+public partial class PrepInspectorPanel : PanelContainer
+{
+    public event Action? AssignmentChanged;
+
+    private Label _titleLabel = null!;
+    private Label _subLabel = null!;
+    private VBoxContainer _editBox = null!;
+    private OptionButton _roleOption = null!;
+    private OptionButton _activeOption = null!;
+    private OptionButton _internalOption = null!;
+    private OptionButton _passiveOption = null!;
+    private Label _descLabel = null!;
+
+    private GameCatalog? _catalog;
+    private SlotAssignment? _currentSlot;
+    private bool _isBinding;
+
+    public override void _Ready()
+    {
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+
+        var root = new VBoxContainer();
+        root.AddThemeConstantOverride("separation", 8);
+        AddChild(root);
+
+        _titleLabel = new Label { Text = "點選弟子編輯配招" };
+        _titleLabel.AddThemeFontSizeOverride("font_size", 18);
+        _titleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        root.AddChild(_titleLabel);
+
+        _subLabel = new Label
+        {
+            Text = "點選我方任意格子可選取或換位；點選敵方格子可偵查對手配招。",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _subLabel.AddThemeFontSizeOverride("font_size", 13);
+        _subLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        root.AddChild(_subLabel);
+
+        _editBox = new VBoxContainer();
+        _editBox.AddThemeConstantOverride("separation", 8);
+        root.AddChild(_editBox);
+
+        _roleOption = AddDropdown("職責定位", idx =>
+        {
+            if (_isBinding || _currentSlot is null) return;
+            _currentSlot.Role = (RoleTemplate)idx;
+            UpdateDescription();
+            AssignmentChanged?.Invoke();
+        });
+        foreach (RoleTemplate r in Enum.GetValues<RoleTemplate>())
+        {
+            _roleOption.AddItem(BattleSimulation.GetRoleDisplayName(r));
+        }
+
+        _activeOption = AddDropdown("外功（主動招式）", idx =>
+        {
+            if (_isBinding || _currentSlot is null || _catalog is null) return;
+            _currentSlot.ActiveSkillId = _catalog.ActiveSkills[(int)idx].Id;
+            UpdateDescription();
+            AssignmentChanged?.Invoke();
+        });
+
+        _internalOption = AddDropdown("內功（屬性與運轉）", idx =>
+        {
+            if (_isBinding || _currentSlot is null || _catalog is null) return;
+            _currentSlot.InternalArtId = _catalog.InternalArts[(int)idx].Id;
+            UpdateDescription();
+            AssignmentChanged?.Invoke();
+        });
+
+        _passiveOption = AddDropdown("心法（條件觸發）", idx =>
+        {
+            if (_isBinding || _currentSlot is null || _catalog is null) return;
+            _currentSlot.PassiveRuleId = _catalog.PassiveRules[(int)idx].Id;
+            UpdateDescription();
+            AssignmentChanged?.Invoke();
+        });
+
+        _descLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsVertical = SizeFlags.ExpandFill
+        };
+        _descLabel.AddThemeFontSizeOverride("font_size", 13);
+        root.AddChild(_descLabel);
+    }
+
+    public void SetCatalog(GameCatalog catalog)
+    {
+        _catalog = catalog;
+        _isBinding = true;
+
+        _activeOption.Clear();
+        foreach (var s in catalog.ActiveSkills) _activeOption.AddItem(s.Name);
+
+        _internalOption.Clear();
+        foreach (var s in catalog.InternalArts) _internalOption.AddItem(s.Name);
+
+        _passiveOption.Clear();
+        foreach (var s in catalog.PassiveRules) _passiveOption.AddItem(s.Name);
+
+        _isBinding = false;
+    }
+
+    public void InspectSlot(SlotAssignment? slot, bool readOnly)
+    {
+        if (_catalog is null || slot is null)
+        {
+            _currentSlot = null;
+            _titleLabel.Text = "點選弟子查看／編輯";
+            _subLabel.Text = "點選我方任意格子可選取或換位；點選敵方格子可偵查對手配方。";
+            _editBox.Visible = false;
+            _descLabel.Text = "";
+            return;
+        }
+
+        _currentSlot = slot;
+        var disc = _catalog.GetDisciple(slot.DiscipleId);
+        _titleLabel.Text = readOnly ? $"【敵方偵查】{disc.Name}" : $"【我方編輯】{disc.Name}";
+        _subLabel.Text = readOnly ? disc.Title : $"{disc.Title}（再次點選他格即可換位）";
+
+        _editBox.Visible = true;
+        _isBinding = true;
+
+        _roleOption.Selected = (int)slot.Role;
+        _activeOption.Selected = _catalog.ActiveSkills.FindIndex(x => x.Id == slot.ActiveSkillId);
+        _internalOption.Selected = _catalog.InternalArts.FindIndex(x => x.Id == slot.InternalArtId);
+        _passiveOption.Selected = _catalog.PassiveRules.FindIndex(x => x.Id == slot.PassiveRuleId);
+
+        _roleOption.Disabled = readOnly;
+        _activeOption.Disabled = readOnly;
+        _internalOption.Disabled = readOnly;
+        _passiveOption.Disabled = readOnly;
+
+        _isBinding = false;
+        UpdateDescription();
+    }
+
+    private void UpdateDescription()
+    {
+        if (_catalog is null || _currentSlot is null)
+        {
+            _descLabel.Text = "";
+            return;
+        }
+
+        var act = _catalog.GetActiveSkill(_currentSlot.ActiveSkillId);
+        var art = _catalog.GetInternalArt(_currentSlot.InternalArtId);
+        var pas = _catalog.GetPassiveRule(_currentSlot.PassiveRuleId);
+        _descLabel.Text =
+            $"• 外功：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
+            $"• 內功：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
+            $"• 心法：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
+    }
+
+    private OptionButton AddDropdown(string label, Action<long> onSelected)
+    {
+        var lbl = new Label { Text = label };
+        lbl.AddThemeFontSizeOverride("font_size", 13);
+        lbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        _editBox.AddChild(lbl);
+
+        var opt = new OptionButton();
+        opt.ItemSelected += idx => onSelected(idx);
+        _editBox.AddChild(opt);
+        return opt;
+    }
+}
