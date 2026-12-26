@@ -34,13 +34,29 @@ public sealed record DecadeYieldPreview(
     int MonthlySynergyRepIfEnd,
     bool IsMonthEndNext);
 
+public sealed record FactionRelationTierInfo(
+    string Label,
+    string ColorHex,
+    string BenefitHint);
+
+public sealed record DiplomacySummary(
+    int ExchangeReadyCount,
+    int HostileCount,
+    int DefeatedCount,
+    int BranchCount,
+    int TotalBranchMonthlySilver,
+    int TotalBranchMonthlyRep,
+    int SeenQiyuCount,
+    int TotalQiyuCount);
+
 public sealed record FactionManualExchangeStatus(
     int UnlockedCount,
     int TotalCount,
     string? NextManualId,
     string? NextManualName,
     bool CanExchange,
-    string? DisabledReason);
+    string? DisabledReason,
+    int SilverCost = 100);
 
 public sealed record GuideObjective(
     string StepId,
@@ -1247,13 +1263,57 @@ public sealed class CampaignEngine(
                 .ToArray()
         };
 
+    public static FactionRelationTierInfo GetFactionRelationTier(int relation) =>
+        relation switch
+        {
+            >= 60 => new FactionRelationTierInfo("盟友", "#68D391", "門派換藝享8折 80銀"),
+            >= 30 => new FactionRelationTierInfo("親善", "#68D391", "可進行門派換藝"),
+            >= 10 => new FactionRelationTierInfo("友善", "#7CC4FA", $"距換藝還差 {30 - relation}"),
+            >= -19 => new FactionRelationTierInfo("冷淡", "#9AA6B8", "態度觀望中立"),
+            >= -59 => new FactionRelationTierInfo("敵對", "#F5A623", "往來緊張"),
+            _ => new FactionRelationTierInfo("死敵", "#E56B6F", "勢不兩立")
+        };
+
+    public static int GetFactionManualExchangeCost(int relation) =>
+        relation >= 60 ? 80 : 100;
+
+    public DiplomacySummary GetDiplomacySummary(GameState state, int totalQiyuCount = 0)
+    {
+        var exchangeReady = state.World.Factions.Count(f => !f.Defeated && f.Relation >= 30);
+        var hostile = state.World.Factions.Count(f => !f.Defeated && f.Relation <= -20);
+        var defeated = state.World.Factions.Count(f => f.Defeated);
+        var branchCount = state.World.Branches.Count;
+        var totalSilver = state.World.Branches.Sum(b => b.MonthlySilver);
+        var totalRep = state.World.Branches.Sum(b => b.MonthlyReputation);
+        return new DiplomacySummary(
+            ExchangeReadyCount: exchangeReady,
+            HostileCount: hostile,
+            DefeatedCount: defeated,
+            BranchCount: branchCount,
+            TotalBranchMonthlySilver: totalSilver,
+            TotalBranchMonthlyRep: totalRep,
+            SeenQiyuCount: state.World.SeenQiyuEventIds.Count,
+            TotalQiyuCount: totalQiyuCount);
+    }
+
+    public string? GetNextUnownedMissionDropName(GameState state, MissionOfferState offer)
+    {
+        foreach (var manualId in offer.Reward.PossibleManualDropIds)
+        {
+            if (state.Sect.UnlockedManualIds.Contains(manualId)) continue;
+            if (progService.TryGetSkillInfo(manualId, out var name, out _))
+                return name;
+        }
+        return null;
+    }
+
     public FactionManualExchangeStatus GetFactionManualExchangeStatus(GameState state, string factionId)
     {
-        const int silverCost = 100;
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null)
-            return new FactionManualExchangeStatus(0, 0, null, null, false, "找不到指定門派。");
+            return new FactionManualExchangeStatus(0, 0, null, null, false, "找不到指定門派。", 100);
 
+        var silverCost = GetFactionManualExchangeCost(fac.Relation);
         var pool = GetFactionManualPool(fac.Id);
         var unlockedCount = pool.Count(id => state.Sect.UnlockedManualIds.Contains(id));
         var totalCount = pool.Length;
@@ -1263,18 +1323,18 @@ public sealed class CampaignEngine(
             nextManualName = resolvedName;
 
         if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
-            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "請先於「山門建設」建造【藏經閣】！");
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "請先於「山門建設」建造【藏經閣】！", silverCost);
 
         if (fac.Relation < 30)
-            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。", silverCost);
 
         if (nextManualId is null)
-            return new FactionManualExchangeStatus(unlockedCount, totalCount, null, null, false, $"【{fac.Name}】的招牌秘籍本門已悉數收錄！");
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, null, null, false, $"【{fac.Name}】的招牌秘籍本門已悉數收錄！", silverCost);
 
         if (state.Sect.Resources.Silver < silverCost)
-            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"銀兩不足（門派換藝需 {silverCost} 銀兩，目前 {state.Sect.Resources.Silver}）。");
+            return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, $"銀兩不足（門派換藝需 {silverCost} 銀兩，目前 {state.Sect.Resources.Silver}）。", silverCost);
 
-        return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, true, null);
+        return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, true, null, silverCost);
     }
 
     public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId)
@@ -1287,7 +1347,7 @@ public sealed class CampaignEngine(
         if (fac.Relation < 30)
             return CampaignActionResult.Fail($"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
 
-        const int silverCost = 100;
+        var silverCost = GetFactionManualExchangeCost(fac.Relation);
         if (state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"銀兩不足（門派換藝需 {silverCost} 銀兩）。");
 
@@ -1300,7 +1360,8 @@ public sealed class CampaignEngine(
         state.Sect.Resources.Silver -= silverCost;
         state.Sect.UnlockedManualIds.Add(manualId);
         progService.TryGetSkillInfo(manualId, out var manualName, out _);
-        var msg = $"與【{fac.Name}】交流換藝，獲得招牌秘籍《{manualName}》並收錄藏經閣！";
+        var discountNote = silverCost < 100 ? "（盟友8折）" : "";
+        var msg = $"與【{fac.Name}】交流換藝{discountNote}（-{silverCost} 銀兩），獲得招牌秘籍《{manualName}》並收錄藏經閣！";
         AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }

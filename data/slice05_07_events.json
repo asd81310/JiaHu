@@ -214,7 +214,7 @@
         {
           "label": "暗中收下破境丹",
           "requirement": {},
-          "outcome": { "resultText": "獲得破境丹 1 顆，血影魔堂好感上升，但五嶽劍盟略有微詞。", "pillDelta": 1, "targetFactionId": "fac_blood_cult", "relationDelta": 20 }
+          "outcome": { "resultText": "獲得破境丹 1 顆，血影魔堂好感上升，雙方私下達成默契。", "pillDelta": 1, "targetFactionId": "fac_blood_cult", "relationDelta": 20 }
         },
         {
           "label": "當場驅逐密使",

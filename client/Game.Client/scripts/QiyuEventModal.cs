@@ -92,9 +92,11 @@ public partial class QiyuEventModal : ColorRect
         {
             var choice = ev.Choices[i];
             var canPick = engine.CanSelectQiyuChoice(state, choice, out var failReason);
+            var hintText = BuildChoiceHintTag(choice, state);
+            var displayLabel = string.IsNullOrEmpty(hintText) ? choice.Label : $"{choice.Label}  [{hintText}]";
             var btn = new Button
             {
-                Text = canPick ? choice.Label : $"{choice.Label}（{failReason}）",
+                Text = canPick ? displayLabel : $"{displayLabel}（{failReason}）",
                 Disabled = !canPick,
                 CustomMinimumSize = new Vector2(0, 44)
             };
@@ -140,7 +142,13 @@ public partial class QiyuEventModal : ColorRect
         AddDelta("破境丹", o.PillDelta);
         AddDelta("聲望", o.ReputationDelta);
         AddDelta("全體修為", o.AllRealmExpDelta);
-        AddDelta("外交關係", o.RelationDelta);
+        if (o.RelationDelta != 0)
+        {
+            var facName = !string.IsNullOrEmpty(o.TargetFactionId)
+                ? _state?.World.Factions.FirstOrDefault(f => f.Id == o.TargetFactionId)?.Name ?? "外交關係"
+                : "外交關係";
+            AddDelta(facName, o.RelationDelta);
+        }
         if (o.HealAllDecades > 0) chips.Add(($"全員療傷 -{o.HealAllDecades}旬", ThemeHelper.QiCyan));
         if (!string.IsNullOrEmpty(o.GrantEquipmentDefId)) chips.Add(("獲贈裝備入庫", ThemeHelper.GoldAccent));
 
@@ -170,5 +178,27 @@ public partial class QiyuEventModal : ColorRect
             ChoiceResolved?.Invoke(res);
         };
         _choicesBox.AddChild(doneBtn);
+    }
+
+    private static string BuildChoiceHintTag(QiyuChoiceDef choice, GameState state)
+    {
+        var o = choice.Outcome;
+        var label = choice.Label;
+        var parts = new List<string>();
+
+        if (o.SilverDelta < 0 && !label.Contains("銀")) parts.Add($"{o.SilverDelta}銀");
+        if (o.HerbDelta < 0 && !label.Contains("藥材")) parts.Add($"{o.HerbDelta}藥材");
+        if (o.OreDelta < 0 && !label.Contains("礦")) parts.Add($"{o.OreDelta}礦");
+        if (o.RelationDelta != 0 && !string.IsNullOrEmpty(o.TargetFactionId))
+        {
+            var facName = state.World.Factions.FirstOrDefault(f => f.Id == o.TargetFactionId)?.Name;
+            if (!string.IsNullOrEmpty(facName) && !label.Contains(facName))
+            {
+                var relStr = o.RelationDelta > 0 ? $"+{o.RelationDelta}" : o.RelationDelta.ToString();
+                parts.Add($"{facName}{relStr}");
+            }
+        }
+
+        return string.Join(" · ", parts);
     }
 }

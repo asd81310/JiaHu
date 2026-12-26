@@ -20,6 +20,7 @@ public partial class WorldFactionsView : Control
 
     private WorldMapCanvas _mapCanvas = null!;
     private Label _nodeTitleLabel = null!;
+    private Label _nodeStanceBadge = null!;
     private Label _nodeDescLabel = null!;
     private HBoxContainer _nodeActionsRow = null!;
     private Label _missionTitleLabel = null!;
@@ -119,10 +120,16 @@ public partial class WorldFactionsView : Control
         var nodeVBox = new VBoxContainer();
         nodeVBox.AddThemeConstantOverride("separation", 6);
         nodePanel.AddChild(nodeVBox);
-        _nodeTitleLabel = new Label { Text = "" };
+        var nodeTitleRow = new HBoxContainer();
+        nodeTitleRow.AddThemeConstantOverride("separation", 8);
+        nodeVBox.AddChild(nodeTitleRow);
+        _nodeTitleLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _nodeTitleLabel.AddThemeFontSizeOverride("font_size", 18);
         _nodeTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        nodeVBox.AddChild(_nodeTitleLabel);
+        nodeTitleRow.AddChild(_nodeTitleLabel);
+        _nodeStanceBadge = new Label { Text = "", Visible = false };
+        _nodeStanceBadge.AddThemeFontSizeOverride("font_size", 14);
+        nodeTitleRow.AddChild(_nodeStanceBadge);
         _nodeDescLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _nodeDescLabel.AddThemeFontSizeOverride("font_size", 13);
         _nodeDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
@@ -170,7 +177,7 @@ public partial class WorldFactionsView : Control
             }
             else
             {
-                _crisisLabel.Text = $"戒備進度：聲望 {_state.Sect.Resources.Reputation} / 200（達標或第 3 年將爆發【{crisis.Name}】）  |  圖示：⚔委託 / ★分舵";
+                _crisisLabel.Text = $"戒備進度：聲望 {_state.Sect.Resources.Reputation} / 200（達標或第 3 年將爆發【{crisis.Name}】）";
                 _crisisTriggerBtn.Visible = _state.Sect.Tier >= SectTier.SecondRate || _state.Sect.Resources.Reputation >= 120;
                 _crisisFightBtn.Visible = false;
             }
@@ -226,9 +233,12 @@ public partial class WorldFactionsView : Control
             diffLbl.AddThemeColorOverride("font_color", diffColor);
             topRow.AddChild(diffLbl);
 
+            var dropName = _engine.GetNextUnownedMissionDropName(_state, m);
+            var dropLine = dropName is not null ? $"  |  可能繳獲：《{dropName}》" : "";
+            var lethalNote = m.IsLethal ? "（戰勝重創該派）" : "";
             var desc = new Label
             {
-                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹\n{m.Description}",
+                Text = $"勢力：{facName}  |  敵陣：{enemyCount} 人 · 【{formationName}】  |  推薦戰力：{m.RecommendedPower}\n獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹{dropLine}\n外交：戰勝該派 -15 / 戰敗 -5{lethalNote}  |  {m.Description}",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             desc.AddThemeFontSizeOverride("font_size", 12);
@@ -278,19 +288,43 @@ public partial class WorldFactionsView : Control
 
         if (_selectedNodeId == "player_sect")
         {
+            var summary = _engine.GetDiplomacySummary(_state, _narrativeCatalog.QiyuEvents.Count);
             _nodeTitleLabel.Text = $"【本門】{_state.Sect.Name}";
-            _nodeDescLabel.Text = $"位階：{CampaignEngine.GetSectTierDisplayName(_state.Sect.Tier)}  |  已設分舵：{_state.World.Branches.Count} 處\n點擊地圖上其他門派節點可查看外交、贈禮或設立分舵。";
+            _nodeStanceBadge.Visible = false;
+
+            var branchLine = summary.BranchCount > 0
+                ? $"分舵月貢（{summary.BranchCount} 處）：+{summary.TotalBranchMonthlySilver} 銀 / +{summary.TotalBranchMonthlyRep} 聲望  ·  {string.Join("、", _state.World.Branches.Select(b => b.Name.Replace("·分舵", "")))}"
+                : "分舵月貢：尚未設立（達【二流門派】或擊破該派後花費 300 銀設立）";
+            _nodeDescLabel.Text =
+                $"位階：{CampaignEngine.GetSectTierDisplayName(_state.Sect.Tier)}  |  江湖奇遇見聞：{summary.SeenQiyuCount}/{summary.TotalQiyuCount}\n" +
+                $"外交態勢：可換藝 {summary.ExchangeReadyCount} · 敵對 {summary.HostileCount} · 重創 {summary.DefeatedCount}\n" +
+                branchLine;
             return;
         }
 
         var fac = _state.World.Factions.FirstOrDefault(f => f.Id == _selectedNodeId);
         if (fac is null) return;
+        var tier = CampaignEngine.GetFactionRelationTier(fac.Relation);
         var hasBranch = _state.World.Branches.Any(b => b.FactionId == fac.Id);
         var manualStatus = _engine.GetFactionManualExchangeStatus(_state, fac.Id);
         var silver = _state.Sect.Resources.Silver;
+        var milestoneHint = fac.Relation < 30
+            ? $"距換藝還差 {30 - fac.Relation}"
+            : fac.Relation < 60
+                ? $"距盟友8折還差 {60 - fac.Relation}"
+                : "已享換藝8折 (80銀)";
+        var nextManualHint = manualStatus.NextManualName is not null
+            ? $"下一本：《{manualStatus.NextManualName}》"
+            : "已悉數收錄";
 
         _nodeTitleLabel.Text = $"{fac.Name} [{fac.Alignment} · {fac.StyleTag}]";
-        _nodeDescLabel.Text = $"關係：{fac.Relation}  |  勢力強度：{fac.Power}  |  招牌秘籍：已收錄 {manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門\n{(hasBranch ? "★已設分舵（月進貢+95銀/+8聲望）" : "未設分舵")}  |  {fac.Description}";
+        _nodeStanceBadge.Text = $"[{tier.Label}]";
+        _nodeStanceBadge.AddThemeColorOverride("font_color", Color.FromHtml(tier.ColorHex));
+        _nodeStanceBadge.Visible = true;
+        _nodeDescLabel.Text =
+            $"關係：{(fac.Relation > 0 ? $"+{fac.Relation}" : fac.Relation.ToString())}（{milestoneHint}）  |  勢力強度：{fac.Power}\n" +
+            $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）  |  {(hasBranch ? "★已設分舵（+95銀/+8聲望/月）" : "未設分舵")}\n" +
+            fac.Description;
 
         var canGift = silver >= 120;
         var giftBtn = new Button
@@ -311,11 +345,12 @@ public partial class WorldFactionsView : Control
         _nodeActionsRow.AddChild(giftBtn);
 
         var allCollected = manualStatus.TotalCount > 0 && manualStatus.UnlockedCount >= manualStatus.TotalCount;
-        var exchangeLabel = allCollected ? "已悉數收錄" : "門派換藝 (100銀)";
+        var discountTag = manualStatus.SilverCost < 100 ? " 8折" : "";
+        var exchangeLabel = allCollected ? "已悉數收錄" : $"門派換藝 ({manualStatus.SilverCost}銀{discountTag})";
         var exchangeBtn = ThemeHelper.CreateAccentButton(exchangeLabel, ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
         exchangeBtn.Disabled = !manualStatus.CanExchange;
         exchangeBtn.TooltipText = manualStatus.CanExchange
-            ? $"消耗 100 銀兩交換【{fac.Name}】招牌秘籍" + (manualStatus.NextManualName is not null ? $"《{manualStatus.NextManualName}》" : "")
+            ? $"消耗 {manualStatus.SilverCost} 銀兩交換【{fac.Name}】招牌秘籍" + (manualStatus.NextManualName is not null ? $"《{manualStatus.NextManualName}》" : "")
             : (manualStatus.DisabledReason ?? "暫無法換藝");
         exchangeBtn.Pressed += () =>
         {
