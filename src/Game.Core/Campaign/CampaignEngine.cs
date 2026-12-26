@@ -803,6 +803,14 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public static (int SilverCost, int OreCost) GetEquipmentCraftCost(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Common => (90, 6),
+        ItemRarity.Fine => (160, 12),
+        ItemRarity.Legendary => (420, 28),
+        _ => (260, 18)
+    };
+
     public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null)
     {
         if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
@@ -811,8 +819,7 @@ public sealed class CampaignEngine(
         if (def is null) return CampaignActionResult.Fail("找不到指定裝備配方。");
         if (def.Rarity == ItemRarity.Legendary) return CampaignActionResult.Fail("傳世神兵請使用「鍛造傳世」功能。");
 
-        var silverCost = def.Rarity switch { ItemRarity.Common => 90, ItemRarity.Fine => 160, _ => 260 };
-        var oreCost = def.Rarity switch { ItemRarity.Common => 6, ItemRarity.Fine => 12, _ => 18 };
+        var (silverCost, oreCost) = GetEquipmentCraftCost(def.Rarity);
         if (state.Sect.Resources.Silver < silverCost || state.Sect.Resources.Ore < oreCost)
             return CampaignActionResult.Fail($"打造資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
 
@@ -847,6 +854,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
         if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再強化）。");
         if (item.EnhanceLevel >= 5) return CampaignActionResult.Fail("裝備已達最高強化等級（+5）。");
@@ -866,6 +875,8 @@ public sealed class CampaignEngine(
 
     public CampaignActionResult ReforgeEquipmentAffixes(GameState state, string itemInstanceId, int? seedOverride = null)
     {
+        if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         if (_equipmentExpansion is null) return CampaignActionResult.Fail("未載入詞條擴充目錄。");
         var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
         if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再洗煉）。");
@@ -897,12 +908,11 @@ public sealed class CampaignEngine(
         if (state.Sect.ForgedLegendaryIds.Contains(def.Id))
             return CampaignActionResult.Fail($"傳世神兵【{def.Name}】已於本局鍛造過，天下僅此一件！");
 
-        var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 1;
+        var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0;
         if (workLv < 2 && state.Sect.Tier < SectTier.SecondRate)
             return CampaignActionResult.Fail("需將工坊升至 Lv.2 或門派達【二流門派】方可鍛造傳世神兵。");
 
-        const int oreCost = 28;
-        const int silverCost = 420;
+        var (silverCost, oreCost) = GetEquipmentCraftCost(def.Rarity);
         if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"鍛造傳世神兵資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
 

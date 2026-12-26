@@ -308,4 +308,74 @@ public class CoreLoopPolishTests
                 pick.Row.Should().Be(0, $"{disc.Name} is a Vanguard and should stand in the front row");
         }
     }
+
+    [Fact]
+    public void EnhanceAndReforgeEquipment_ShouldRejectUnbuiltWorkshopHall()
+    {
+        var battleCat = TestCatalogFixture.Load();
+        var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
+        var worldCat = WorldCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice02_04_world.json"), battleCat, progCat);
+        var conCat = ConstructionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice10_construction.json"));
+        var eqCat = EquipmentAffixCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice12_equipment.json"));
+        var progSvc = new DiscipleProgressionService(battleCat, progCat);
+        var adapter = new BattleAdapter(battleCat, progCat, progSvc);
+        var engine = new CampaignEngine(battleCat, progCat, worldCat, progSvc, adapter);
+        engine.AttachConstructionCatalog(conCat);
+        engine.AttachEquipmentExpansion(eqCat);
+        var state = engine.CreateNewCampaign(20261226);
+
+        state.Sect.Halls["WorkshopHall"].Level.Should().Be(0);
+        state.Sect.Resources.Silver = 1000;
+        state.Sect.Resources.Ore = 50;
+        var item = state.Sect.InventoryItems.First();
+
+        var enhRes = engine.EnhanceEquipment(state, item.InstanceId);
+        enhRes.Success.Should().BeFalse();
+        enhRes.Message.Should().Contain("工坊丹房");
+
+        var refRes = engine.ReforgeEquipmentAffixes(state, item.InstanceId);
+        refRes.Success.Should().BeFalse();
+        refRes.Message.Should().Contain("工坊丹房");
+
+        var legRes = engine.ForgeLegendaryEquipment(state, eqCat.LegendaryEquipment[0].Id);
+        legRes.Success.Should().BeFalse();
+    }
+
+    [Fact]
+    public void GetEquipmentCraftCost_ShouldMatchCraftEquipmentResourceDeductions()
+    {
+        var battleCat = TestCatalogFixture.Load();
+        var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
+        var worldCat = WorldCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice02_04_world.json"), battleCat, progCat);
+        var conCat = ConstructionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice10_construction.json"));
+        var eqCat = EquipmentAffixCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice12_equipment.json"));
+        var progSvc = new DiscipleProgressionService(battleCat, progCat);
+        var adapter = new BattleAdapter(battleCat, progCat, progSvc);
+        var engine = new CampaignEngine(battleCat, progCat, worldCat, progSvc, adapter);
+        engine.AttachConstructionCatalog(conCat);
+        engine.AttachEquipmentExpansion(eqCat);
+        var state = engine.CreateNewCampaign(20261226);
+
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 100;
+        engine.BuildStructureOnTile(state, 1, 0, "WorkshopHall").Success.Should().BeTrue();
+
+        var rarities = new[] { ItemRarity.Common, ItemRarity.Fine, ItemRarity.Rare };
+        foreach (var rarity in rarities)
+        {
+            var def = progCat.EquipmentDefs.FirstOrDefault(e => e.Rarity == rarity);
+            if (def is null) continue;
+
+            var (expectedSilver, expectedOre) = CampaignEngine.GetEquipmentCraftCost(rarity);
+            var silverBefore = state.Sect.Resources.Silver;
+            var oreBefore = state.Sect.Resources.Ore;
+
+            var res = engine.CraftEquipment(state, def.Id, seedOverride: 42);
+            res.Success.Should().BeTrue();
+            (silverBefore - state.Sect.Resources.Silver).Should().Be(expectedSilver);
+            (oreBefore - state.Sect.Resources.Ore).Should().Be(expectedOre);
+        }
+
+        CampaignEngine.GetEquipmentCraftCost(ItemRarity.Legendary).Should().Be((420, 28));
+    }
 }

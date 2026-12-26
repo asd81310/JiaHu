@@ -37,6 +37,13 @@ public partial class SectDashboardView : Control
     private readonly List<string> _fusionSecondaryIds = [];
     private Label _statusBanner = null!;
     private Button _advanceBtn = null!;
+    private Button _craftBtn = null!;
+    private Button _legBtn = null!;
+    private Button _pillBtn = null!;
+    private Button _scrollBtn = null!;
+    private Button _enhBtn = null!;
+    private Button _refBtn = null!;
+    private Button _fuseBtn = null!;
 
     public override void _Ready()
     {
@@ -53,25 +60,7 @@ public partial class SectDashboardView : Control
         _engine = engine;
         _state = state;
 
-        _craftOption.Clear();
-        _craftDefIds.Clear();
-        _legendaryOption.Clear();
-        _legendaryDefIds.Clear();
-        foreach (var eq in progCatalog.EquipmentDefs)
-        {
-            var slotLabel = eq.Slot == EquipmentSlot.Weapon ? "兵器" : "護甲";
-            if (eq.Rarity == ItemRarity.Legendary)
-            {
-                _legendaryOption.AddItem($"{eq.Name} ({slotLabel})");
-                _legendaryDefIds.Add(eq.Id);
-            }
-            else
-            {
-                _craftOption.AddItem($"{eq.Name} ({slotLabel})");
-                _craftDefIds.Add(eq.Id);
-            }
-        }
-
+        RefreshCraftOptions();
         RefreshAll();
     }
 
@@ -182,60 +171,78 @@ public partial class SectDashboardView : Control
         var craftRow = new HBoxContainer();
         craftRow.AddThemeConstantOverride("separation", 6);
         rVBox.AddChild(craftRow);
-        _craftOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _craftOption = new OptionButton
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        _craftOption.ItemSelected += _ => UpdateActionButtonStates();
         craftRow.AddChild(_craftOption);
-        var craftBtn = new Button { Text = "打造" };
-        craftBtn.Pressed += () =>
+        _craftBtn = new Button { Text = "打造" };
+        _craftBtn.Pressed += () =>
         {
             if (_craftOption.Selected >= 0 && _craftOption.Selected < _craftDefIds.Count)
             {
                 Notify(_engine.CraftEquipment(_state, _craftDefIds[_craftOption.Selected]));
             }
         };
-        craftRow.AddChild(craftBtn);
+        craftRow.AddChild(_craftBtn);
 
         var legRow = new HBoxContainer();
         legRow.AddThemeConstantOverride("separation", 6);
         rVBox.AddChild(legRow);
-        _legendaryOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _legendaryOption = new OptionButton
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        _legendaryOption.ItemSelected += _ => UpdateActionButtonStates();
         legRow.AddChild(_legendaryOption);
-        var legBtn = ThemeHelper.CreateAccentButton("鍛造傳世", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 13);
-        legBtn.Pressed += () =>
+        _legBtn = ThemeHelper.CreateAccentButton("鍛造傳世", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 13);
+        _legBtn.Pressed += () =>
         {
             if (_legendaryOption.Selected >= 0 && _legendaryOption.Selected < _legendaryDefIds.Count)
                 Notify(_engine.ForgeLegendaryEquipment(_state, _legendaryDefIds[_legendaryOption.Selected]));
         };
-        legRow.AddChild(legBtn);
+        legRow.AddChild(_legBtn);
 
         var utilRow = new HBoxContainer();
         utilRow.AddThemeConstantOverride("separation", 6);
         rVBox.AddChild(utilRow);
-        var pillBtn = new Button { Text = "煉破境丹 (10藥+80銀)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        pillBtn.Pressed += () => Notify(_engine.RefineBreakthroughPill(_state));
-        utilRow.AddChild(pillBtn);
-        var scrollBtn = new Button { Text = "解鎖秘籍 (2殘卷)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        scrollBtn.Pressed += () => Notify(_engine.UnlockManualFromScrolls(_state));
-        utilRow.AddChild(scrollBtn);
+        _pillBtn = new Button { Text = "煉破境丹 (10藥+80銀)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _pillBtn.Pressed += () => Notify(_engine.RefineBreakthroughPill(_state));
+        utilRow.AddChild(_pillBtn);
+        _scrollBtn = new Button { Text = "解鎖秘籍 (2殘卷)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _scrollBtn.Pressed += () => Notify(_engine.UnlockManualFromScrolls(_state));
+        utilRow.AddChild(_scrollBtn);
 
         var invRow = new HBoxContainer();
         invRow.AddThemeConstantOverride("separation", 6);
         rVBox.AddChild(invRow);
-        _invItemOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _invItemOption = new OptionButton
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
+        _invItemOption.ItemSelected += _ => UpdateActionButtonStates();
         invRow.AddChild(_invItemOption);
-        var enhBtn = new Button { Text = "強化(6礦+90銀)" };
-        enhBtn.Pressed += () =>
+        _enhBtn = new Button { Text = "強化(6礦+90銀)" };
+        _enhBtn.Pressed += () =>
         {
             if (_invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count)
                 Notify(_engine.EnhanceEquipment(_state, _invItemIds[_invItemOption.Selected]));
         };
-        invRow.AddChild(enhBtn);
-        var refBtn = new Button { Text = "洗詞條(8礦+110銀)" };
-        refBtn.Pressed += () =>
+        invRow.AddChild(_enhBtn);
+        _refBtn = new Button { Text = "洗詞條(8礦+110銀)" };
+        _refBtn.Pressed += () =>
         {
             if (_invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count)
                 Notify(_engine.ReforgeEquipmentAffixes(_state, _invItemIds[_invItemOption.Selected]));
         };
-        invRow.AddChild(refBtn);
+        invRow.AddChild(_refBtn);
 
         // Slice 7: Level-5 Custom Skill Fusion Panel
         var fuseBox = new PanelContainer();
@@ -256,9 +263,9 @@ public partial class SectDashboardView : Control
         fuseRow.AddChild(_fusionDiscOption);
         _fusionNameInput = new LineEdit { PlaceholderText = "自創絕學名稱", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         fuseRow.AddChild(_fusionNameInput);
-        var fuseBtn = new Button { Text = "融會自創" };
-        fuseBtn.Pressed += TryFuseCustomSkill;
-        fuseRow.AddChild(fuseBtn);
+        _fuseBtn = new Button { Text = "融會自創" };
+        _fuseBtn.Pressed += TryFuseCustomSkill;
+        fuseRow.AddChild(_fuseBtn);
 
         var fuseSkillRow = new HBoxContainer();
         fuseSkillRow.AddThemeConstantOverride("separation", 6);
@@ -302,6 +309,12 @@ public partial class SectDashboardView : Control
         if (_state is null) return;
         _advanceBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
 
+        var res = _state.Sect.Resources;
+        var aliveCount = _state.Disciples.Count(x => x.InjuryStatus != InjuryStatus.Dead);
+        var maxCount = _engine.GetMaxCoreDisciples(_state);
+
+        RefreshCraftOptions();
+
         var yp = _engine.PreviewNextDecadeYield(_state);
         var monthNote = yp.IsMonthEndNext
             ? $"  |  月結俸祿-{yp.MonthlySalaryIfEnd} / 分舵+{yp.MonthlyBranchSilverIfEnd}銀+{yp.MonthlyBranchRepIfEnd}望" + (yp.MonthlySynergyRepIfEnd > 0 ? $" / 風水+{yp.MonthlySynergyRepIfEnd}望" : "")
@@ -332,10 +345,31 @@ public partial class SectDashboardView : Control
             top.AddChild(lbl);
 
             var canUp = isBuilt && hs.Level < def.MaxLevel;
+            var silverCost = canUp ? def.UpgradeSilverCosts[hs.Level] : 0;
+            var oreCost = canUp ? def.UpgradeOreCosts[hs.Level] : 0;
+            var canAffordUp = canUp && res.Silver >= silverCost && res.Ore >= oreCost;
+            string upTooltip;
+            if (!isBuilt)
+            {
+                upTooltip = $"請先至「山門建設」選地建造【{def.Name}】。";
+            }
+            else if (!canUp)
+            {
+                upTooltip = $"【{def.Name}】已達最高等級。";
+            }
+            else if (!canAffordUp)
+            {
+                upTooltip = FormatShortfallTooltip("升級資源不足", Math.Max(0, silverCost - res.Silver), Math.Max(0, oreCost - res.Ore), 0, 0);
+            }
+            else
+            {
+                upTooltip = $"升級【{def.Name}】至 Lv.{hs.Level + 1}（消耗 {silverCost}銀/{oreCost}礦）";
+            }
             var upBtn = new Button
             {
-                Text = !isBuilt ? "需先建造" : (canUp ? $"升級 ({def.UpgradeSilverCosts[hs.Level]}銀/{def.UpgradeOreCosts[hs.Level]}礦)" : "已滿級"),
-                Disabled = !canUp
+                Text = !isBuilt ? "需先建造" : (canUp ? $"升級 ({silverCost}銀/{oreCost}礦)" : "已滿級"),
+                Disabled = !canUp || !canAffordUp,
+                TooltipText = upTooltip
             };
             var hid = def.Id;
             upBtn.Pressed += () => Notify(_engine.UpgradeHall(_state, hid));
@@ -376,20 +410,66 @@ public partial class SectDashboardView : Control
             h.AddThemeConstantOverride("separation", 8);
             box.AddChild(h);
 
-            var skillHint = "";
+            var infoBox = new VBoxContainer { CustomMinimumSize = new Vector2(150, 0) };
+            infoBox.AddThemeConstantOverride("separation", 1);
+            h.AddChild(infoBox);
+
+            var injuryText = DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)
+                + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : "");
+            var nameLbl = new Label
+            {
+                Text = $"{d.Name} · {injuryText}",
+                ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            };
+            nameLbl.AddThemeFontSizeOverride("font_size", 13);
+            infoBox.AddChild(nameLbl);
+
+            var realm = _progCatalog.GetRealm(d.RealmId);
+            var isBreakthroughReady = _progService.IsBreakthroughReady(_state, d);
+            string realmProgressText;
+            Color realmProgressColor;
+            if (realm.NextRealmId is null)
+            {
+                realmProgressText = "境界已滿";
+                realmProgressColor = ThemeHelper.GoldAccent;
+            }
+            else if (isBreakthroughReady)
+            {
+                realmProgressText = "✦可破境";
+                realmProgressColor = ThemeHelper.GoldAccent;
+            }
+            else
+            {
+                realmProgressText = $"修為 {d.RealmExp}/{realm.RequiredExpToNext}";
+                realmProgressColor = ThemeHelper.TextMuted;
+            }
+            var realmLbl = new Label
+            {
+                Text = realmProgressText,
+                ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            };
+            realmLbl.AddThemeFontSizeOverride("font_size", 11);
+            realmLbl.AddThemeColorOverride("font_color", realmProgressColor);
+            infoBox.AddChild(realmLbl);
+
             if (d.ScheduledActivity == DiscipleActivity.TrainSkill)
             {
                 var sid = d.ScheduledSkillId ?? d.Loadout.ActiveSkillId;
                 var lv = d.LearnedSkills.GetValueOrDefault(sid)?.Level ?? 1;
-                skillHint = $"\n[演練 Lv.{lv}]";
+                _progService.TryGetSkillInfo(sid, out var sName, out _);
+                var skillLbl = new Label
+                {
+                    Text = $"演練：{sName} Lv.{lv}",
+                    ClipText = true,
+                    TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+                    TooltipText = $"目前排程演練《{sName}》第 {lv} 層"
+                };
+                skillLbl.AddThemeFontSizeOverride("font_size", 11);
+                skillLbl.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+                infoBox.AddChild(skillLbl);
             }
-            var nameLbl = new Label
-            {
-                Text = $"{d.Name}\n{DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}" + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : "") + skillHint,
-                CustomMinimumSize = new Vector2(118, 0)
-            };
-            nameLbl.AddThemeFontSizeOverride("font_size", 13);
-            h.AddChild(nameLbl);
 
             var actOpt = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             foreach (DiscipleActivity a in Enum.GetValues<DiscipleActivity>())
@@ -407,15 +487,22 @@ public partial class SectDashboardView : Control
         }
 
         // Inventory items for Enhance / Reforge
+        var prevInvId = _invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count
+            ? _invItemIds[_invItemOption.Selected]
+            : null;
         _invItemOption.Clear();
         _invItemIds.Clear();
-        foreach (var item in _state.Sect.InventoryItems)
+        var invSelectedIdx = 0;
+        for (var i = 0; i < _state.Sect.InventoryItems.Count; i++)
         {
+            var item = _state.Sect.InventoryItems[i];
             var name = _progService.GetItemDisplayName(item);
             var stats = _progService.GetItemStatSummary(item);
             _invItemOption.AddItem($"{name} ({stats})");
             _invItemIds.Add(item.InstanceId);
+            if (prevInvId is not null && item.InstanceId == prevInvId) invSelectedIdx = i;
         }
+        if (_invItemIds.Count > 0) _invItemOption.Selected = invSelectedIdx;
 
         // Recruits
         _fusionDiscOption.Clear();
@@ -444,7 +531,16 @@ public partial class SectDashboardView : Control
                 };
                 lbl.AddThemeFontSizeOverride("font_size", 12);
                 row.AddChild(lbl);
-                var btn = new Button { Text = "招募" };
+                var isRosterFull = aliveCount >= maxCount;
+                var lacksSilver = res.Silver < c.HireCost;
+                var btn = new Button
+                {
+                    Text = isRosterFull ? "已滿" : "招募",
+                    Disabled = isRosterFull || lacksSilver,
+                    TooltipText = isRosterFull
+                        ? $"核心弟子編制已滿（{aliveCount}/{maxCount}），請先升級議事殿。"
+                        : (lacksSilver ? $"銀兩不足（缺 {c.HireCost - res.Silver} 銀）" : $"招募【{c.Name}】（消耗 {c.HireCost} 銀兩）")
+                };
                 var cid = c.CandidateId;
                 btn.Pressed += () => Notify(_engine.HireRecruit(_state, cid));
                 row.AddChild(btn);
@@ -458,6 +554,282 @@ public partial class SectDashboardView : Control
         {
             _chronicleLog.AppendText($"• {line}\n");
         }
+
+        UpdateActionButtonStates();
+    }
+
+    private void RefreshCraftOptions()
+    {
+        if (_state is null || _progCatalog is null) return;
+
+        var prevCraftId = _craftOption.Selected >= 0 && _craftOption.Selected < _craftDefIds.Count
+            ? _craftDefIds[_craftOption.Selected]
+            : null;
+        var prevLegId = _legendaryOption.Selected >= 0 && _legendaryOption.Selected < _legendaryDefIds.Count
+            ? _legendaryDefIds[_legendaryOption.Selected]
+            : null;
+
+        _craftOption.Clear();
+        _craftDefIds.Clear();
+        _legendaryOption.Clear();
+        _legendaryDefIds.Clear();
+
+        var craftSel = 0;
+        var legSel = 0;
+        foreach (var eq in _progCatalog.EquipmentDefs)
+        {
+            var label = FormatEquipmentRecipeLabel(eq);
+            if (eq.Rarity == ItemRarity.Legendary)
+            {
+                if (prevLegId is not null && eq.Id == prevLegId) legSel = _legendaryDefIds.Count;
+                _legendaryOption.AddItem(label);
+                _legendaryDefIds.Add(eq.Id);
+            }
+            else
+            {
+                if (prevCraftId is not null && eq.Id == prevCraftId) craftSel = _craftDefIds.Count;
+                _craftOption.AddItem(label);
+                _craftDefIds.Add(eq.Id);
+            }
+        }
+
+        if (_craftDefIds.Count > 0) _craftOption.Selected = craftSel;
+        if (_legendaryDefIds.Count > 0) _legendaryOption.Selected = legSel;
+    }
+
+    private string FormatEquipmentRecipeLabel(EquipmentDef eq)
+    {
+        var slotLabel = eq.Rarity == ItemRarity.Legendary
+            ? (eq.Slot == EquipmentSlot.Weapon ? "傳世兵器" : "傳世護甲")
+            : (eq.Slot == EquipmentSlot.Weapon ? "兵器" : "護甲");
+
+        var stats = new List<string>();
+        if (eq.HpBonus != 0) stats.Add($"血{eq.HpBonus:+#;-#;0}");
+        if (eq.AtkBonus != 0) stats.Add($"攻{eq.AtkBonus:+#;-#;0}");
+        if (eq.DefBonus != 0) stats.Add($"防{eq.DefBonus:+#;-#;0}");
+        if (eq.SpeedBonus != 0) stats.Add($"速{eq.SpeedBonus:+#;-#;0}");
+        if (eq.GuardBonus != 0) stats.Add($"架{eq.GuardBonus:+#;-#;0}");
+        var statText = stats.Count > 0 ? $" · {string.Join(" ", stats)}" : "";
+
+        var (silverCost, oreCost) = CampaignEngine.GetEquipmentCraftCost(eq.Rarity);
+        var forgedSuffix = _state.Sect.ForgedLegendaryIds.Contains(eq.Id) ? " [已鍛造]" : "";
+        return $"{eq.Name} ({slotLabel}{statText} · {silverCost}銀/{oreCost}礦){forgedSuffix}";
+    }
+
+    private void UpdateActionButtonStates()
+    {
+        if (_state is null || _craftBtn is null) return;
+
+        var res = _state.Sect.Resources;
+        var workLv = _state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0;
+        var libLv = _state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0;
+
+        // Craft equipment
+        if (_craftOption.Selected >= 0 && _craftOption.Selected < _craftDefIds.Count)
+        {
+            var def = _progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == _craftDefIds[_craftOption.Selected]);
+            _craftOption.TooltipText = _craftOption.GetItemText(_craftOption.Selected);
+            if (def is not null)
+            {
+                var (silverCost, oreCost) = CampaignEngine.GetEquipmentCraftCost(def.Rarity);
+                if (workLv < 1)
+                {
+                    _craftBtn.Disabled = true;
+                    _craftBtn.TooltipText = "需先於「山門建設」建造【工坊丹房】。";
+                }
+                else if (res.Silver < silverCost || res.Ore < oreCost)
+                {
+                    _craftBtn.Disabled = true;
+                    _craftBtn.TooltipText = FormatShortfallTooltip("打造資源不足", Math.Max(0, silverCost - res.Silver), Math.Max(0, oreCost - res.Ore), 0, 0);
+                }
+                else
+                {
+                    _craftBtn.Disabled = false;
+                    _craftBtn.TooltipText = $"打造【{def.Name}】（消耗 {silverCost}銀/{oreCost}礦）";
+                }
+            }
+            else
+            {
+                _craftBtn.Disabled = true;
+                _craftBtn.TooltipText = "找不到裝備配方。";
+            }
+        }
+        else
+        {
+            _craftBtn.Disabled = true;
+            _craftBtn.TooltipText = "無可用裝備配方。";
+        }
+
+        // Legendary equipment
+        if (_legendaryOption.Selected >= 0 && _legendaryOption.Selected < _legendaryDefIds.Count)
+        {
+            var def = _progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == _legendaryDefIds[_legendaryOption.Selected]);
+            _legendaryOption.TooltipText = _legendaryOption.GetItemText(_legendaryOption.Selected);
+            var (legSilver, legOre) = CampaignEngine.GetEquipmentCraftCost(def?.Rarity ?? ItemRarity.Legendary);
+            if (def is null)
+            {
+                _legBtn.Disabled = true;
+                _legBtn.TooltipText = "無可用傳世配方。";
+            }
+            else if (_state.Sect.ForgedLegendaryIds.Contains(def.Id))
+            {
+                _legBtn.Disabled = true;
+                _legBtn.TooltipText = $"【{def.Name}】已於本局鍛造過。";
+            }
+            else if (workLv < 2 && _state.Sect.Tier < SectTier.SecondRate)
+            {
+                _legBtn.Disabled = true;
+                _legBtn.TooltipText = workLv < 1
+                    ? "需先於「山門建設」建造【工坊丹房】並升至 Lv.2（或達二流門派）。"
+                    : "需將【工坊丹房】升至 Lv.2 或門派達【二流門派】。";
+            }
+            else if (res.Silver < legSilver || res.Ore < legOre)
+            {
+                _legBtn.Disabled = true;
+                _legBtn.TooltipText = FormatShortfallTooltip("鍛造資源不足", Math.Max(0, legSilver - res.Silver), Math.Max(0, legOre - res.Ore), 0, 0);
+            }
+            else
+            {
+                _legBtn.Disabled = false;
+                _legBtn.TooltipText = $"鍛造傳世神兵【{def.Name}】（消耗 {legSilver}銀/{legOre}礦）";
+            }
+        }
+        else
+        {
+            _legBtn.Disabled = true;
+            _legBtn.TooltipText = "無可用傳世配方。";
+        }
+
+        // Refine Breakthrough Pill (10 Herb + 80 Silver)
+        if (workLv < 1)
+        {
+            _pillBtn.Disabled = true;
+            _pillBtn.TooltipText = "需先於「山門建設」建造【工坊丹房】。";
+        }
+        else if (res.Herb < 10 || res.Silver < 80)
+        {
+            _pillBtn.Disabled = true;
+            _pillBtn.TooltipText = FormatShortfallTooltip("煉丹資源不足", Math.Max(0, 80 - res.Silver), 0, Math.Max(0, 10 - res.Herb), 0);
+        }
+        else
+        {
+            _pillBtn.Disabled = false;
+            _pillBtn.TooltipText = "煉製【破境丹 ×1】（消耗 10藥/80銀）";
+        }
+
+        // Unlock Manual from Scrolls (2 ManualScroll)
+        if (libLv < 1)
+        {
+            _scrollBtn.Disabled = true;
+            _scrollBtn.TooltipText = "需先於「山門建設」建造【藏經閣】。";
+        }
+        else if (res.ManualScroll < 2)
+        {
+            _scrollBtn.Disabled = true;
+            _scrollBtn.TooltipText = FormatShortfallTooltip("殘卷不足", 0, 0, 0, Math.Max(0, 2 - res.ManualScroll));
+        }
+        else
+        {
+            _scrollBtn.Disabled = false;
+            _scrollBtn.TooltipText = "消耗 2 殘卷復原未收錄之秘籍。";
+        }
+
+        // Selected inventory item for Enhance / Reforge
+        EquipmentItemState? selectedItem = null;
+        if (_invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count)
+        {
+            var id = _invItemIds[_invItemOption.Selected];
+            selectedItem = _state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == id);
+            _invItemOption.TooltipText = _invItemOption.GetItemText(_invItemOption.Selected);
+        }
+        else
+        {
+            _invItemOption.TooltipText = "倉庫目前無裝備";
+        }
+
+        // Enhance (6 Ore + 90 Silver)
+        if (workLv < 1)
+        {
+            _enhBtn.Disabled = true;
+            _enhBtn.TooltipText = "需先於「山門建設」建造【工坊丹房】。";
+        }
+        else if (selectedItem is null)
+        {
+            _enhBtn.Disabled = true;
+            _enhBtn.TooltipText = "請先於下拉選單選擇倉庫內裝備。";
+        }
+        else if (selectedItem.EnhanceLevel >= 5)
+        {
+            _enhBtn.Disabled = true;
+            _enhBtn.TooltipText = "此裝備已達最高強化等級（+5）。";
+        }
+        else if (res.Ore < 6 || res.Silver < 90)
+        {
+            _enhBtn.Disabled = true;
+            _enhBtn.TooltipText = FormatShortfallTooltip("強化資源不足", Math.Max(0, 90 - res.Silver), Math.Max(0, 6 - res.Ore), 0, 0);
+        }
+        else
+        {
+            _enhBtn.Disabled = false;
+            _enhBtn.TooltipText = $"強化至 +{selectedItem.EnhanceLevel + 1}（消耗 6礦/90銀）";
+        }
+
+        // Reforge (8 Ore + 110 Silver)
+        if (workLv < 1)
+        {
+            _refBtn.Disabled = true;
+            _refBtn.TooltipText = "需先於「山門建設」建造【工坊丹房】。";
+        }
+        else if (selectedItem is null)
+        {
+            _refBtn.Disabled = true;
+            _refBtn.TooltipText = "請先於下拉選單選擇倉庫內裝備。";
+        }
+        else if (res.Ore < 8 || res.Silver < 110)
+        {
+            _refBtn.Disabled = true;
+            _refBtn.TooltipText = FormatShortfallTooltip("洗煉資源不足", Math.Max(0, 110 - res.Silver), Math.Max(0, 8 - res.Ore), 0, 0);
+        }
+        else
+        {
+            _refBtn.Disabled = false;
+            _refBtn.TooltipText = "重洗裝備詞條（消耗 8礦/110銀）";
+        }
+
+        // Custom Skill Fusion (LibraryHall >= 1, preview starts with ✓, 2 ManualScroll + 250 Silver)
+        var previewReady = _fusionPreviewLabel?.Text.StartsWith("✓") ?? false;
+        if (libLv < 1)
+        {
+            _fuseBtn.Disabled = true;
+            _fuseBtn.TooltipText = "需先於「山門建設」建造【藏經閣】。";
+        }
+        else if (!previewReady)
+        {
+            _fuseBtn.Disabled = true;
+            _fuseBtn.TooltipText = string.IsNullOrEmpty(_fusionPreviewLabel?.Text)
+                ? "請選擇達標的主外功（Lv.5）與輔武學（Lv.3+）。"
+                : _fusionPreviewLabel.Text;
+        }
+        else if (res.ManualScroll < 2 || res.Silver < 250)
+        {
+            _fuseBtn.Disabled = true;
+            _fuseBtn.TooltipText = FormatShortfallTooltip("自創資源不足", Math.Max(0, 250 - res.Silver), 0, 0, Math.Max(0, 2 - res.ManualScroll));
+        }
+        else
+        {
+            _fuseBtn.Disabled = false;
+            _fuseBtn.TooltipText = "消耗 2殘卷/250銀 融會自創絕學。";
+        }
+    }
+
+    private static string FormatShortfallTooltip(string prefix, int missSilver, int missOre, int missHerb, int missScroll)
+    {
+        var parts = new List<string>();
+        if (missSilver > 0) parts.Add($"{missSilver}銀");
+        if (missOre > 0) parts.Add($"{missOre}礦");
+        if (missHerb > 0) parts.Add($"{missHerb}藥");
+        if (missScroll > 0) parts.Add($"{missScroll}殘卷");
+        return parts.Count > 0 ? $"{prefix}（缺 {string.Join("、", parts)}）" : prefix;
     }
 
     private void RefreshFusionSkillOptions()
@@ -513,6 +885,7 @@ public partial class SectDashboardView : Control
         _fusionPreviewLabel.Text = preview;
         _fusionPreviewLabel.AddThemeColorOverride("font_color",
             preview.StartsWith("✓") ? Color.FromHtml("#68D391") : ThemeHelper.TextMuted);
+        UpdateActionButtonStates();
     }
 
     private void TryFuseCustomSkill()
