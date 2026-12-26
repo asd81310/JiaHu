@@ -16,6 +16,7 @@ public sealed class MissionRewardSpec
     public int Pills { get; init; }
     public int Reputation { get; init; }
     public List<string> PossibleManualDropIds { get; init; } = [];
+    public List<string> PossibleEquipmentDropIds { get; init; } = [];
 }
 
 public sealed record BattleCampaignOutcome(
@@ -32,7 +33,11 @@ public sealed record BattleCampaignOutcome(
     IReadOnlyList<string> InjuredDiscipleSummaries,
     IReadOnlyList<SlotAssignment>? PlayerSlots = null,
     string? UnlockedManualName = null,
-    MartialTier? UnlockedManualTier = null);
+    MartialTier? UnlockedManualTier = null,
+    string? DroppedEquipmentName = null,
+    ItemRarity? DroppedEquipmentRarity = null,
+    string? DroppedEquipmentAffixSummary = null,
+    int DuplicateManualBonusScrolls = 0);
 
 public sealed record BattleForecastReport(
     int PlayerPower,
@@ -52,6 +57,13 @@ public sealed class BattleAdapter(
     ProgressionCatalog progCatalog,
     DiscipleProgressionService progService)
 {
+    private EquipmentExpansionCatalog? _equipmentExpansion;
+
+    public void AttachEquipmentExpansion(EquipmentExpansionCatalog expansion)
+    {
+        _equipmentExpansion = expansion;
+    }
+
     public static List<BattleSlotPick> BuildRoleAwarePicks(GameState state, DiscipleProgressionService progService)
     {
         var top5 = state.Disciples
@@ -361,7 +373,8 @@ public sealed class BattleAdapter(
         bool isLethal,
         Random rng,
         int victoryRelationDelta = -15,
-        int defeatRelationDelta = -5)
+        int defeatRelationDelta = -5,
+        int recommendedPower = 0)
     {
         var victory = result.Winner == TeamSide.Player;
         var summary = new List<string>();
@@ -411,10 +424,13 @@ public sealed class BattleAdapter(
 
         summary.Add(victory ? "演武勝利！出戰弟子獲得實戰修為與武學熟練度。" : "演武失利！出戰弟子仍獲得少量感悟。");
 
-        int silver = 0, ore = 0, herb = 0, scroll = 0, pills = 0, repGain = 0;
+        int silver = 0, ore = 0, herb = 0, scroll = 0, pills = 0, repGain = 0, duplicateBonusScrolls = 0;
         string? unlockedManual = null;
         string? unlockedManualName = null;
         MartialTier? unlockedManualTier = null;
+        string? droppedEqName = null;
+        ItemRarity? droppedEqRarity = null;
+        string? droppedEqAffixSummary = null;
 
         if (victory)
         {
@@ -444,17 +460,78 @@ public sealed class BattleAdapter(
                 summary.Add($"獲得戰利品：{string.Join("、", lootParts)}。");
             }
 
-            var dropCandidate = reward.PossibleManualDropIds
-                .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
-            if (dropCandidate is not null && progService.TryGetSkillInfo(dropCandidate, out var mName, out _))
+            if (reward.PossibleManualDropIds.Count > 0)
             {
-                progService.TryGetSkillTier(dropCandidate, out var mTier);
-                var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(mTier);
-                state.Sect.UnlockedManualIds.Add(dropCandidate);
-                unlockedManual = dropCandidate;
-                unlockedManualName = mName;
-                unlockedManualTier = mTier;
-                summary.Add($"意外繳獲[{tierLabel}]秘籍【{mName}】，已收錄藏經閣！");
+                var dropCandidate = reward.PossibleManualDropIds
+                    .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+                if (dropCandidate is not null && progService.TryGetSkillInfo(dropCandidate, out var mName, out _))
+                {
+                    progService.TryGetSkillTier(dropCandidate, out var mTier);
+                    var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(mTier);
+                    state.Sect.UnlockedManualIds.Add(dropCandidate);
+                    unlockedManual = dropCandidate;
+                    unlockedManualName = mName;
+                    unlockedManualTier = mTier;
+                    summary.Add($"意外繳獲[{tierLabel}]秘籍【{mName}】，已收錄藏經閣！");
+                }
+                else if (reward.PossibleManualDropIds.All(id => state.Sect.UnlockedManualIds.Contains(id)))
+                {
+                    scroll += 1;
+                    state.Sect.Resources.ManualScroll += 1;
+                    duplicateBonusScrolls = 1;
+                    summary.Add("原定秘籍已收錄，轉化為殘卷 +1（已併入戰利品）！");
+                }
+            }
+
+            if (reward.PossibleEquipmentDropIds.Count > 0)
+            {
+                var validDefs = reward.PossibleEquipmentDropIds
+                    .Select(id => progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == id))
+                    .Where(e => e is not null)
+                    .Cast<EquipmentDef>()
+                    .ToList();
+                if (validDefs.Count > 0)
+                {
+                    var dropRng = new Random(result.Seed ^ (state.World.NextIdCounter * 31));
+                    var eqDef = validDefs[dropRng.Next(validDefs.Count)];
+                    var instance = new EquipmentItemState
+                    {
+                        InstanceId = $"loot_{state.World.NextIdCounter++}_{eqDef.Id}",
+                        EquipmentDefId = eqDef.Id,
+                        RolledRarity = eqDef.Rarity
+                    };
+
+                    if (_equipmentExpansion is not null && _equipmentExpansion.Affixes.Count > 0 && eqDef.Rarity != ItemRarity.Legendary)
+                    {
+                        var affixCount = (isLethal || recommendedPower >= 5200) ? 2 : 1;
+                        var rolled = _equipmentExpansion.Affixes
+                            .OrderBy(_ => dropRng.Next())
+                            .Take(affixCount)
+                            .ToList();
+                        if (rolled.Count > 0)
+                        {
+                            instance.AffixIds.AddRange(rolled.Select(a => a.Id));
+                            instance.CustomName = $"{string.Join("·", rolled.Select(a => a.Prefix))} {eqDef.Name}";
+                            if (affixCount >= 2 && instance.RolledRarity < ItemRarity.Rare)
+                            {
+                                instance.RolledRarity = ItemRarity.Rare;
+                            }
+                            else if (affixCount >= 1 && instance.RolledRarity == ItemRarity.Common)
+                            {
+                                instance.RolledRarity = ItemRarity.Fine;
+                            }
+                        }
+                    }
+
+                    state.Sect.InventoryItems.Add(instance);
+                    var displayName = progService.GetItemDisplayName(instance);
+                    var finalRarity = progService.GetItemRarity(instance);
+                    var rarityLabel = DiscipleProgressionService.GetItemRarityDisplayName(finalRarity);
+                    droppedEqName = displayName;
+                    droppedEqRarity = finalRarity;
+                    droppedEqAffixSummary = progService.GetItemStatSummary(instance);
+                    summary.Add($"繳獲戰利品裝備：[{rarityLabel}]《{displayName}》已收入倉庫！");
+                }
             }
         }
 
@@ -493,7 +570,11 @@ public sealed class BattleAdapter(
         return new BattleCampaignOutcome(
             result, victory, summary, silver, ore, herb, scroll, pills, repGain, unlockedManual, injuredList,
             UnlockedManualName: unlockedManualName,
-            UnlockedManualTier: unlockedManualTier);
+            UnlockedManualTier: unlockedManualTier,
+            DroppedEquipmentName: droppedEqName,
+            DroppedEquipmentRarity: droppedEqRarity,
+            DroppedEquipmentAffixSummary: droppedEqAffixSummary,
+            DuplicateManualBonusScrolls: duplicateBonusScrolls);
     }
 
     private ActiveSkillDef ApplyTierCooldownDelta(ActiveSkillDef raw, DiscipleState disc)

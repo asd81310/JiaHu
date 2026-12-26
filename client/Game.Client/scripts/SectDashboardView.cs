@@ -822,7 +822,7 @@ public partial class SectDashboardView : Control
             _legendaryOption.TooltipText = !string.IsNullOrWhiteSpace(def?.CombatRule?.Description)
                 ? $"{baseLegTooltip}\n神兵特效：{def.CombatRule.Description}"
                 : baseLegTooltip;
-            var (legSilver, legOre) = CampaignEngine.GetEquipmentCraftCost(def?.Rarity ?? ItemRarity.Legendary);
+            var (legSilver, legOre) = _engine.GetEquipmentCraftCost(_state, def?.Rarity ?? ItemRarity.Legendary);
             if (def is null)
             {
                 _legBtn.Disabled = true;
@@ -877,21 +877,23 @@ public partial class SectDashboardView : Control
         }
 
         // Unlock Manual from Scrolls (2 ManualScroll)
+        var (lockedBasic, lockedAdv, lockedMaster) = _engine.GetLockedManualCountsByTier(_state);
+        var lockedTierSummary = $"未收錄：入門 {lockedBasic} / 上乘 {lockedAdv} / 鎮派 {lockedMaster}";
         if (libLv < 1)
         {
             _scrollBtn.Disabled = true;
-            _scrollBtn.TooltipText = "需先於「山門建設」建造【藏經閣】。";
+            _scrollBtn.TooltipText = $"需先於「山門建設」建造【藏經閣】。\n{lockedTierSummary}";
         }
         else if (res.ManualScroll < 2)
         {
             _scrollBtn.Disabled = true;
             _scrollBtn.TooltipText = FormatShortfallTooltip("殘卷不足", 0, 0, 0, Math.Max(0, 2 - res.ManualScroll))
-                                     + "\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）";
+                                     + $"\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）\n{lockedTierSummary}";
         }
         else
         {
             _scrollBtn.Disabled = false;
-            _scrollBtn.TooltipText = "消耗 2 殘卷復原未收錄之秘籍。\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）";
+            _scrollBtn.TooltipText = $"消耗 2 殘卷復原未收錄之秘籍。\n優先復原：入門 → 上乘 → 鎮派（藏經閣 Lv.2 / 二流解鎖鎮派）\n{lockedTierSummary}";
         }
 
         // Selected inventory item for Enhance / Reforge

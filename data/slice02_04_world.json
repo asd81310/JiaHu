@@ -87,7 +87,7 @@
       "minReputation": 0,
       "recommendedPower": 2900,
       "isLethal": false,
-      "reward": { "silver": 160, "ore": 8, "herb": 6, "manualScroll": 1, "pills": 0, "reputation": 18, "possibleManualDropIds": ["act_cloud_pierce"] },
+      "reward": { "silver": 160, "ore": 8, "herb": 6, "manualScroll": 1, "pills": 0, "reputation": 18, "possibleManualDropIds": ["act_cloud_pierce"], "possibleEquipmentDropIds": ["eq_iron_blade", "eq_cloth_robe"] },
       "enemyTeam": {
         "id": "mis_team_1",
         "name": "山寨哨衛",
@@ -108,7 +108,7 @@
       "minReputation": 0,
       "recommendedPower": 4200,
       "isLethal": false,
-      "reward": { "silver": 240, "ore": 14, "herb": 8, "manualScroll": 1, "pills": 1, "reputation": 28, "possibleManualDropIds": ["pas_execute_bleed"] },
+      "reward": { "silver": 240, "ore": 14, "herb": 8, "manualScroll": 1, "pills": 1, "reputation": 28, "possibleManualDropIds": ["pas_execute_bleed"], "possibleEquipmentDropIds": ["eq_wind_sword", "eq_cloud_cloak"] },
       "enemyTeam": {
         "id": "mis_team_2",
         "name": "鐵衣山寨主力",
@@ -132,7 +132,7 @@
       "isLethal": false,
       "victoryRelationDelta": 12,
       "defeatRelationDelta": 4,
-      "reward": { "silver": 220, "ore": 6, "herb": 10, "manualScroll": 2, "pills": 1, "reputation": 32, "possibleManualDropIds": ["pas_breaker_frenzy"] },
+      "reward": { "silver": 220, "ore": 6, "herb": 10, "manualScroll": 2, "pills": 1, "reputation": 32, "possibleManualDropIds": ["pas_breaker_frenzy"], "possibleEquipmentDropIds": ["eq_wind_sword"] },
       "enemyTeam": {
         "id": "mis_team_3",
         "name": "青城劍隊",
@@ -153,7 +153,7 @@
       "minReputation": 25,
       "recommendedPower": 5200,
       "isLethal": false,
-      "reward": { "silver": 320, "ore": 10, "herb": 14, "manualScroll": 2, "pills": 1, "reputation": 38, "possibleManualDropIds": ["act_cloud_pierce", "pas_execute_bleed"] },
+      "reward": { "silver": 320, "ore": 10, "herb": 14, "manualScroll": 2, "pills": 1, "reputation": 38, "possibleManualDropIds": ["act_cloud_pierce", "pas_execute_bleed"], "possibleEquipmentDropIds": ["eq_blood_fang", "eq_cloud_cloak"] },
       "enemyTeam": {
         "id": "mis_team_4",
         "name": "血影伏兵",
@@ -175,7 +175,7 @@
       "minReputation": 60,
       "recommendedPower": 6800,
       "isLethal": true,
-      "reward": { "silver": 460, "ore": 18, "herb": 18, "manualScroll": 3, "pills": 2, "reputation": 55, "possibleManualDropIds": ["pas_breaker_frenzy"] },
+      "reward": { "silver": 460, "ore": 18, "herb": 18, "manualScroll": 3, "pills": 2, "reputation": 55, "possibleManualDropIds": ["pas_breaker_frenzy"], "possibleEquipmentDropIds": ["eq_blood_fang", "eq_xuan_armor"] },
       "enemyTeam": {
         "id": "mis_team_5",
         "name": "血影魔堂主力",
@@ -200,7 +200,7 @@
       "isLethal": false,
       "victoryRelationDelta": 14,
       "defeatRelationDelta": 4,
-      "reward": { "silver": 520, "ore": 20, "herb": 20, "manualScroll": 3, "pills": 2, "reputation": 70, "possibleManualDropIds": ["act_cloud_pierce", "pas_breaker_frenzy"] },
+      "reward": { "silver": 520, "ore": 20, "herb": 20, "manualScroll": 3, "pills": 2, "reputation": 70, "possibleManualDropIds": ["act_cloud_pierce", "pas_breaker_frenzy"], "possibleEquipmentDropIds": ["eq_wind_sword", "eq_xuan_armor"] },
       "enemyTeam": {
         "id": "mis_team_6",
         "name": "五嶽劍盟精銳",
@@ -223,7 +223,7 @@
       "minReputation": 20,
       "recommendedPower": 5200,
       "isLethal": false,
-      "reward": { "silver": 340, "ore": 12, "herb": 16, "manualScroll": 2, "pills": 1, "reputation": 40, "possibleManualDropIds": ["act_tang_venom", "pas_venom_burst"] },
+      "reward": { "silver": 340, "ore": 12, "herb": 16, "manualScroll": 2, "pills": 1, "reputation": 40, "possibleManualDropIds": ["act_tang_venom", "pas_venom_burst"], "possibleEquipmentDropIds": ["eq_cloud_cloak", "eq_wind_sword"] },
       "enemyTeam": {
         "id": "mis_team_tang",
         "name": "唐門暗器隊",
@@ -247,7 +247,7 @@
       "isLethal": false,
       "victoryRelationDelta": 10,
       "defeatRelationDelta": 2,
-      "reward": { "silver": 400, "ore": 18, "herb": 14, "manualScroll": 2, "pills": 2, "reputation": 50, "possibleManualDropIds": ["act_golden_bell", "int_diamond_sutra"] },
+      "reward": { "silver": 400, "ore": 18, "herb": 14, "manualScroll": 2, "pills": 2, "reputation": 50, "possibleManualDropIds": ["act_golden_bell", "int_diamond_sutra"], "possibleEquipmentDropIds": ["eq_xuan_armor"] },
       "enemyTeam": {
         "id": "mis_team_shaolin",
         "name": "羅漢護院隊",
@@ -269,7 +269,7 @@
       "minReputation": 65,
       "recommendedPower": 7100,
       "isLethal": false,
-      "reward": { "silver": 520, "ore": 22, "herb": 16, "manualScroll": 3, "pills": 2, "reputation": 65, "possibleManualDropIds": ["act_finger_seal", "act_cold_palm"] },
+      "reward": { "silver": 520, "ore": 22, "herb": 16, "manualScroll": 3, "pills": 2, "reputation": 65, "possibleManualDropIds": ["act_finger_seal", "act_cold_palm"], "possibleEquipmentDropIds": ["eq_blood_fang", "eq_xuan_armor"] },
       "enemyTeam": {
         "id": "mis_team_imperial",
         "name": "錦衣校尉營",
@@ -306,7 +306,7 @@
         "title": "第一波：血煞前鋒",
         "recommendedPower": 6000,
         "isLethal": false,
-        "reward": { "silver": 400, "ore": 20, "herb": 20, "manualScroll": 2, "pills": 2, "reputation": 60, "possibleManualDropIds": [] },
+        "reward": { "silver": 400, "ore": 20, "herb": 20, "manualScroll": 2, "pills": 2, "reputation": 60, "possibleManualDropIds": [], "possibleEquipmentDropIds": ["eq_blood_fang", "eq_xuan_armor"] },
         "enemyTeam": {
           "id": "crisis_wave_1",
           "name": "血煞先鋒軍",
@@ -325,7 +325,7 @@
         "title": "第二波：魔壇左右護法",
         "recommendedPower": 7500,
         "isLethal": true,
-        "reward": { "silver": 600, "ore": 25, "herb": 25, "manualScroll": 3, "pills": 3, "reputation": 90, "possibleManualDropIds": [] },
+        "reward": { "silver": 600, "ore": 25, "herb": 25, "manualScroll": 3, "pills": 3, "reputation": 90, "possibleManualDropIds": ["act_cloud_pierce", "act_golden_bell"], "possibleEquipmentDropIds": ["eq_blood_fang", "eq_xuan_armor"] },
         "enemyTeam": {
           "id": "crisis_wave_2",
           "name": "赤血護法隊",
@@ -345,7 +345,7 @@
         "title": "最終波：赤血教主親征",
         "recommendedPower": 8400,
         "isLethal": true,
-        "reward": { "silver": 1000, "ore": 40, "herb": 40, "manualScroll": 5, "pills": 5, "reputation": 150, "possibleManualDropIds": [] },
+        "reward": { "silver": 1000, "ore": 40, "herb": 40, "manualScroll": 5, "pills": 5, "reputation": 150, "possibleManualDropIds": ["act_taiji_sword", "act_plague_rain"], "possibleEquipmentDropIds": [] },
         "enemyTeam": {
           "id": "crisis_wave_3",
           "name": "赤血教主總壇軍",

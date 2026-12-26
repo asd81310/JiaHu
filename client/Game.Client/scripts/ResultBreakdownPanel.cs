@@ -17,6 +17,8 @@ public partial class ResultBreakdownPanel : ColorRect
     private HFlowContainer _spoilsFlow = null!;
     private PanelContainer _manualBannerPanel = null!;
     private Label _manualBannerLabel = null!;
+    private PanelContainer _gearBannerPanel = null!;
+    private Label _gearBannerLabel = null!;
     private Label _campaignSummaryLabel = null!;
     private PanelContainer _coachingPanel = null!;
     private Label _mvpLabel = null!;
@@ -85,12 +87,20 @@ public partial class ResultBreakdownPanel : ColorRect
         root.AddChild(_spoilsFlow);
 
         _manualBannerPanel = new PanelContainer { Visible = false };
-        _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 2, 8, 10));
+        _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 2, 6, 8));
         _manualBannerLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _manualBannerLabel.AddThemeFontSizeOverride("font_size", 15);
+        _manualBannerLabel.AddThemeFontSizeOverride("font_size", 14);
         _manualBannerLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         _manualBannerPanel.AddChild(_manualBannerLabel);
         root.AddChild(_manualBannerPanel);
+
+        _gearBannerPanel = new PanelContainer { Visible = false };
+        _gearBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.PlayerAccent, 2, 6, 8));
+        _gearBannerLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _gearBannerLabel.AddThemeFontSizeOverride("font_size", 14);
+        _gearBannerLabel.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
+        _gearBannerPanel.AddChild(_gearBannerLabel);
+        root.AddChild(_gearBannerPanel);
 
         _campaignSummaryLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         _campaignSummaryLabel.AddThemeFontSizeOverride("font_size", 14);
@@ -222,6 +232,7 @@ public partial class ResultBreakdownPanel : ColorRect
         ClearChildren(_spoilsFlow);
         _spoilsFlow.Visible = false;
         _manualBannerPanel.Visible = false;
+        _gearBannerPanel.Visible = false;
 
         var summaryLines = campaignSummary ?? campaignOutcome?.SummaryLines;
         if (campaignOutcome is not null && campaignOutcome.Victory)
@@ -270,14 +281,32 @@ public partial class ResultBreakdownPanel : ColorRect
                 var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(tier);
                 var tierColor = Color.FromHtml(DiscipleProgressionService.GetMartialTierColorHex(tier));
                 var manualName = campaignOutcome.UnlockedManualName ?? campaignOutcome.UnlockedManualId;
-                _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, tierColor, 2, 8, 10));
+                _manualBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, tierColor, 2, 6, 8));
                 _manualBannerLabel.Text = $"繳獲秘籍！[{tierLabel}] 《{manualName}》已收錄藏經閣";
                 _manualBannerLabel.AddThemeColorOverride("font_color", tierColor);
                 _manualBannerPanel.Visible = true;
             }
 
+            if (!string.IsNullOrEmpty(campaignOutcome.DroppedEquipmentName))
+            {
+                var rarity = campaignOutcome.DroppedEquipmentRarity ?? ItemRarity.Common;
+                var rarityLabel = DiscipleProgressionService.GetItemRarityDisplayName(rarity);
+                var rarityColor = Color.FromHtml(DiscipleProgressionService.GetItemRarityColorHex(rarity));
+                var affixSuffix = !string.IsNullOrWhiteSpace(campaignOutcome.DroppedEquipmentAffixSummary)
+                    ? $"  ·  {campaignOutcome.DroppedEquipmentAffixSummary}"
+                    : "";
+                _gearBannerPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, rarityColor, 2, 6, 8));
+                _gearBannerLabel.Text = $"繳獲裝備！[{rarityLabel}] 《{campaignOutcome.DroppedEquipmentName}》{affixSuffix}";
+                _gearBannerLabel.AddThemeColorOverride("font_color", rarityColor);
+                _gearBannerPanel.Visible = true;
+            }
+
             var nonLootLines = summaryLines?
-                .Where(line => !line.StartsWith("獲得戰利品：") && !line.StartsWith("意外繳獲"))
+                .Where(line =>
+                    !line.StartsWith("獲得戰利品：")
+                    && !line.StartsWith("意外繳獲")
+                    && !line.StartsWith("繳獲戰利品裝備：")
+                    && !line.StartsWith("原定秘籍已收錄"))
                 .ToList();
             if (nonLootLines is { Count: > 0 })
             {

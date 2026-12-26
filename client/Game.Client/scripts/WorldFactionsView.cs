@@ -247,8 +247,8 @@ public partial class WorldFactionsView : Control
             diffLbl.AddThemeColorOverride("font_color", diffColor);
             topRow.AddChild(diffLbl);
 
-            var dropName = _engine.GetNextUnownedMissionDropName(_state, m);
-            var dropLine = dropName is not null ? $"  |  可能繳獲：《{dropName}》" : "";
+            var dropPreview = _engine.GetMissionDropPreviewText(_state, m);
+            var dropLine = dropPreview is not null ? $"  |  {dropPreview}" : "";
             var lethalNote = m.IsLethal ? "（戰勝重創該派）" : "";
             var winDeltaStr = m.VictoryRelationDelta > 0 ? $"+{m.VictoryRelationDelta}" : m.VictoryRelationDelta.ToString();
             var loseDeltaStr = m.DefeatRelationDelta > 0 ? $"+{m.DefeatRelationDelta}" : m.DefeatRelationDelta.ToString();

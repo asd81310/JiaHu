@@ -99,6 +99,7 @@ public sealed class CampaignEngine(
     {
         _equipmentExpansion = expansion;
         progService.AttachEquipmentExpansion(expansion);
+        battleAdapter.AttachEquipmentExpansion(expansion);
     }
 
     public void AttachConstructionCatalog(ConstructionCatalog catalog)
@@ -1659,7 +1660,7 @@ public sealed class CampaignEngine(
         if (workLv < 2 && state.Sect.Tier < SectTier.SecondRate)
             return CampaignActionResult.Fail("需將工坊升至 Lv.2 或門派達【二流門派】方可鍛造傳世神兵。");
 
-        var (silverCost, oreCost) = GetEquipmentCraftCost(def.Rarity);
+        var (silverCost, oreCost) = GetEquipmentCraftCost(state, def.Rarity);
         if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"鍛造傳世神兵資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
 
@@ -2041,6 +2042,73 @@ public sealed class CampaignEngine(
         return null;
     }
 
+    public string? GetMissionDropPreviewText(GameState state, MissionOfferState offer)
+    {
+        var parts = new List<string>();
+        if (offer.Reward.PossibleManualDropIds.Count > 0)
+        {
+            var nextUnownedId = offer.Reward.PossibleManualDropIds
+                .FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+            if (nextUnownedId is not null && progService.TryGetSkillInfo(nextUnownedId, out var mName, out _))
+            {
+                progService.TryGetSkillTier(nextUnownedId, out var mTier);
+                var tierLabel = DiscipleProgressionService.GetMartialTierDisplayName(mTier);
+                parts.Add($"[{tierLabel}]《{mName}》");
+            }
+            else if (offer.Reward.PossibleManualDropIds.All(id => state.Sect.UnlockedManualIds.Contains(id)))
+            {
+                parts.Add("[已收錄→殘卷+1]");
+            }
+        }
+
+        if (offer.Reward.PossibleEquipmentDropIds.Count > 0)
+        {
+            var eqDefs = offer.Reward.PossibleEquipmentDropIds
+                .Select(id => progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == id))
+                .Where(e => e is not null)
+                .Cast<EquipmentDef>()
+                .ToList();
+            if (eqDefs.Count > 0)
+            {
+                var minRarity = eqDefs.Min(e => e.Rarity);
+                var maxRarity = eqDefs.Max(e => e.Rarity);
+                // Account for affix upgrade on Common/Fine/Rare drops
+                if (_equipmentExpansion is not null && _equipmentExpansion.Affixes.Count > 0)
+                {
+                    if (offer.IsLethal || offer.RecommendedPower >= 5200)
+                    {
+                        if (maxRarity < ItemRarity.Rare) maxRarity = ItemRarity.Rare;
+                        if (minRarity == ItemRarity.Common) minRarity = ItemRarity.Rare;
+                    }
+                    else
+                    {
+                        if (minRarity == ItemRarity.Common) minRarity = ItemRarity.Fine;
+                        if (maxRarity < minRarity) maxRarity = minRarity;
+                    }
+                }
+                var minLabel = DiscipleProgressionService.GetItemRarityDisplayName(minRarity);
+                var maxLabel = DiscipleProgressionService.GetItemRarityDisplayName(maxRarity);
+                var rarityRange = minRarity == maxRarity ? minLabel : $"{minLabel}～{maxLabel}";
+                parts.Add($"裝備掉落（{rarityRange}）");
+            }
+        }
+
+        return parts.Count > 0 ? $"可能繳獲：{string.Join(" / ", parts)}" : null;
+    }
+
+    public (int Basic, int Advanced, int Master) GetLockedManualCountsByTier(GameState state)
+    {
+        var locked = battleCatalog.ActiveSkills.Select(x => (x.Id, x.Tier))
+            .Concat(battleCatalog.InternalArts.Select(x => (x.Id, x.Tier)))
+            .Concat(battleCatalog.PassiveRules.Select(x => (x.Id, x.Tier)))
+            .Where(x => !state.Sect.UnlockedManualIds.Contains(x.Id))
+            .ToList();
+        return (
+            locked.Count(x => x.Tier == MartialTier.Basic),
+            locked.Count(x => x.Tier == MartialTier.Advanced),
+            locked.Count(x => x.Tier == MartialTier.Master));
+    }
+
     public FactionManualExchangeStatus GetFactionManualExchangeStatus(GameState state, string factionId)
     {
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
@@ -2151,7 +2219,7 @@ public sealed class CampaignEngine(
         var seed = seedOverride ?? (state.CampaignSeed + state.Clock.Year * 100 + state.Clock.Month * 10 + state.Clock.Decade);
         var setup = battleAdapter.CompileSetup(state, picks, playerFormationId, offer.EnemyTeam, seed);
         var result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta);
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta, offer.RecommendedPower);
         offer.Completed = true;
         state.World.CompletedMissionsCount++;
         UpdateSectTier(state);
@@ -2166,7 +2234,7 @@ public sealed class CampaignEngine(
         IReadOnlyList<BattleSlotPick> picks,
         BattleResult result)
     {
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(result.Seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta);
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(result.Seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta, offer.RecommendedPower);
         offer.Completed = true;
         state.World.CompletedMissionsCount++;
         UpdateSectTier(state);
@@ -2345,7 +2413,7 @@ public sealed class CampaignEngine(
             result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
         }
 
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, "fac_crimson_alliance", waveDef.IsLethal, new Random(seed));
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, "fac_crimson_alliance", waveDef.IsLethal, new Random(seed), recommendedPower: waveDef.RecommendedPower);
         if (outcome.Victory)
         {
             if (crisis.CurrentWave >= crisis.MaxWaves)
