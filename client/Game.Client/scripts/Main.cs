@@ -64,6 +64,7 @@ public partial class Main : Control
     private ResultBreakdownPanel _resultPanel = null!;
 
     private Control _battleModeRoot = null!;
+    private PanelContainer _battleToolbarPanel = null!;
     private SectDashboardView _sectView = null!;
     private DiscipleCultivationView _cultivationView = null!;
     private WorldFactionsView _worldView = null!;
@@ -88,6 +89,95 @@ public partial class Main : Control
         LoadPreset(_catalog.PlayerPresets[0]);
         RefreshPrepView();
         SwitchTab(0);
+
+        foreach (var arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg.StartsWith("--visual-qa=", StringComparison.OrdinalIgnoreCase))
+            {
+                var outDir = arg["--visual-qa=".Length..].Trim('"');
+                _ = RunVisualQaAsync(outDir);
+                break;
+            }
+        }
+    }
+
+    private async Task RunVisualQaAsync(string outDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(outDir);
+
+            // 1. Sect Dashboard initial
+            SwitchTab(0);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "01_sect_dashboard.png"));
+
+            // Mutate campaign state cleanly
+            _campaignEngine.UpgradeHall(_gameState, "CommerceHall");
+            _campaignEngine.AdvanceDecade(_gameState);
+            RefreshCampaignStateAcrossViews();
+
+            // 2. Disciple Cultivation after cultivating + training + equipping
+            SwitchTab(1);
+            var d0 = _gameState.Disciples[0];
+            _progService.CultivateRealm(_gameState, d0.Id, 120);
+            _progService.TrainSkill(_gameState, d0.Id, d0.Loadout.ActiveSkillId, 140);
+            var blade = _gameState.Sect.InventoryItems.FirstOrDefault(i => i.EquipmentDefId == "eq_blood_fang");
+            if (blade is not null) _progService.EquipItem(_gameState, d0.Id, blade.InstanceId);
+            _cultivationView.AppendExternalLog("Visual QA 已執行修煉、演練與裝備穿戴。");
+            RefreshCampaignStateAcrossViews();
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "02_disciple_cultivation.png"));
+
+            // 3. World Factions & Mission Board
+            SwitchTab(2);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "03_world_factions.png"));
+
+            // 4. Live Battle on Mission 0 (advance into mid-combat with floating text + active log)
+            StartCampaignMissionBattle(_gameState.World.MissionOffers[0]);
+            _speedMultiplier = 3.0;
+            for (var i = 0; i < 15; i++)
+            {
+                if (_sim is not null && !_sim.IsEnded)
+                {
+                    var evts = _sim.StepTick();
+                    ApplyBattleEvents(evts, animate: true);
+                }
+            }
+            RefreshBattleHud();
+            await WaitFramesAsync(12);
+            SaveScreenshot(Path.Combine(outDir, "04_battle_live.png"));
+
+            // 5. Post-battle breakdown panel
+            SkipBattleToEnd();
+            await WaitFramesAsync(10);
+            SaveScreenshot(Path.Combine(outDir, "05_result_breakdown.png"));
+
+            GD.Print($"Visual QA completed: 5 screenshots saved to {outDir}");
+            GetTree().Quit(0);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"Visual QA failed: {ex}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private async Task WaitFramesAsync(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private void SaveScreenshot(string path)
+    {
+        var img = GetViewport().GetTexture().GetImage();
+        var err = img.SavePng(path);
+        GD.Print($"QA screenshot: {path} ({img.GetWidth()}x{img.GetHeight()}, err={err})");
     }
 
     public override void _Process(double delta)
@@ -171,7 +261,7 @@ public partial class Main : Control
         margin.AddChild(outer);
         AddChild(margin);
 
-        // Top Bar
+        // Global Nav Bar (clean across all 4 tabs)
         var topPanel = new PanelContainer();
         outer.AddChild(topPanel);
         var topBar = new HBoxContainer();
@@ -183,26 +273,41 @@ public partial class Main : Control
         title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topBar.AddChild(title);
 
-        var tabSectBtn = ThemeHelper.CreateAccentButton("1. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
+        var tabSectBtn = ThemeHelper.CreateAccentButton("1. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 14);
         tabSectBtn.Pressed += () => SwitchTab(0);
         topBar.AddChild(tabSectBtn);
 
-        var tabCultBtn = ThemeHelper.CreateAccentButton("2. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
+        var tabCultBtn = ThemeHelper.CreateAccentButton("2. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
         tabCultBtn.Pressed += () => SwitchTab(1);
         topBar.AddChild(tabCultBtn);
 
-        var tabWorldBtn = ThemeHelper.CreateAccentButton("3. 江湖委託", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
+        var tabWorldBtn = ThemeHelper.CreateAccentButton("3. 江湖委託", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 14);
         tabWorldBtn.Pressed += () => SwitchTab(2);
         topBar.AddChild(tabWorldBtn);
 
-        var tabBattleBtn = ThemeHelper.CreateAccentButton("4. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 13);
+        var tabBattleBtn = ThemeHelper.CreateAccentButton("4. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 14);
         tabBattleBtn.Pressed += () => SwitchTab(3);
         topBar.AddChild(tabBattleBtn);
 
-        _campaignHeaderLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        topBar.AddChild(new VSeparator());
+
+        _campaignHeaderLabel = new Label
+        {
+            Text = "",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         _campaignHeaderLabel.AddThemeFontSizeOverride("font_size", 13);
-        _campaignHeaderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
-        outer.AddChild(_campaignHeaderLabel);
+        _campaignHeaderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
+        topBar.AddChild(_campaignHeaderLabel);
+
+        // Battle-only Sub-Toolbar (hidden on tabs 0-2)
+        _battleToolbarPanel = new PanelContainer();
+        outer.AddChild(_battleToolbarPanel);
+        var battleBar = new HBoxContainer();
+        battleBar.AddThemeConstantOverride("separation", 10);
+        _battleToolbarPanel.AddChild(battleBar);
 
         _stageOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
         foreach (var st in _catalog.Stages) _stageOption.AddItem(st.Name);
@@ -213,7 +318,7 @@ public partial class Main : Control
             _selectedSlot = null;
             RefreshPrepView();
         };
-        topBar.AddChild(_stageOption);
+        battleBar.AddChild(_stageOption);
 
         _formationOption = new OptionButton { CustomMinimumSize = new Vector2(150, 0) };
         foreach (var f in _catalog.Formations) _formationOption.AddItem(f.Name);
@@ -223,7 +328,7 @@ public partial class Main : Control
             _playerFormationId = _catalog.Formations[(int)idx].Id;
             UpdateFormationDesc();
         };
-        topBar.AddChild(_formationOption);
+        battleBar.AddChild(_formationOption);
 
         foreach (var preset in _catalog.PlayerPresets)
         {
@@ -235,16 +340,14 @@ public partial class Main : Control
                 LoadPreset(captured);
                 RefreshPrepView();
             };
-            topBar.AddChild(btn);
+            battleBar.AddChild(btn);
         }
 
-        var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        topBar.AddChild(spacer);
+        battleBar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        var seedLbl = new Label { Text = "種子:" };
-        topBar.AddChild(seedLbl);
+        battleBar.AddChild(new Label { Text = "種子:" });
         _seedInput = new LineEdit { Text = _seed.ToString(), CustomMinimumSize = new Vector2(84, 0) };
-        topBar.AddChild(_seedInput);
+        battleBar.AddChild(_seedInput);
 
         var randSeedBtn = new Button { Text = "隨機" };
         randSeedBtn.Pressed += () =>
@@ -252,16 +355,16 @@ public partial class Main : Control
             _seed = Random.Shared.Next(100, 99999);
             _seedInput.Text = _seed.ToString();
         };
-        topBar.AddChild(randSeedBtn);
+        battleBar.AddChild(randSeedBtn);
 
-        _startStopBtn = ThemeHelper.CreateAccentButton("開始演武", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 18);
-        _startStopBtn.CustomMinimumSize = new Vector2(140, 0);
+        _startStopBtn = ThemeHelper.CreateAccentButton("開始演武", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 16);
+        _startStopBtn.CustomMinimumSize = new Vector2(130, 0);
         _startStopBtn.Pressed += () =>
         {
             if (_inBattle) ExitBattleToPrep();
             else StartBattle();
         };
-        topBar.AddChild(_startStopBtn);
+        battleBar.AddChild(_startStopBtn);
 
         _formationDescLabel = new Label { Text = "" };
         _formationDescLabel.AddThemeFontSizeOverride("font_size", 13);
@@ -447,6 +550,7 @@ public partial class Main : Control
         _cultivationView.Visible = tabIndex == 1;
         _worldView.Visible = tabIndex == 2;
         _battleModeRoot.Visible = tabIndex == 3;
+        _battleToolbarPanel.Visible = tabIndex == 3;
         _formationDescLabel.Visible = tabIndex == 3;
 
         if (tabIndex == 0) _sectView.RefreshAll();
@@ -554,6 +658,11 @@ public partial class Main : Control
         _combatLog.Clear();
         _combatLog.AppendText($"[color=#E6B85C]演武開始！【{label}】（種子 {setup.Seed}）[/color]\n");
         _resultPanel.Visible = false;
+        var pForm = _catalog.GetFormation(setup.PlayerFormationId);
+        var eForm = _catalog.GetFormation(setup.EnemyFormationId);
+        _formationDescLabel.Text =
+            $"目前戰役：【{label}】  |  我方陣法【{pForm.Name}】：{pForm.Description}  |  敵方陣法【{eForm.Name}】";
+
         _selectedSlot = null;
         RefreshCardSelections();
 

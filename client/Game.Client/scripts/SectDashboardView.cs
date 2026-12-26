@@ -40,7 +40,8 @@ public partial class SectDashboardView : Control
         _craftOption.Clear();
         foreach (var eq in progCatalog.EquipmentDefs)
         {
-            _craftOption.AddItem($"{eq.Name} ({eq.Slot})");
+            var slotLabel = eq.Slot == EquipmentSlot.Weapon ? "兵器" : "護甲";
+            _craftOption.AddItem($"{eq.Name} ({slotLabel})");
         }
 
         RefreshAll();

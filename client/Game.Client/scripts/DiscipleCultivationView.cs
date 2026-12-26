@@ -252,10 +252,10 @@ public partial class DiscipleCultivationView : Control
         libTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         rightVBox.AddChild(libTitle);
 
-        var libScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 140) };
+        var libScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 195), SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 0.85f };
         rightVBox.AddChild(libScroll);
         _libraryList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _libraryList.AddThemeConstantOverride("separation", 4);
+        _libraryList.AddThemeConstantOverride("separation", 6);
         libScroll.AddChild(_libraryList);
 
         _logLabel = new RichTextLabel
@@ -474,16 +474,19 @@ public partial class DiscipleCultivationView : Control
         {
             _service.TryGetSkillInfo(manualId, out var sName, out var slot);
             var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 8);
             var lbl = new Label
             {
                 Text = $"[{DiscipleProgressionService.GetSlotDisplayName(slot)}] {sName}",
                 SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
             row.AddChild(lbl);
-            var learnBtn = new Button { Text = "修習" };
+            var learnBtn = new Button { Text = "修習", CustomMinimumSize = new Vector2(68, 0) };
             var mid = manualId;
             learnBtn.Pressed += () => ExecuteAction(_service.LearnSkill(_state, _selectedDiscipleId, mid));
             row.AddChild(learnBtn);
+            var spacer = new Control { CustomMinimumSize = new Vector2(10, 0) };
+            row.AddChild(spacer);
             _libraryList.AddChild(row);
         }
     }
