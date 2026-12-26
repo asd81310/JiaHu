@@ -185,4 +185,49 @@ public class CoreLoopPolishTests
         obj7.StepId.Should().Be("crisis_or_third_rate");
         obj7.StepNumber.Should().Be(7);
     }
+
+    [Fact]
+    public void ExchangeManualWithFaction_ShouldRequireRelationAndUnlockStyleSpecificManual()
+    {
+        var (engine, _, _, state, _) = CreateFixture();
+        state.Sect.Resources.Silver = 800;
+        state.Sect.Resources.Ore = 40;
+        engine.BuildStructureOnTile(state, 3, 2, "LibraryHall").Success.Should().BeTrue();
+
+        // Tang Clan starts at relation 0 -> should fail
+        engine.ExchangeManualWithFaction(state, "fac_tang_clan").Success.Should().BeFalse();
+
+        // Gift twice (0 -> 18 -> 36) then exchange
+        engine.GiftFaction(state, "fac_tang_clan").Success.Should().BeTrue();
+        engine.GiftFaction(state, "fac_tang_clan").Success.Should().BeTrue();
+        var manualsBefore = state.Sect.UnlockedManualIds.Count;
+        var res = engine.ExchangeManualWithFaction(state, "fac_tang_clan");
+        res.Success.Should().BeTrue();
+        state.Sect.UnlockedManualIds.Count.Should().Be(manualsBefore + 1);
+        state.Sect.UnlockedManualIds.Should().Contain(id => id.Contains("venom"));
+    }
+
+    [Fact]
+    public void NewArchetypeMissions_ShouldAllCompileAndSimulateCleanly()
+    {
+        var battleCat = TestCatalogFixture.Load();
+        var progCat = ProgressionCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice01_progression.json"), battleCat);
+        var worldCat = WorldCatalogLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "data", "slice02_04_world.json"), battleCat, progCat);
+        var progSvc = new DiscipleProgressionService(battleCat, progCat);
+        var adapter = new BattleAdapter(battleCat, progCat, progSvc);
+        var engine = new CampaignEngine(battleCat, progCat, worldCat, progSvc, adapter);
+        var state = engine.CreateNewCampaign(20261226);
+
+        worldCat.MissionTemplates.Should().HaveCountGreaterThanOrEqualTo(9);
+        var picks = state.Disciples.Take(5)
+            .Select((d, i) => new BattleSlotPick(d.Id, i < 2 ? 0 : 1, i < 2 ? i : i - 2))
+            .ToList();
+
+        foreach (var tpl in worldCat.MissionTemplates)
+        {
+            var setup = adapter.CompileSetup(state, picks, battleCat.Formations[0].Id, tpl.EnemyTeam, 2026);
+            var res = new JiaHu.Core.Battle.BattleSimulation(battleCat, setup).RunToCompletion();
+            res.DurationSeconds.Should().BeGreaterThan(0);
+        }
+    }
 }

@@ -353,10 +353,17 @@ public partial class SectDashboardView : Control
             h.AddThemeConstantOverride("separation", 8);
             box.AddChild(h);
 
+            var skillHint = "";
+            if (d.ScheduledActivity == DiscipleActivity.TrainSkill)
+            {
+                var sid = d.ScheduledSkillId ?? d.Loadout.ActiveSkillId;
+                var lv = d.LearnedSkills.GetValueOrDefault(sid)?.Level ?? 1;
+                skillHint = $"\n[演練 Lv.{lv}]";
+            }
             var nameLbl = new Label
             {
-                Text = $"{d.Name}\n{DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}" + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : ""),
-                CustomMinimumSize = new Vector2(110, 0)
+                Text = $"{d.Name}\n{DiscipleProgressionService.GetInjuryDisplayName(d.InjuryStatus)}" + (d.InjuryDecadesLeft > 0 ? $"({d.InjuryDecadesLeft}旬)" : "") + skillHint,
+                CustomMinimumSize = new Vector2(118, 0)
             };
             nameLbl.AddThemeFontSizeOverride("font_size", 13);
             h.AddChild(nameLbl);

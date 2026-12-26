@@ -240,6 +240,119 @@
           "outcome": { "resultText": "全門上下境界修為大進！", "allRealmExpDelta": 75, "reputationDelta": 6 }
         }
       ]
+    },
+    {
+      "id": "qy_tang_courier",
+      "title": "唐門信使受困竹林",
+      "region": "西川竹海邊界",
+      "description": "一名負傷的蜀中唐門信使遭山匪截殺，懷中緊抱一只漆黑機括匣，請求本門施以援手。",
+      "choices": [
+        {
+          "label": "仗義護送回唐門 (-6藥材)",
+          "requirement": {},
+          "outcome": { "resultText": "唐門長老感激不盡，關係大幅升溫並奉上謝禮！", "herbDelta": -6, "silverDelta": 120, "manualScrollDelta": 1, "reputationDelta": 12, "targetFactionId": "fac_tang_clan", "relationDelta": 28 }
+        },
+        {
+          "label": "收取報酬後代為傳信",
+          "requirement": {},
+          "outcome": { "resultText": "信使無奈留下一筆銀兩，雙方算是結下淺交。", "silverDelta": 180, "targetFactionId": "fac_tang_clan", "relationDelta": 10 }
+        }
+      ]
+    },
+    {
+      "id": "qy_iron_monk",
+      "title": "行腳銅僧前來演武",
+      "region": "嵩嶽山道",
+      "description": "一名身負銅棍的嵩山別院僧人路過山門，朗聲道：「聞貴派劍陣漸成，貧僧願以三招護體神功相證！」",
+      "choices": [
+        {
+          "label": "迎戰並以剛猛回應【特質：金剛不壞】",
+          "requirement": { "requiredTraitId": "trt_iron_will" },
+          "outcome": { "resultText": "三招未分勝負，銅僧讚歎本門根基厚實，贈丹結交！", "pillDelta": 1, "allRealmExpDelta": 80, "reputationDelta": 18, "targetFactionId": "fac_shaolin_branch", "relationDelta": 25 }
+        },
+        {
+          "label": "禮貌接待，共論內功心法",
+          "requirement": {},
+          "outcome": { "resultText": "雙方相談甚歡，門下修為略有所得。", "allRealmExpDelta": 50, "reputationDelta": 8, "targetFactionId": "fac_shaolin_branch", "relationDelta": 12 }
+        }
+      ]
+    },
+    {
+      "id": "qy_blood_duelist",
+      "title": "孤峰血衣刀客挑戰",
+      "region": "南疆赤澤古道",
+      "description": "一名雙目赤紅的散修刀客攔路：「誰敢接我一記血煞狂刀，這副玄鐵重鎧便歸誰！」",
+      "choices": [
+        {
+          "label": "狂意相對，正面拼刀【特質：嗜血狂徒】",
+          "requirement": { "requiredTraitId": "trt_blood_frenzy" },
+          "outcome": { "resultText": "雙刀交鳴震落紅葉，刀客豪笑擲下玄鐵重鎧而去！", "grantEquipmentDefId": "eq_xuan_armor", "reputationDelta": 20, "allRealmExpDelta": 40 }
+        },
+        {
+          "label": "設陣群起制伏",
+          "requirement": {},
+          "outcome": { "resultText": "陣法穩穩壓制刀客，獲得其佩刀鍛材與聲望。", "oreDelta": 14, "reputationDelta": 12 }
+        }
+      ]
+    },
+    {
+      "id": "qy_merchant_caravan",
+      "title": "塞外商隊求護過關",
+      "region": "巴蜀驛道",
+      "description": "一支載滿精鐵與銀票的塞外商隊畏懼山賊，願出高價請本門派遣弟子護送前往青城地界。",
+      "choices": [
+        {
+          "label": "慨然應允，親自護送",
+          "requirement": {},
+          "outcome": { "resultText": "平安抵達青城，商隊慷慨給付銀兩與礦材！", "silverDelta": 200, "oreDelta": 10, "reputationDelta": 10, "targetFactionId": "fac_qingcheng", "relationDelta": 16 }
+        },
+        {
+          "label": "趁機談成長期供貨【特質：精打細算】",
+          "requirement": { "requiredTraitId": "trt_merchant" },
+          "outcome": { "resultText": "商隊首領佩服本門手腕，額外奉上大量銀兩與精鐵！", "silverDelta": 280, "oreDelta": 16, "reputationDelta": 12, "targetFactionId": "fac_qingcheng", "relationDelta": 18 }
+        }
+      ]
+    },
+    {
+      "id": "qy_ancient_stele",
+      "title": "絕壁殘碑劍意共鳴",
+      "region": "華陰絕壁",
+      "description": "山間雷雨劈開青苔，露出一面刻有殘缺劍譜的古碑，煞氣凌人，尋常弟子難以直視。",
+      "choices": [
+        {
+          "label": "孤身靜坐參碑【特質：孤傲求敗】",
+          "requirement": { "requiredTraitId": "trt_lone_wolf" },
+          "outcome": { "resultText": "以孤傲戰意共鳴碑中殘靈，全門收穫驚人感悟與殘卷！", "manualScrollDelta": 3, "allRealmExpDelta": 100, "reputationDelta": 16, "targetFactionId": "fac_five_peaks", "relationDelta": 10 }
+        },
+        {
+          "label": "遠距拓印碑文邊角",
+          "requirement": {},
+          "outcome": { "resultText": "小心拓回一卷殘篇，穩妥無傷。", "manualScrollDelta": 1, "allRealmExpDelta": 40 }
+        }
+      ]
+    },
+    {
+      "id": "qy_plague_village",
+      "title": "山下村鎮疫病橫行",
+      "region": "中州青嵐腳下",
+      "description": "秋雨連綿，山下數十戶百姓染上怪熱，村長哭求青嵐山門出手相救。",
+      "choices": [
+        {
+          "label": "開倉施藥救災 (-12藥材)",
+          "requirement": {},
+          "outcome": { "resultText": "疫病迅速受控，百姓立碑頌德，本門聲望大漲！", "herbDelta": -12, "reputationDelta": 28, "targetFactionId": "fac_qingcheng", "relationDelta": 14 }
+        },
+        {
+          "label": "配製解疫湯方【特質：懸壺濟世】",
+          "requirement": { "requiredTraitId": "trt_healer" },
+          "outcome": { "resultText": "妙手回春幾乎未損藥材，四方俠客慕名仰望！", "reputationDelta": 36, "pillDelta": 1, "targetFactionId": "fac_shaolin_branch", "relationDelta": 16 }
+        },
+        {
+          "label": "封山自保，暫不介入",
+          "requirement": {},
+          "outcome": { "resultText": "山門安然無恙，但外間頗有微詞。", "silverDelta": 30, "reputationDelta": -4 }
+        }
+      ]
     }
   ]
 }

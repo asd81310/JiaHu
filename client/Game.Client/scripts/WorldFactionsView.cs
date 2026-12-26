@@ -10,6 +10,7 @@ public partial class WorldFactionsView : Control
     public event Action? StateChanged;
     public event Action<MissionOfferState>? PlayMissionRequested;
     public event Action? PlayCrisisWaveRequested;
+    public event Action<BattleCampaignOutcome>? MissionAutoResolved;
 
     private CampaignEngine _engine = null!;
     private NarrativeCatalog _narrativeCatalog = null!;
@@ -21,6 +22,7 @@ public partial class WorldFactionsView : Control
     private Label _nodeTitleLabel = null!;
     private Label _nodeDescLabel = null!;
     private HBoxContainer _nodeActionsRow = null!;
+    private Label _missionTitleLabel = null!;
     private VBoxContainer _missionList = null!;
     private PanelContainer _crisisBox = null!;
     private Label _crisisLabel = null!;
@@ -134,10 +136,10 @@ public partial class WorldFactionsView : Control
         var mVBox = new VBoxContainer();
         mVBox.AddThemeConstantOverride("separation", 6);
         mPanel.AddChild(mVBox);
-        var mTitle = new Label { Text = "江湖委託板" };
-        mTitle.AddThemeFontSizeOverride("font_size", 16);
-        mTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        mVBox.AddChild(mTitle);
+        _missionTitleLabel = new Label { Text = "江湖委託板" };
+        _missionTitleLabel.AddThemeFontSizeOverride("font_size", 16);
+        _missionTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        mVBox.AddChild(_missionTitleLabel);
         var mScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         mVBox.AddChild(mScroll);
         _missionList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -168,8 +170,8 @@ public partial class WorldFactionsView : Control
             }
             else
             {
-                _crisisLabel.Text = $"終局大劫【{crisis.Name}】尚未爆發（聲望達 200 或第 3 年自動觸發）。圖示：⚔委託 / ★分舵";
-                _crisisTriggerBtn.Visible = true;
+                _crisisLabel.Text = $"戒備進度：聲望 {_state.Sect.Resources.Reputation} / 200（達標或第 3 年將爆發【{crisis.Name}】）  |  圖示：⚔委託 / ★分舵";
+                _crisisTriggerBtn.Visible = _state.Sect.Tier >= SectTier.SecondRate || _state.Sect.Resources.Reputation >= 120;
                 _crisisFightBtn.Visible = false;
             }
         }
@@ -177,11 +179,25 @@ public partial class WorldFactionsView : Control
         _mapCanvas.Bind(_narrativeCatalog, _state, _selectedNodeId);
         RefreshSelectedNodePanel();
 
+        var squadPower = _state.Disciples
+            .Where(d => d.InjuryStatus != InjuryStatus.Dead)
+            .OrderByDescending(d => _progService.ComputeEffectiveStats(d).CombatPowerScore)
+            .Take(5)
+            .Sum(d => _progService.ComputeEffectiveStats(d).CombatPowerScore);
+        _missionTitleLabel.Text = $"江湖委託板（我方主力戰力 {squadPower}）";
+
         // Missions
         ClearChildren(_missionList);
         foreach (var m in _state.World.MissionOffers)
         {
             var isHighlighted = m.FactionId == _selectedNodeId;
+            var facName = _state.World.Factions.FirstOrDefault(f => f.Id == m.FactionId)?.Name ?? "江湖勢力";
+            var diffBadge = squadPower >= m.RecommendedPower * 1.15 ? "[把握十足]"
+                : squadPower >= m.RecommendedPower * 0.85 ? "[勢均力敵]"
+                : "[高危警告]";
+            var diffColor = squadPower >= m.RecommendedPower * 1.15 ? Color.FromHtml("#68D391")
+                : squadPower >= m.RecommendedPower * 0.85 ? ThemeHelper.GoldAccent
+                : ThemeHelper.BleedRed;
             var box = new PanelContainer();
             box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 isHighlighted ? Color.FromHtml("#2B3445") : ThemeHelper.PanelAlt,
@@ -191,17 +207,25 @@ public partial class WorldFactionsView : Control
             v.AddThemeConstantOverride("separation", 4);
             box.AddChild(v);
 
+            var topRow = new HBoxContainer();
+            topRow.AddThemeConstantOverride("separation", 6);
+            v.AddChild(topRow);
             var top = new Label
             {
-                Text = $"{m.Title}" + (m.IsLethal ? "  【生死戰】" : "") + (m.Completed ? "  (已完成)" : "")
+                Text = $"{m.Title}" + (m.IsLethal ? "  【生死戰】" : "") + (m.Completed ? "  (已完成)" : ""),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill
             };
             top.AddThemeFontSizeOverride("font_size", 15);
             top.AddThemeColorOverride("font_color", m.IsLethal ? ThemeHelper.BleedRed : ThemeHelper.GoldAccent);
-            v.AddChild(top);
+            topRow.AddChild(top);
+            var diffLbl = new Label { Text = diffBadge };
+            diffLbl.AddThemeFontSizeOverride("font_size", 12);
+            diffLbl.AddThemeColorOverride("font_color", diffColor);
+            topRow.AddChild(diffLbl);
 
             var desc = new Label
             {
-                Text = $"{m.Description}\n推薦戰力：{m.RecommendedPower} | 獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹",
+                Text = $"勢力：{facName}  |  推薦戰力：{m.RecommendedPower}  |  獎勵：{m.Reward.Silver}銀 / {m.Reward.Reputation}聲望 / {m.Reward.ManualScroll}殘卷 / {m.Reward.Pills}丹\n{m.Description}",
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             desc.AddThemeFontSizeOverride("font_size", 12);
@@ -231,6 +255,7 @@ public partial class WorldFactionsView : Control
                 _feedbackLabel.Text = string.Join(" ", outcome.SummaryLines);
                 RefreshAll();
                 StateChanged?.Invoke();
+                MissionAutoResolved?.Invoke(outcome);
             };
             btns.AddChild(autoBtn);
 
@@ -266,6 +291,18 @@ public partial class WorldFactionsView : Control
             StateChanged?.Invoke();
         };
         _nodeActionsRow.AddChild(giftBtn);
+
+        var exchangeBtn = ThemeHelper.CreateAccentButton("門派換藝 (100銀)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
+        exchangeBtn.Disabled = fac.Relation < 30;
+        exchangeBtn.TooltipText = fac.Relation < 30 ? $"需關係 ≥ 30（目前 {fac.Relation}）" : "消耗 100 銀兩交換該派招牌武學秘籍";
+        exchangeBtn.Pressed += () =>
+        {
+            var r = _engine.ExchangeManualWithFaction(_state, fac.Id);
+            _feedbackLabel.Text = r.Message;
+            RefreshAll();
+            StateChanged?.Invoke();
+        };
+        _nodeActionsRow.AddChild(exchangeBtn);
 
         var brBtn = new Button { Text = hasBranch ? "已有分舵" : "設立分舵 (300銀)", Disabled = hasBranch };
         brBtn.Pressed += () =>

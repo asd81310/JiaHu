@@ -197,6 +197,14 @@ public partial class Main : Control
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "05_world_map.png"));
 
+            // 5b. Qiyu Event Modal Outcome screen
+            var sampleQiyu = _narrativeCatalog.QiyuEvents[0];
+            _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, sampleQiyu);
+            _qiyuModal.ShowOutcome(sampleQiyu.Choices[1].Outcome, CampaignActionResult.Ok(sampleQiyu.Choices[1].Outcome.ResultText));
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "05b_qiyu_result_modal.png"));
+            _qiyuModal.Visible = false;
+
             // 6. Campaign Pre-Fight Deployment
             OpenCampaignMissionPrep(_gameState.World.MissionOffers[0]);
             OnSlotClicked(TeamSide.Player, 0, 0);
@@ -757,6 +765,10 @@ public partial class Main : Control
         _worldView.StateChanged += RefreshCampaignStateAcrossViews;
         _worldView.PlayMissionRequested += OpenCampaignMissionPrep;
         _worldView.PlayCrisisWaveRequested += OpenCrisisWavePrep;
+        _worldView.MissionAutoResolved += outcome =>
+        {
+            _resultPanel.ShowResult(outcome.Result, false, outcome.SummaryLines, isCampaignBattle: true);
+        };
         outer.AddChild(_worldView);
         _worldView.Initialize(_campaignEngine, _narrativeCatalog, _progService, _gameState);
 

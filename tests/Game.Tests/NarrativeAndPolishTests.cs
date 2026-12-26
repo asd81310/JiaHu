@@ -29,7 +29,7 @@ public class NarrativeAndPolishTests
         narrCat.Origins.Should().HaveCount(3);
         narrCat.MapNodes.Should().HaveCount(9);
         narrCat.MapEdges.Should().HaveCount(12);
-        narrCat.QiyuEvents.Should().HaveCount(8);
+        narrCat.QiyuEvents.Should().HaveCountGreaterThanOrEqualTo(14);
     }
 
     [Fact]

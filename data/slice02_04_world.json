@@ -210,6 +210,73 @@
           { "discipleId": "enm_blood_1", "row": 1, "col": 1, "role": "striker", "activeSkillId": "act_cloud_pierce", "internalArtId": "int_pure_yang", "passiveRuleId": "pas_breaker_frenzy" }
         ]
       }
+    },
+    {
+      "id": "mis_tang_ambush",
+      "title": "蜀中唐門 · 竹海暗鏢試探",
+      "description": "唐門弟子布下五毒迷霧陣，專襲後排施毒，考驗防禦與速戰爆發。",
+      "factionId": "fac_tang_clan",
+      "minReputation": 20,
+      "recommendedPower": 5200,
+      "isLethal": false,
+      "reward": { "silver": 340, "ore": 12, "herb": 16, "manualScroll": 2, "pills": 1, "reputation": 40, "possibleManualDropIds": ["act_tang_venom", "pas_venom_burst"] },
+      "enemyTeam": {
+        "id": "mis_team_tang",
+        "name": "唐門暗器隊",
+        "formationId": "frm_venom_mist",
+        "statScale": 1.24,
+        "slots": [
+          { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_toxic_palm", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_spread" },
+          { "discipleId": "enm_iron_3", "row": 1, "col": 0, "role": "assassin", "activeSkillId": "act_tang_venom", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_burst" },
+          { "discipleId": "enm_iron_3", "row": 1, "col": 1, "role": "assassin", "activeSkillId": "act_plague_rain", "internalArtId": "int_venom_classic", "passiveRuleId": "pas_venom_burst" },
+          { "discipleId": "enm_blood_1", "row": 1, "col": 2, "role": "striker", "activeSkillId": "act_tang_venom", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_venom_spread" }
+        ]
+      }
+    },
+    {
+      "id": "mis_shaolin_trial",
+      "title": "嵩山別院 · 羅漢金鐘陣試煉",
+      "description": "嵩山僧眾結成金剛蓮華陣，護盾厚重且反震凌厲，宜以破韌或內傷克制。",
+      "factionId": "fac_shaolin_branch",
+      "minReputation": 40,
+      "recommendedPower": 6200,
+      "isLethal": false,
+      "reward": { "silver": 400, "ore": 18, "herb": 14, "manualScroll": 2, "pills": 2, "reputation": 50, "possibleManualDropIds": ["act_golden_bell", "int_diamond_sutra"] },
+      "enemyTeam": {
+        "id": "mis_team_shaolin",
+        "name": "羅漢護院隊",
+        "formationId": "frm_diamond_lotus",
+        "statScale": 1.30,
+        "slots": [
+          { "discipleId": "enm_iron_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_golden_bell", "internalArtId": "int_diamond_sutra", "passiveRuleId": "pas_shield_slam" },
+          { "discipleId": "enm_iron_2", "row": 0, "col": 1, "role": "vanguard", "activeSkillId": "act_thunder_bell", "internalArtId": "int_diamond_sutra", "passiveRuleId": "pas_bulwark_vow" },
+          { "discipleId": "enm_iron_1", "row": 0, "col": 2, "role": "vanguard", "activeSkillId": "act_heaven_shield", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
+          { "discipleId": "enm_sword_1", "row": 1, "col": 1, "role": "striker", "activeSkillId": "act_taiji_sword", "internalArtId": "int_pure_yang", "passiveRuleId": "pas_shield_slam" }
+        ]
+      }
+    },
+    {
+      "id": "mis_imperial_escort",
+      "title": "錦衣鎮撫司 · 神都封脈校場",
+      "description": "朝廷高手以天罡點穴陣封脈控場並疊加玄冥內傷，極具壓迫感。",
+      "factionId": "fac_imperial_guard",
+      "minReputation": 65,
+      "recommendedPower": 7100,
+      "isLethal": false,
+      "reward": { "silver": 520, "ore": 22, "herb": 16, "manualScroll": 3, "pills": 2, "reputation": 65, "possibleManualDropIds": ["act_finger_seal", "act_cold_palm"] },
+      "enemyTeam": {
+        "id": "mis_team_imperial",
+        "name": "錦衣校尉營",
+        "formationId": "frm_seal_array",
+        "statScale": 1.38,
+        "slots": [
+          { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_finger_seal", "internalArtId": "int_yiyang_classic", "passiveRuleId": "pas_stun_execute" },
+          { "discipleId": "enm_sword_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_cold_palm", "internalArtId": "int_xuanming_sutra", "passiveRuleId": "pas_internal_burst" },
+          { "discipleId": "enm_iron_2", "row": 0, "col": 2, "role": "vanguard", "activeSkillId": "act_finger_seal", "internalArtId": "int_yiyang_classic", "passiveRuleId": "pas_seal_breaker" },
+          { "discipleId": "enm_sword_1", "row": 1, "col": 0, "role": "striker", "activeSkillId": "act_orchid_hand", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_stun_execute" },
+          { "discipleId": "enm_blood_1", "row": 1, "col": 2, "role": "striker", "activeSkillId": "act_soul_finger", "internalArtId": "int_xuanming_sutra", "passiveRuleId": "pas_qi_burn" }
+        ]
+      }
     }
   ],
   "recruitTemplates": [

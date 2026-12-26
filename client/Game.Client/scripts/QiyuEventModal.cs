@@ -108,12 +108,67 @@ public partial class QiyuEventModal : ColorRect
             {
                 if (_engine is null || _narrativeCatalog is null || _state is null || _eventId is null) return;
                 var res = _engine.ResolveQiyuChoice(_state, _narrativeCatalog, _eventId, idx);
-                Visible = false;
-                ChoiceResolved?.Invoke(res);
+                ShowOutcome(choice.Outcome, res);
             };
             _choicesBox.AddChild(btn);
         }
 
         Visible = true;
+    }
+
+    public void ShowOutcome(QiyuChoiceOutcomeDef o, CampaignActionResult res)
+    {
+        _descLabel.Text = res.Message;
+
+        foreach (var child in _choicesBox.GetChildren())
+        {
+            _choicesBox.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var chips = new List<(string Text, Color Color)>();
+        void AddDelta(string label, int val)
+        {
+            if (val == 0) return;
+            chips.Add(($"{label} {(val > 0 ? $"+{val}" : val.ToString())}", val > 0 ? Color.FromHtml("#68D391") : ThemeHelper.BleedRed));
+        }
+
+        AddDelta("銀兩", o.SilverDelta);
+        AddDelta("礦材", o.OreDelta);
+        AddDelta("藥材", o.HerbDelta);
+        AddDelta("殘卷", o.ManualScrollDelta);
+        AddDelta("破境丹", o.PillDelta);
+        AddDelta("聲望", o.ReputationDelta);
+        AddDelta("全體修為", o.AllRealmExpDelta);
+        AddDelta("外交關係", o.RelationDelta);
+        if (o.HealAllDecades > 0) chips.Add(($"全員療傷 -{o.HealAllDecades}旬", ThemeHelper.QiCyan));
+        if (!string.IsNullOrEmpty(o.GrantEquipmentDefId)) chips.Add(("獲贈裝備入庫", ThemeHelper.GoldAccent));
+
+        if (chips.Count > 0)
+        {
+            var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
+            flow.AddThemeConstantOverride("h_separation", 8);
+            flow.AddThemeConstantOverride("v_separation", 8);
+            foreach (var (text, col) in chips)
+            {
+                var pill = new PanelContainer();
+                pill.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, col, 1, 6, 8));
+                var lbl = new Label { Text = text };
+                lbl.AddThemeFontSizeOverride("font_size", 14);
+                lbl.AddThemeColorOverride("font_color", col);
+                pill.AddChild(lbl);
+                flow.AddChild(pill);
+            }
+            _choicesBox.AddChild(flow);
+        }
+
+        var doneBtn = ThemeHelper.CreateAccentButton("收下並繼續", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 15);
+        doneBtn.CustomMinimumSize = new Vector2(0, 44);
+        doneBtn.Pressed += () =>
+        {
+            Visible = false;
+            ChoiceResolved?.Invoke(res);
+        };
+        _choicesBox.AddChild(doneBtn);
     }
 }

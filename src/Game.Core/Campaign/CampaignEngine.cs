@@ -1064,6 +1064,47 @@ public sealed class CampaignEngine(
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId)
+    {
+        if ((state.Sect.Halls.GetValueOrDefault("LibraryHall")?.Level ?? 0) < 1)
+            return CampaignActionResult.Fail("請先於「山門建設」建造【藏經閣】！");
+
+        var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
+        if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
+        if (fac.Relation < 30)
+            return CampaignActionResult.Fail($"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ 30 方可換藝）。");
+
+        const int silverCost = 100;
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"銀兩不足（門派換藝需 {silverCost} 銀兩）。");
+
+        string[] pool = fac.Id switch
+        {
+            "fac_tang_clan" => ["act_tang_venom", "act_plague_rain", "int_venom_classic", "pas_venom_burst", "pas_venom_spread"],
+            "fac_shaolin_branch" => ["act_golden_bell", "act_heaven_shield", "int_diamond_sutra", "pas_shield_slam", "pas_bulwark_vow"],
+            "fac_imperial_guard" => ["act_finger_seal", "act_orchid_hand", "int_yiyang_classic", "pas_stun_execute", "pas_seal_breaker"],
+            "fac_blood_cult" => ["act_cold_palm", "act_soul_finger", "int_xuanming_sutra", "pas_internal_burst", "pas_qi_burn"],
+            "fac_qingcheng" => ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"],
+            "fac_five_peaks" => ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"],
+            "fac_iron_bandits" => ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"],
+            _ => battleCatalog.ActiveSkills.Select(x => x.Id)
+                .Concat(battleCatalog.InternalArts.Select(x => x.Id))
+                .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
+                .ToArray()
+        };
+
+        var manualId = pool.FirstOrDefault(id => !state.Sect.UnlockedManualIds.Contains(id));
+        if (manualId is null)
+            return CampaignActionResult.Fail($"【{fac.Name}】的招牌秘籍本門已悉數收錄！");
+
+        state.Sect.Resources.Silver -= silverCost;
+        state.Sect.UnlockedManualIds.Add(manualId);
+        progService.TryGetSkillInfo(manualId, out var manualName, out _);
+        var msg = $"與【{fac.Name}】交流換藝，獲得招牌秘籍《{manualName}》並收錄藏經閣！";
+        AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
     public CampaignActionResult EstablishBranch(GameState state, string factionId)
     {
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
