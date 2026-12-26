@@ -22,10 +22,12 @@ public partial class SectDashboardView : Control
     private RichTextLabel _chronicleLog = null!;
     private OptionButton _craftOption = null!;
     private OptionButton _legendaryOption = null!;
+    private OptionButton _invItemOption = null!;
     private OptionButton _fusionDiscOption = null!;
     private LineEdit _fusionNameInput = null!;
     private readonly List<string> _craftDefIds = [];
     private readonly List<string> _legendaryDefIds = [];
+    private readonly List<string> _invItemIds = [];
     private Label _statusBanner = null!;
     private Button _advanceBtn = null!;
 
@@ -144,10 +146,16 @@ public partial class SectDashboardView : Control
         var schVBox = new VBoxContainer();
         schVBox.AddThemeConstantOverride("separation", 6);
         schPanel.AddChild(schVBox);
-        var schTitle = new Label { Text = "弟子本旬排程" };
+        var schHeaderRow = new HBoxContainer();
+        schHeaderRow.AddThemeConstantOverride("separation", 8);
+        schVBox.AddChild(schHeaderRow);
+        var schTitle = new Label { Text = "弟子本旬排程", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         schTitle.AddThemeFontSizeOverride("font_size", 16);
         schTitle.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
-        schVBox.AddChild(schTitle);
+        schHeaderRow.AddChild(schTitle);
+        var smartBtn = ThemeHelper.CreateAccentButton("一鍵智慧排程", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 12);
+        smartBtn.Pressed += () => Notify(_engine.ApplySmartSchedule(_state));
+        schHeaderRow.AddChild(smartBtn);
         var schScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         schVBox.AddChild(schScroll);
         _scheduleList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -204,6 +212,26 @@ public partial class SectDashboardView : Control
         scrollBtn.Pressed += () => Notify(_engine.UnlockManualFromScrolls(_state));
         utilRow.AddChild(scrollBtn);
 
+        var invRow = new HBoxContainer();
+        invRow.AddThemeConstantOverride("separation", 6);
+        rVBox.AddChild(invRow);
+        _invItemOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        invRow.AddChild(_invItemOption);
+        var enhBtn = new Button { Text = "強化(6礦+90銀)" };
+        enhBtn.Pressed += () =>
+        {
+            if (_invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count)
+                Notify(_engine.EnhanceEquipment(_state, _invItemIds[_invItemOption.Selected]));
+        };
+        invRow.AddChild(enhBtn);
+        var refBtn = new Button { Text = "洗詞條(8礦+110銀)" };
+        refBtn.Pressed += () =>
+        {
+            if (_invItemOption.Selected >= 0 && _invItemOption.Selected < _invItemIds.Count)
+                Notify(_engine.ReforgeEquipmentAffixes(_state, _invItemIds[_invItemOption.Selected]));
+        };
+        invRow.AddChild(refBtn);
+
         // Slice 7: Level-5 Custom Skill Fusion Panel
         var fuseBox = new PanelContainer();
         fuseBox.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.GoldAccent, 1, 6, 8));
@@ -252,6 +280,12 @@ public partial class SectDashboardView : Control
     {
         if (_state is null) return;
         _advanceBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
+
+        var yp = _engine.PreviewNextDecadeYield(_state);
+        var monthNote = yp.IsMonthEndNext
+            ? $"  |  月結俸祿-{yp.MonthlySalaryIfEnd} / 分舵+{yp.MonthlyBranchSilverIfEnd}銀+{yp.MonthlyBranchRepIfEnd}望" + (yp.MonthlySynergyRepIfEnd > 0 ? $" / 風水+{yp.MonthlySynergyRepIfEnd}望" : "")
+            : "";
+        _statusBanner.Text = $"下旬預估：銀+{yp.SilverGain} / 礦+{yp.OreGain} / 藥+{yp.HerbGain}" + (yp.ActiveSynergyCount > 0 ? $"（含{yp.ActiveSynergyCount}條風水）" : "") + monthNote;
 
         // Halls
         ClearChildren(_hallsList);
@@ -342,6 +376,18 @@ public partial class SectDashboardView : Control
             h.AddChild(actOpt);
 
             _scheduleList.AddChild(box);
+        }
+
+        // Inventory items for Enhance / Reforge
+        _invItemOption.Clear();
+        _invItemIds.Clear();
+        foreach (var item in _state.Sect.InventoryItems)
+        {
+            var def = _progCatalog.EquipmentDefs.FirstOrDefault(e => e.Id == item.EquipmentDefId);
+            var enh = item.EnhanceLevel > 0 ? $" +{item.EnhanceLevel}" : "";
+            var label = item.CustomName is not null ? $"{item.CustomName}{enh}" : $"{def?.Name ?? item.EquipmentDefId}{enh}";
+            _invItemOption.AddItem(label);
+            _invItemIds.Add(item.InstanceId);
         }
 
         // Recruits

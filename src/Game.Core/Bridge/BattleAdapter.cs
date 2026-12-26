@@ -1,3 +1,4 @@
+using JiaHu.Core.Battle;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -28,6 +29,15 @@ public sealed record BattleCampaignOutcome(
     int ReputationGained,
     string? UnlockedManualId,
     IReadOnlyList<string> InjuredDiscipleSummaries);
+
+public sealed record BattleForecastReport(
+    int PlayerPower,
+    int EnemyPower,
+    int SimulatedWins,
+    int SimulatedTotal,
+    double WinRatePercent,
+    string VerdictLabel,
+    IReadOnlyList<string> EnemyThreatHints);
 
 public sealed class BattleAdapter(
     GameCatalog battleCatalog,
@@ -102,6 +112,79 @@ public sealed class BattleAdapter(
             EnemySlots = enemyTeam.Slots.Select(s => s.Clone()).ToList(),
             CustomPlayerUnits = customUnits
         };
+    }
+
+    public BattleForecastReport ForecastBattle(
+        GameState state,
+        IReadOnlyList<BattleSlotPick> picks,
+        string playerFormationId,
+        TeamPresetDef enemyTeam,
+        int baseSeed,
+        int samples = 5)
+    {
+        var totalSamples = Math.Max(1, samples);
+        var playerPower = 0;
+        foreach (var pick in picks)
+        {
+            var disc = state.Disciples.FirstOrDefault(d => d.Id == pick.DiscipleId);
+            if (disc is not null && disc.InjuryStatus != InjuryStatus.Dead)
+            {
+                playerPower += progService.ComputeEffectiveStats(disc).CombatPowerScore;
+            }
+        }
+
+        var enemyPower = 0;
+        var hints = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var slot in enemyTeam.Slots)
+        {
+            var ed = battleCatalog.GetDisciple(slot.DiscipleId);
+            var act = battleCatalog.GetActiveSkill(slot.ActiveSkillId);
+            var art = battleCatalog.GetInternalArt(slot.InternalArtId);
+            var pas = battleCatalog.GetPassiveRule(slot.PassiveRuleId);
+            enemyPower += (int)Math.Round(
+                (ed.MaxHp + art.HpBonus) * 0.25
+                + (ed.Atk + art.AtkBonus) * 4.0
+                + (ed.Def + art.DefBonus) * 2.5
+                + (ed.Speed + art.SpeedBonus) * 2.0
+                + ed.MaxGuard * 0.5);
+
+            var allTags = act.Tags.Concat(art.Tags).Concat(pas.Tags).ToList();
+            if (act.IsAoE) hints.Add("群攻");
+            if (allTags.Contains(CombatTag.Bleed)) hints.Add("流血");
+            if (allTags.Contains(CombatTag.Poison)) hints.Add("劇毒");
+            if (allTags.Contains(CombatTag.Stun)) hints.Add("點穴");
+            if (allTags.Contains(CombatTag.InternalInjury)) hints.Add("內傷");
+            if (allTags.Contains(CombatTag.Shield)) hints.Add("護盾");
+            if (allTags.Contains(CombatTag.GuardBreak)) hints.Add("破韌");
+            if (allTags.Contains(CombatTag.Counter)) hints.Add("反擊");
+        }
+
+        var wins = 0;
+        for (var i = 0; i < totalSamples; i++)
+        {
+            var setup = CompileSetup(state, picks, playerFormationId, enemyTeam, baseSeed + i * 17);
+            var res = new BattleSimulation(battleCatalog, setup).RunToCompletion();
+            if (res.Winner == TeamSide.Player) wins++;
+        }
+
+        var winRate = Math.Round((double)wins / totalSamples * 100.0, 0);
+        var verdict = winRate switch
+        {
+            >= 80 => "穩操勝券",
+            >= 60 => "略佔上風",
+            >= 40 => "勢均力敵",
+            >= 20 => "凶多吉少",
+            _ => "兇險莫測"
+        };
+
+        return new BattleForecastReport(
+            playerPower,
+            enemyPower,
+            wins,
+            totalSamples,
+            winRate,
+            verdict,
+            hints.Take(4).ToList());
     }
 
     public BattleCampaignOutcome ApplyOutcome(

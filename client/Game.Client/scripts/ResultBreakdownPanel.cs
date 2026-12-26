@@ -7,6 +7,7 @@ public partial class ResultBreakdownPanel : ColorRect
 {
     public event Action? RematchRequested;
     public event Action? NextStageRequested;
+    public event Action? ReturnToWorldRequested;
 
     private Label _headlineLabel = null!;
     private Label _metaLabel = null!;
@@ -14,6 +15,7 @@ public partial class ResultBreakdownPanel : ColorRect
     private VBoxContainer _unitRows = null!;
     private VBoxContainer _skillRows = null!;
     private Button _nextBtn = null!;
+    private Button _returnWorldBtn = null!;
 
     public override void _Ready()
     {
@@ -117,15 +119,25 @@ public partial class ResultBreakdownPanel : ColorRect
             NextStageRequested?.Invoke();
         };
         footer.AddChild(_nextBtn);
+
+        _returnWorldBtn = ThemeHelper.CreateAccentButton("返回江湖地圖", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 16);
+        _returnWorldBtn.Visible = false;
+        _returnWorldBtn.Pressed += () =>
+        {
+            Visible = false;
+            ReturnToWorldRequested?.Invoke();
+        };
+        footer.AddChild(_returnWorldBtn);
     }
 
-    public void ShowResult(BattleResult result, bool hasNextStage, IReadOnlyList<string>? campaignSummary = null)
+    public void ShowResult(BattleResult result, bool hasNextStage, IReadOnlyList<string>? campaignSummary = null, bool isCampaignBattle = false)
     {
         var playerWon = result.Winner == TeamSide.Player;
         _headlineLabel.Text = playerWon ? "演武大勝！" : "惜敗退陣";
         _headlineLabel.AddThemeColorOverride("font_color", playerWon ? ThemeHelper.GoldAccent : ThemeHelper.EnemyAccent);
         _metaLabel.Text = $"歷時 {result.DurationSeconds:F1}s  |  總 Tick {result.TotalTicks}  |  種子 {result.Seed}";
-        _nextBtn.Visible = hasNextStage;
+        _nextBtn.Visible = !isCampaignBattle && hasNextStage;
+        _returnWorldBtn.Visible = isCampaignBattle;
         if (campaignSummary is { Count: > 0 })
         {
             _campaignSummaryLabel.Text = string.Join("  |  ", campaignSummary);

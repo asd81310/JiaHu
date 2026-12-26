@@ -18,6 +18,17 @@ public sealed record DecadeResolutionReport(
     bool WasMonthEnd,
     IReadOnlyList<string> Logs);
 
+public sealed record DecadeYieldPreview(
+    int SilverGain,
+    int OreGain,
+    int HerbGain,
+    int ActiveSynergyCount,
+    int MonthlySalaryIfEnd,
+    int MonthlyBranchSilverIfEnd,
+    int MonthlyBranchRepIfEnd,
+    int MonthlySynergyRepIfEnd,
+    bool IsMonthEndNext);
+
 public sealed class CampaignEngine(
     GameCatalog battleCatalog,
     ProgressionCatalog progCatalog,
@@ -271,6 +282,140 @@ public sealed class CampaignEngine(
         }
 
         return new MountainBonusSummary(links, flatSilver, flatOre, flatHerb, silverPct, realmBonus, skillBonus, extraDisciples, extraInjury, monthlyRep);
+    }
+
+    public IReadOnlyList<string> PreviewBuildSynergies(GameState state, int x, int y, string buildingDefId)
+    {
+        if (_constructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return [];
+        var tile = state.Sect.MountainGrid.GetTile(x, y);
+        if (tile is null || !tile.Cleared || tile.BuildingDefId is not null) return [];
+
+        var matched = new List<string>();
+        int[] dx = [1, -1, 0, 0];
+        int[] dy = [0, 0, 1, -1];
+
+        foreach (var syn in _constructionCatalog.Synergies)
+        {
+            var hits = false;
+            for (var d = 0; d < 4 && !hits; d++)
+            {
+                var nb = state.Sect.MountainGrid.GetTile(x + dx[d], y + dy[d]);
+                if (nb is null) continue;
+
+                // Case 1: New building is the synergy source, neighbor is target
+                if (string.Equals(syn.SourceBuildingId, buildingDefId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var terrainName = nb.Terrain.ToString();
+                    if ((nb.BuildingDefId is not null && syn.TargetIds.Contains(nb.BuildingDefId, StringComparer.OrdinalIgnoreCase))
+                        || syn.TargetIds.Contains(terrainName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        hits = true;
+                    }
+                }
+                // Case 2: Neighbor is the synergy source, new building is target
+                else if (nb.BuildingDefId is not null
+                         && string.Equals(syn.SourceBuildingId, nb.BuildingDefId, StringComparison.OrdinalIgnoreCase)
+                         && syn.TargetIds.Contains(buildingDefId, StringComparer.OrdinalIgnoreCase))
+                {
+                    hits = true;
+                }
+            }
+
+            if (hits && !matched.Contains(syn.Name))
+            {
+                matched.Add(syn.Name);
+            }
+        }
+
+        return matched;
+    }
+
+    public DecadeYieldPreview PreviewNextDecadeYield(GameState state)
+    {
+        var mBonus = EvaluateMountainBonuses(state);
+        var (silverGain, oreGain, herbGain) = ComputeDecadeIncome(state, mBonus);
+        var isMonthEnd = state.Clock.Decade == 3;
+        var salary = isMonthEnd ? state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20 : 0;
+        var brSilver = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlySilver) : 0;
+        var brRep = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlyReputation) : 0;
+        var synRep = isMonthEnd ? mBonus.MonthlyReputationBonus : 0;
+        return new DecadeYieldPreview(silverGain, oreGain, herbGain, mBonus.ActiveLinks.Count, salary, brSilver, brRep, synRep, isMonthEnd);
+    }
+
+    public int CountReadyBreakthroughs(GameState state)
+    {
+        var count = 0;
+        foreach (var d in state.Disciples)
+        {
+            if (d.InjuryStatus == InjuryStatus.Dead) continue;
+            var realm = progCatalog.GetRealm(d.RealmId);
+            if (realm.NextRealmId is not null
+                && d.RealmExp >= realm.RequiredExpToNext
+                && state.Sect.Resources.BreakthroughPills >= realm.RequiredPillsToNext)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public CampaignActionResult ApplySmartSchedule(GameState state)
+    {
+        int recCount = 0, skillCount = 0, realmCount = 0;
+        foreach (var d in state.Disciples.Where(x => x.InjuryStatus != InjuryStatus.Dead))
+        {
+            if (d.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury)
+            {
+                d.ScheduledActivity = DiscipleActivity.Recuperate;
+                d.ScheduledSkillId = null;
+                recCount++;
+                continue;
+            }
+
+            var realm = progCatalog.GetRealm(d.RealmId);
+            var readyOrMax = realm.NextRealmId is null || d.RealmExp >= realm.RequiredExpToNext;
+            if (readyOrMax)
+            {
+                var equipped = new[] { d.Loadout.ActiveSkillId, d.Loadout.InternalArtId, d.Loadout.PassiveRuleId };
+                var targetSkill = equipped
+                    .Select(id => d.LearnedSkills.GetValueOrDefault(id))
+                    .Where(m => m is not null && m.Level < progCatalog.MaxMasteryLevel)
+                    .OrderBy(m => m!.Level)
+                    .ThenBy(m => m!.Exp)
+                    .FirstOrDefault();
+
+                if (targetSkill is not null)
+                {
+                    d.ScheduledActivity = DiscipleActivity.TrainSkill;
+                    d.ScheduledSkillId = targetSkill.SkillId;
+                    skillCount++;
+                    continue;
+                }
+            }
+
+            d.ScheduledActivity = DiscipleActivity.TrainRealm;
+            d.ScheduledSkillId = null;
+            realmCount++;
+        }
+
+        var msg = $"已一鍵智慧排程：閉關 {realmCount} 人、演練 {skillCount} 人、療傷 {recCount} 人。";
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    private (int SilverGain, int OreGain, int HerbGain) ComputeDecadeIncome(GameState state, MountainBonusSummary mBonus)
+    {
+        var commHall = state.Sect.Halls["CommerceHall"];
+        var workHall = state.Sect.Halls["WorkshopHall"];
+        var infHall = state.Sect.Halls["InfirmaryHall"];
+        var commMult = GetHallHeadBonusMultiplier(state, "CommerceHall");
+        var workMult = GetHallHeadBonusMultiplier(state, "WorkshopHall");
+        var commBase = commHall.Level > 0 ? 75 + (commHall.Level - 1) * 45 : 20;
+        var workBase = workHall.Level > 0 ? 5 + (workHall.Level - 1) * 3 : 1;
+        var infBase = infHall.Level > 0 ? 5 + (infHall.Level - 1) * 3 : 1;
+        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus));
+        var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult);
+        var herbGain = infBase + mBonus.FlatHerbPerDecade;
+        return (silverGain, oreGain, herbGain);
     }
 
     public GameState CreateNewCampaignWithOrigin(
@@ -1026,14 +1171,7 @@ public sealed class CampaignEngine(
         }
 
         // Hall income per decade (scaled by construction state + feng-shui synergies)
-        var commMult = GetHallHeadBonusMultiplier(state, "CommerceHall");
-        var workMult = GetHallHeadBonusMultiplier(state, "WorkshopHall");
-        var commBase = commHall.Level > 0 ? 75 + (commHall.Level - 1) * 45 : 20;
-        var workBase = workHall.Level > 0 ? 5 + (workHall.Level - 1) * 3 : 1;
-        var infBase = infHall.Level > 0 ? 5 + (infHall.Level - 1) * 3 : 1;
-        var silverGain = (int)Math.Round((commBase + state.Sect.Resources.OuterDisciples * 4 + mBonus.FlatSilverPerDecade) * commMult * (1.0 + mBonus.SilverPercentBonus));
-        var oreGain = (int)Math.Round((workBase + mBonus.FlatOrePerDecade) * workMult);
-        var herbGain = infBase + mBonus.FlatHerbPerDecade;
+        var (silverGain, oreGain, herbGain) = ComputeDecadeIncome(state, mBonus);
         state.Sect.Resources.Silver += silverGain;
         state.Sect.Resources.Ore += oreGain;
         state.Sect.Resources.Herb += herbGain;

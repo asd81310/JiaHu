@@ -1,6 +1,7 @@
 using Godot;
 using JiaHu.Core.Battle;
 using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
@@ -24,6 +25,9 @@ public partial class PrepInspectorPanel : PanelContainer
 
     private GameCatalog? _catalog;
     private SlotAssignment? _currentSlot;
+    private readonly List<string> _activeIds = [];
+    private readonly List<string> _internalIds = [];
+    private readonly List<string> _passiveIds = [];
     private bool _isBinding;
 
     public override void _Ready()
@@ -78,24 +82,24 @@ public partial class PrepInspectorPanel : PanelContainer
 
         _activeOption = AddDropdown("外功（主動招式）", idx =>
         {
-            if (_isBinding || _currentSlot is null || _catalog is null) return;
-            _currentSlot.ActiveSkillId = _catalog.ActiveSkills[(int)idx].Id;
+            if (_isBinding || _currentSlot is null || idx < 0 || idx >= _activeIds.Count) return;
+            _currentSlot.ActiveSkillId = _activeIds[(int)idx];
             UpdateDescription();
             AssignmentChanged?.Invoke();
         });
 
         _internalOption = AddDropdown("內功（屬性與運轉）", idx =>
         {
-            if (_isBinding || _currentSlot is null || _catalog is null) return;
-            _currentSlot.InternalArtId = _catalog.InternalArts[(int)idx].Id;
+            if (_isBinding || _currentSlot is null || idx < 0 || idx >= _internalIds.Count) return;
+            _currentSlot.InternalArtId = _internalIds[(int)idx];
             UpdateDescription();
             AssignmentChanged?.Invoke();
         });
 
         _passiveOption = AddDropdown("心法（條件觸發）", idx =>
         {
-            if (_isBinding || _currentSlot is null || _catalog is null) return;
-            _currentSlot.PassiveRuleId = _catalog.PassiveRules[(int)idx].Id;
+            if (_isBinding || _currentSlot is null || idx < 0 || idx >= _passiveIds.Count) return;
+            _currentSlot.PassiveRuleId = _passiveIds[(int)idx];
             UpdateDescription();
             AssignmentChanged?.Invoke();
         });
@@ -145,18 +149,91 @@ public partial class PrepInspectorPanel : PanelContainer
     public void SetCatalog(GameCatalog catalog)
     {
         _catalog = catalog;
+        BindFullCatalogSkills();
+    }
+
+    private void BindFullCatalogSkills()
+    {
+        if (_catalog is null) return;
         _isBinding = true;
 
         _activeOption.Clear();
-        foreach (var s in catalog.ActiveSkills) _activeOption.AddItem(s.Name);
+        _activeIds.Clear();
+        foreach (var s in _catalog.ActiveSkills)
+        {
+            _activeOption.AddItem(s.Name);
+            _activeIds.Add(s.Id);
+        }
 
         _internalOption.Clear();
-        foreach (var s in catalog.InternalArts) _internalOption.AddItem(s.Name);
+        _internalIds.Clear();
+        foreach (var s in _catalog.InternalArts)
+        {
+            _internalOption.AddItem(s.Name);
+            _internalIds.Add(s.Id);
+        }
 
         _passiveOption.Clear();
-        foreach (var s in catalog.PassiveRules) _passiveOption.AddItem(s.Name);
+        _passiveIds.Clear();
+        foreach (var s in _catalog.PassiveRules)
+        {
+            _passiveOption.AddItem(s.Name);
+            _passiveIds.Add(s.Id);
+        }
 
         _isBinding = false;
+    }
+
+    public void InspectCampaignDisciple(DiscipleState disc, SlotAssignment slot)
+    {
+        if (_catalog is null) return;
+        _currentSlot = slot;
+        _titleLabel.Text = $"【戰前配招】{disc.Name}";
+        _subLabel.Text = $"{disc.Title}（僅顯示已習得武學；可自由調整戰術與陣位）";
+        _editBox.Visible = true;
+        _isBinding = true;
+
+        _activeOption.Clear();
+        _activeIds.Clear();
+        foreach (var s in _catalog.ActiveSkills.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.ActiveSkillId))
+        {
+            var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
+            _activeOption.AddItem($"{s.Name} (Lv.{lv})");
+            _activeIds.Add(s.Id);
+        }
+
+        _internalOption.Clear();
+        _internalIds.Clear();
+        foreach (var s in _catalog.InternalArts.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.InternalArtId))
+        {
+            var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
+            _internalOption.AddItem($"{s.Name} (Lv.{lv})");
+            _internalIds.Add(s.Id);
+        }
+
+        _passiveOption.Clear();
+        _passiveIds.Clear();
+        foreach (var s in _catalog.PassiveRules.Where(x => disc.LearnedSkills.ContainsKey(x.Id) || x.Id == slot.PassiveRuleId))
+        {
+            var lv = disc.LearnedSkills.GetValueOrDefault(s.Id)?.Level ?? 1;
+            _passiveOption.AddItem($"{s.Name} (Lv.{lv})");
+            _passiveIds.Add(s.Id);
+        }
+
+        _roleOption.Selected = (int)slot.Role;
+        _tacticOption.Selected = (int)slot.Tactic;
+        _activeOption.Selected = Math.Max(0, _activeIds.IndexOf(slot.ActiveSkillId));
+        _internalOption.Selected = Math.Max(0, _internalIds.IndexOf(slot.InternalArtId));
+        _passiveOption.Selected = Math.Max(0, _passiveIds.IndexOf(slot.PassiveRuleId));
+
+        _roleOption.Disabled = false;
+        _tacticOption.Disabled = false;
+        _activeOption.Disabled = _activeIds.Count <= 1;
+        _internalOption.Disabled = _internalIds.Count <= 1;
+        _passiveOption.Disabled = _passiveIds.Count <= 1;
+
+        _isBinding = false;
+        UpdateDescription();
     }
 
     public void InspectSlot(SlotAssignment? slot, bool readOnly)
@@ -171,6 +248,7 @@ public partial class PrepInspectorPanel : PanelContainer
             return;
         }
 
+        BindFullCatalogSkills();
         _currentSlot = slot;
         var disc = _catalog.GetDisciple(slot.DiscipleId);
         _titleLabel.Text = readOnly ? $"【敵方偵查】{disc.Name}" : $"【我方編輯】{disc.Name}";
@@ -181,12 +259,12 @@ public partial class PrepInspectorPanel : PanelContainer
 
         _roleOption.Selected = (int)slot.Role;
         _tacticOption.Selected = (int)slot.Tactic;
-        _activeOption.Selected = _catalog.ActiveSkills.FindIndex(x => x.Id == slot.ActiveSkillId);
-        _internalOption.Selected = _catalog.InternalArts.FindIndex(x => x.Id == slot.InternalArtId);
-        _passiveOption.Selected = _catalog.PassiveRules.FindIndex(x => x.Id == slot.PassiveRuleId);
+        _activeOption.Selected = _activeIds.IndexOf(slot.ActiveSkillId);
+        _internalOption.Selected = _internalIds.IndexOf(slot.InternalArtId);
+        _passiveOption.Selected = _passiveIds.IndexOf(slot.PassiveRuleId);
 
         _roleOption.Disabled = readOnly;
-        _tacticOption.Disabled = false;
+        _tacticOption.Disabled = readOnly;
         _activeOption.Disabled = readOnly;
         _internalOption.Disabled = readOnly;
         _passiveOption.Disabled = readOnly;

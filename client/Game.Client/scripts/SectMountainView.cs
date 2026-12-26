@@ -176,6 +176,32 @@ public partial class SectMountainView : Control
             upBtn.Pressed += () => Notify(_engine.UpgradeTileBuilding(_state, tile.X, tile.Y));
             _tileActionsBox.AddChild(upBtn);
 
+            if (def.IsCoreHall && _state.Sect.Halls.TryGetValue(def.Id, out var hs))
+            {
+                var headLbl = new Label { Text = "指派堂主（基礎效率 +10% + 特質加成）" };
+                headLbl.AddThemeFontSizeOverride("font_size", 12);
+                headLbl.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+                _tileActionsBox.AddChild(headLbl);
+
+                var headOpt = new OptionButton();
+                headOpt.AddItem("堂主：無");
+                var alive = _state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+                var selIdx = 0;
+                for (var i = 0; i < alive.Count; i++)
+                {
+                    headOpt.AddItem($"堂主：{alive[i].Name}");
+                    if (hs.HeadDiscipleId == alive[i].Id) selIdx = i + 1;
+                }
+                headOpt.Selected = selIdx;
+                var hid = def.Id;
+                headOpt.ItemSelected += idx =>
+                {
+                    var did = idx == 0 ? null : alive[(int)idx - 1].Id;
+                    Notify(_engine.AssignHallHead(_state, hid, did));
+                };
+                _tileActionsBox.AddChild(headOpt);
+            }
+
             if (def.Id != "MainHall")
             {
                 var demoBtn = new Button { Text = $"拆除退還半價 (+{def.BuildSilverCost / 2}銀 / +{def.BuildOreCost / 2}礦)" };
@@ -193,11 +219,12 @@ public partial class SectMountainView : Control
             var builtCount = _state.Sect.MountainGrid.Tiles.Count(t => t.BuildingDefId == def.Id);
             if (builtCount >= def.MaxCount) continue;
 
+            var previewSyns = _engine.PreviewBuildSynergies(_state, tile.X, tile.Y, def.Id);
             var card = new PanelContainer();
             card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(
                 ThemeHelper.PanelAlt,
-                def.IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle,
-                def.IsCoreHall ? 2 : 1, 6, 8));
+                previewSyns.Count > 0 ? Color.FromHtml("#68D391") : (def.IsCoreHall ? ThemeHelper.GoldAccent : ThemeHelper.BorderSubtle),
+                previewSyns.Count > 0 || def.IsCoreHall ? 2 : 1, 6, 8));
             var v = new VBoxContainer();
             v.AddThemeConstantOverride("separation", 3);
             card.AddChild(v);
@@ -213,6 +240,14 @@ public partial class SectMountainView : Control
             var bid = def.Id;
             buildBtn.Pressed += () => Notify(_engine.BuildStructureOnTile(_state, tile.X, tile.Y, bid));
             top.AddChild(buildBtn);
+
+            if (previewSyns.Count > 0)
+            {
+                var synHint = new Label { Text = $"★ 可啟動風水：【{string.Join("】、【", previewSyns)}】" };
+                synHint.AddThemeFontSizeOverride("font_size", 11);
+                synHint.AddThemeColorOverride("font_color", Color.FromHtml("#68D391"));
+                v.AddChild(synHint);
+            }
 
             var desc = new Label { Text = def.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart };
             desc.AddThemeFontSizeOverride("font_size", 11);

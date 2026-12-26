@@ -1,6 +1,7 @@
 using Godot;
 using JiaHu.Core.Battle;
 using JiaHu.Core.Models;
+using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
@@ -168,6 +169,45 @@ public partial class UnitCardView : PanelContainer
         _actionBar.Value = 0;
         _statusLabel.Text = Row == 0 ? "前排" : "後排";
         _statusLabel.AddThemeColorOverride("font_color", Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan);
+        _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
+        ApplyCardStyle();
+    }
+
+    public void BindCampaignPrep(
+        GameCatalog catalog,
+        ProgressionCatalog progCatalog,
+        DiscipleProgressionService progService,
+        DiscipleState disc,
+        SlotAssignment slot)
+    {
+        _occupied = true;
+        _isDead = false;
+        RuntimeId = null;
+        Modulate = Colors.White;
+        _contentBox.Visible = true;
+        _emptyLabel.Visible = false;
+
+        var eff = progService.ComputeEffectiveStats(disc);
+        var realm = progCatalog.GetRealm(disc.RealmId);
+        var act = catalog.GetActiveSkill(slot.ActiveSkillId);
+        var art = catalog.GetInternalArt(slot.InternalArtId);
+        var pas = catalog.GetPassiveRule(slot.PassiveRuleId);
+        var weaponName = disc.WeaponInstance is null ? "空手" : progService.GetItemDisplayName(disc.WeaponInstance);
+        var injText = disc.InjuryStatus == InjuryStatus.Healthy ? "" : $" [{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}]";
+
+        _headerLabel.Text = $"{disc.Name}{injText}";
+        _roleBadge.Text = $"[{realm.Name}]";
+        _hpBar.MaxValue = eff.MaxHp;
+        _hpBar.Value = eff.MaxHp;
+        _hpText.Text = $"氣血 {(int)eff.MaxHp} | 攻 {(int)eff.Atk} | 速 {(int)eff.Speed}";
+        _guardBar.MaxValue = eff.MaxGuard;
+        _guardBar.Value = eff.MaxGuard;
+        _qiBar.MaxValue = eff.MaxQi;
+        _qiBar.Value = 20;
+        _actionBar.Value = 0;
+        _statusLabel.Text = $"{(Row == 0 ? "前排" : "後排")} · {BattleSimulation.GetTacticDisplayName(slot.Tactic)} · {weaponName}";
+        _statusLabel.AddThemeColorOverride("font_color",
+            disc.InjuryStatus != InjuryStatus.Healthy ? ThemeHelper.BleedRed : (Row == 0 ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan));
         _skillSummaryLabel.Text = $"外:{act.Name}\n內:{art.Name}\n心:{pas.Name}";
         ApplyCardStyle();
     }

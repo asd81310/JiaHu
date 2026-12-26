@@ -45,6 +45,10 @@ public partial class Main : Control
     private LineEdit _seedInput = null!;
     private Button _startStopBtn = null!;
     private Label _formationDescLabel = null!;
+    private Label _forecastLabel = null!;
+    private Button _tabBuildBtn = null!;
+    private Button _tabCultBtn = null!;
+    private Button _tabWorldBtn = null!;
 
     private readonly Dictionary<(TeamSide Team, int Row, int Col), UnitCardView> _cardGrid = [];
     private readonly Dictionary<string, UnitCardView> _runtimeCardMap = [];
@@ -173,6 +177,7 @@ public partial class Main : Control
 
             // 6. Campaign Pre-Fight Deployment
             OpenCampaignMissionPrep(_gameState.World.MissionOffers[0]);
+            OnSlotClicked(TeamSide.Player, 0, 0);
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "06_campaign_battle_prep.png"));
 
@@ -342,21 +347,21 @@ public partial class Main : Control
         title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         topBar.AddChild(title);
 
-        var tabBuildBtn = ThemeHelper.CreateAccentButton("1. 山門建設", Color.FromHtml("#68D391"), Color.FromHtml("#1B3328"), 13);
-        tabBuildBtn.Pressed += () => SwitchTab(0);
-        topBar.AddChild(tabBuildBtn);
+        _tabBuildBtn = ThemeHelper.CreateAccentButton("1. 山門建設", Color.FromHtml("#68D391"), Color.FromHtml("#1B3328"), 13);
+        _tabBuildBtn.Pressed += () => SwitchTab(0);
+        topBar.AddChild(_tabBuildBtn);
 
         var tabSectBtn = ThemeHelper.CreateAccentButton("2. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
         tabSectBtn.Pressed += () => SwitchTab(1);
         topBar.AddChild(tabSectBtn);
 
-        var tabCultBtn = ThemeHelper.CreateAccentButton("3. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
-        tabCultBtn.Pressed += () => SwitchTab(2);
-        topBar.AddChild(tabCultBtn);
+        _tabCultBtn = ThemeHelper.CreateAccentButton("3. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
+        _tabCultBtn.Pressed += () => SwitchTab(2);
+        topBar.AddChild(_tabCultBtn);
 
-        var tabWorldBtn = ThemeHelper.CreateAccentButton("4. 江湖地圖", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
-        tabWorldBtn.Pressed += () => SwitchTab(3);
-        topBar.AddChild(tabWorldBtn);
+        _tabWorldBtn = ThemeHelper.CreateAccentButton("4. 江湖地圖", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
+        _tabWorldBtn.Pressed += () => SwitchTab(3);
+        topBar.AddChild(_tabWorldBtn);
 
         var tabBattleBtn = ThemeHelper.CreateAccentButton("5. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 13);
         tabBattleBtn.Pressed += () => SwitchTab(4);
@@ -404,6 +409,7 @@ public partial class Main : Control
             if (_inBattle) return;
             _playerFormationId = _catalog.Formations[(int)idx].Id;
             UpdateFormationDesc();
+            UpdateBattleForecast();
         };
         battleBar.AddChild(_formationOption);
 
@@ -447,6 +453,11 @@ public partial class Main : Control
         _formationDescLabel.AddThemeFontSizeOverride("font_size", 13);
         _formationDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         outer.AddChild(_formationDescLabel);
+
+        _forecastLabel = new Label { Text = "", Visible = false };
+        _forecastLabel.AddThemeFontSizeOverride("font_size", 14);
+        _forecastLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        outer.AddChild(_forecastLabel);
 
         // Main Split (Battle Mode Root)
         var mainSplit = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -554,7 +565,14 @@ public partial class Main : Control
             {
                 var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
                 var disc = slot is null ? null : _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
-                if (slot is not null && disc is not null) disc.Loadout.Tactic = slot.Tactic;
+                if (slot is not null && disc is not null)
+                {
+                    disc.Loadout.Role = slot.Role;
+                    disc.Loadout.Tactic = slot.Tactic;
+                    disc.Loadout.ActiveSkillId = slot.ActiveSkillId;
+                    disc.Loadout.InternalArtId = slot.InternalArtId;
+                    disc.Loadout.PassiveRuleId = slot.PassiveRuleId;
+                }
             }
             RefreshPrepView();
         };
@@ -571,7 +589,7 @@ public partial class Main : Control
             slot.InternalArtId = disc.Loadout.InternalArtId;
             slot.PassiveRuleId = disc.Loadout.PassiveRuleId;
             RefreshPrepView();
-            _inspector.InspectSlot(slot, readOnly: true);
+            _inspector.InspectCampaignDisciple(disc, slot);
         };
         sidebar.AddChild(_inspector);
         _inspector.SetCatalog(_catalog);
@@ -604,6 +622,11 @@ public partial class Main : Control
                 _stageOption.Selected = _stageIndex;
             }
             RefreshPrepView();
+        };
+        _resultPanel.ReturnToWorldRequested += () =>
+        {
+            ExitBattleToPrep();
+            SwitchTab(3);
         };
         AddChild(_resultPanel);
 
@@ -731,6 +754,7 @@ public partial class Main : Control
         _battleModeRoot.Visible = tabIndex == 4;
         _battleToolbarPanel.Visible = tabIndex == 4;
         _formationDescLabel.Visible = tabIndex == 4;
+        _forecastLabel.Visible = tabIndex == 4 && !_inBattle && _isCampaignPrepMode;
 
         if (tabIndex == 0) _mountainView.RefreshAll();
         else if (tabIndex == 1) _sectView.RefreshAll();
@@ -755,6 +779,24 @@ public partial class Main : Control
             $"【{_gameState.Sect.Name} · {CampaignEngine.GetSectTierDisplayName(_gameState.Sect.Tier)}】  " +
             $"第 {_gameState.Clock.Year} 年 {_gameState.Clock.Month} 月 {CampaignEngine.GetDecadeDisplayName(_gameState.Clock.Decade)}   |   " +
             $"銀兩 {r.Silver}  |  礦 {r.Ore}  |  藥 {r.Herb}  |  殘卷 {r.ManualScroll}  |  破境丹 {r.BreakthroughPills}  |  聲望 {r.Reputation}  |  弟子 {_gameState.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead)}/{_campaignEngine.GetMaxCoreDisciples(_gameState)}";
+
+        var readyBreaks = _campaignEngine.CountReadyBreakthroughs(_gameState);
+        var injuredCount = _gameState.Disciples.Count(d => d.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury);
+        var cultHints = new List<string>();
+        if (readyBreaks > 0) cultHints.Add($"{readyBreaks}可破境");
+        if (injuredCount > 0) cultHints.Add($"{injuredCount}傷");
+        _tabCultBtn.Text = cultHints.Count > 0 ? $"3. 弟子養成 ({string.Join("/", cultHints)})" : "3. 弟子養成";
+
+        var openMissions = _gameState.World.MissionOffers.Count(m => !m.Completed);
+        if (_gameState.World.Crisis is { Active: true, Resolved: false } cr)
+            _tabWorldBtn.Text = $"4. 江湖地圖 (!大劫{cr.DecadesRemaining}旬)";
+        else if (openMissions > 0)
+            _tabWorldBtn.Text = $"4. 江湖地圖 ({openMissions}委託)";
+        else
+            _tabWorldBtn.Text = "4. 江湖地圖";
+
+        var emptyCoreCount = _gameState.Sect.Halls.Values.Count(h => h.Level == 0);
+        _tabBuildBtn.Text = emptyCoreCount > 0 ? $"1. 山門建設 ({emptyCoreCount}堂待建)" : "1. 山門建設";
     }
 
     private void SaveCampaign()
@@ -820,6 +862,7 @@ public partial class Main : Control
                 Row = p.Row,
                 Col = p.Col,
                 Role = d.Loadout.Role,
+                Tactic = d.Loadout.Tactic,
                 ActiveSkillId = d.Loadout.ActiveSkillId,
                 InternalArtId = d.Loadout.InternalArtId,
                 PassiveRuleId = d.Loadout.PassiveRuleId
@@ -860,6 +903,7 @@ public partial class Main : Control
         _combatLog.Clear();
         _combatLog.AppendText($"[color=#E6B85C]演武開始！【{label}】（種子 {setup.Seed}）[/color]\n");
         _resultPanel.Visible = false;
+        _forecastLabel.Visible = false;
         var pForm = _catalog.GetFormation(setup.PlayerFormationId);
         var eForm = _catalog.GetFormation(setup.EnemyFormationId);
         _formationDescLabel.Text =
@@ -1001,9 +1045,12 @@ public partial class Main : Control
 
         var slot = activeSlots.FirstOrDefault(s => s.Row == row && s.Col == col);
         _selectedSlot = (TeamSide.Player, row, col);
-        _inspector.InspectSlot(slot, readOnly: _isCampaignPrepMode);
         if (_isCampaignPrepMode && slot is not null)
         {
+            var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
+            if (disc is not null) _inspector.InspectCampaignDisciple(disc, slot);
+            else _inspector.InspectSlot(slot, readOnly: true);
+
             var deployedIds = _campaignPrepSlots.Select(s => s.DiscipleId).ToHashSet(StringComparer.Ordinal);
             var bench = _gameState.Disciples
                 .Where(d => d.InjuryStatus != InjuryStatus.Dead && !deployedIds.Contains(d.Id))
@@ -1013,6 +1060,7 @@ public partial class Main : Control
         }
         else
         {
+            _inspector.InspectSlot(slot, readOnly: false);
             _inspector.SetSwapCandidates([]);
         }
         RefreshCardSelections();
@@ -1028,11 +1076,54 @@ public partial class Main : Control
         {
             var list = key.Team == TeamSide.Player ? activeSlots : enemyTeam.Slots;
             var slot = list.FirstOrDefault(s => s.Row == key.Row && s.Col == key.Col);
-            if (slot is null) card.BindEmpty();
-            else card.BindPrep(_catalog, slot);
+            if (slot is null)
+            {
+                card.BindEmpty();
+            }
+            else if (_isCampaignPrepMode && key.Team == TeamSide.Player)
+            {
+                var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
+                if (disc is not null) card.BindCampaignPrep(_catalog, _progCatalog, _progService, disc, slot);
+                else card.BindPrep(_catalog, slot);
+            }
+            else
+            {
+                card.BindPrep(_catalog, slot);
+            }
         }
 
+        UpdateBattleForecast();
         RefreshCardSelections();
+    }
+
+    private void UpdateBattleForecast()
+    {
+        if (!_isCampaignPrepMode || _inBattle)
+        {
+            _forecastLabel.Visible = false;
+            return;
+        }
+
+        var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
+        if (picks.Count == 0)
+        {
+            _forecastLabel.Visible = false;
+            return;
+        }
+
+        var enemyTeam = GetCurrentPrepEnemyTeam();
+        var seed = _activeCrisisWave && _gameState.World.Crisis is { Active: true } c
+            ? _gameState.CampaignSeed + 7000 + c.CurrentWave * 31
+            : _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
+        var report = _battleAdapter.ForecastBattle(_gameState, picks, _playerFormationId, enemyTeam, seed, samples: 5);
+        var threatText = report.EnemyThreatHints.Count > 0 ? $"  |  敵方威脅：{string.Join(" / ", report.EnemyThreatHints)}" : "";
+        _forecastLabel.Text =
+            $"【戰前推演 · {report.VerdictLabel}】模擬勝率 {report.WinRatePercent:F0}% ({report.SimulatedWins}/{report.SimulatedTotal})  |  我方戰力 {report.PlayerPower} vs 敵方 {report.EnemyPower}{threatText}";
+        _forecastLabel.AddThemeColorOverride("font_color",
+            report.WinRatePercent >= 60 ? Color.FromHtml("#68D391") :
+            report.WinRatePercent >= 40 ? ThemeHelper.GoldAccent :
+            ThemeHelper.EnemyAccent);
+        _forecastLabel.Visible = _battleModeRoot.Visible;
     }
 
     private void RefreshCardSelections()
@@ -1170,6 +1261,9 @@ public partial class Main : Control
                     if (animate && _runtimeCardMap.TryGetValue(syn.UnitId, out var synCard))
                     {
                         synCard.SpawnFloatingText(syn.LabelText, ThemeHelper.GoldAccent, large: true);
+                        var synTargetCard = _runtimeCardMap.Values.FirstOrDefault(c => c.Team != synCard.Team && c.Visible);
+                        if (synTargetCard is not null)
+                            SpawnSwordQiLine(synCard, synTargetCard, ThemeHelper.GoldAccent);
                     }
                     break;
 
@@ -1203,10 +1297,12 @@ public partial class Main : Control
                 case BattleEndedEvent ended:
                     _combatLog.AppendText($"[color=#E6B85C][{ended.TimeSeconds:F1}s] 演武結束！勝方：{(ended.Result.Winner == TeamSide.Player ? "我方" : "敵方")}[/color]\n");
                     IReadOnlyList<string>? campaignLines = null;
+                    var isCampaignBattle = false;
                     if (_activeCrisisWave && _activeCampaignPicks is not null)
                     {
                         var outcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
                         campaignLines = outcome.SummaryLines;
+                        isCampaignBattle = true;
                         _activeCrisisWave = false;
                         _activeCampaignPicks = null;
                         RefreshCampaignStateAcrossViews();
@@ -1217,11 +1313,12 @@ public partial class Main : Control
                         _activeMission.Completed = true;
                         _campaignEngine.UpdateSectTier(_gameState);
                         campaignLines = outcome.SummaryLines;
+                        isCampaignBattle = true;
                         _activeMission = null;
                         _activeCampaignPicks = null;
                         RefreshCampaignStateAcrossViews();
                     }
-                    _resultPanel.ShowResult(ended.Result, _stageIndex + 1 < _catalog.Stages.Count, campaignLines);
+                    _resultPanel.ShowResult(ended.Result, _stageIndex + 1 < _catalog.Stages.Count, campaignLines, isCampaignBattle);
                     break;
             }
         }

@@ -63,7 +63,7 @@ public partial class SectGridCanvas : Control
         const float gap = 8f;
         var font = GetThemeDefaultFont() ?? ThemeDB.FallbackFont;
 
-        // Draw tiles
+        // Pass 1: Draw tile backgrounds, borders, and terrain badges
         foreach (var tile in grid.Tiles)
         {
             var rect = new Rect2(
@@ -91,7 +91,6 @@ public partial class SectGridCanvas : Control
             DrawRect(rect, bg, filled: true);
             DrawRect(rect, border, filled: false, width: isSelected ? 3f : (tile.BuildingDefId is not null ? 2f : 1f));
 
-            // Terrain badge top-left
             var tLabel = GetTerrainDisplayName(tile.Terrain);
             var tColor = tile.Terrain switch
             {
@@ -103,10 +102,37 @@ public partial class SectGridCanvas : Control
             };
             DrawString(font, new Vector2(rect.Position.X + 8, rect.Position.Y + 19), tLabel, HorizontalAlignment.Left, -1, 12, tColor);
             DrawString(font, new Vector2(rect.End.X - 36, rect.Position.Y + 19), $"({tile.X},{tile.Y})", HorizontalAlignment.Left, -1, 10, ThemeHelper.TextMuted);
+        }
+
+        // Pass 2: Draw golden feng-shui adjacency lines underneath building labels (with border diamond)
+        var bonus = _engine.EvaluateMountainBonuses(_state);
+        foreach (var link in bonus.ActiveLinks)
+        {
+            var p1 = new Vector2(layout.Position.X + (link.X1 + 0.5f) * cellW, layout.Position.Y + (link.Y1 + 0.5f) * cellH);
+            var p2 = new Vector2(layout.Position.X + (link.X2 + 0.5f) * cellW, layout.Position.Y + (link.Y2 + 0.5f) * cellH);
+            var mid = (p1 + p2) * 0.5f;
+            DrawLine(p1, p2, new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.55f), width: 3.0f, antialiased: true);
+            DrawCircle(mid, 6.5f, ThemeHelper.GoldAccent);
+            DrawCircle(mid, 3.0f, Color.FromHtml("#141820"));
+        }
+
+        // Pass 3: Draw building names / empty hints clearly above synergy lines
+        foreach (var tile in grid.Tiles)
+        {
+            var rect = new Rect2(
+                layout.Position.X + tile.X * cellW + gap * 0.5f,
+                layout.Position.Y + tile.Y * cellH + gap * 0.5f,
+                cellW - gap,
+                cellH - gap);
 
             if (tile.BuildingDefId is not null)
             {
                 var def = _catalog.GetBuilding(tile.BuildingDefId);
+                var pill = new Rect2(rect.GetCenter().X - Math.Min(rect.Size.X * 0.44f, 64f), rect.GetCenter().Y - 18f,
+                    Math.Min(rect.Size.X * 0.88f, 128f), 46f);
+                DrawRect(pill, new Color(0.08f, 0.10f, 0.13f, 0.86f), filled: true);
+                DrawRect(pill, new Color(ThemeHelper.BorderSubtle.R, ThemeHelper.BorderSubtle.G, ThemeHelper.BorderSubtle.B, 0.55f), filled: false, width: 1f);
+
                 var nameSize = font.GetStringSize(def.Name, HorizontalAlignment.Center, -1, 16);
                 DrawString(font, new Vector2(rect.GetCenter().X - nameSize.X * 0.5f, rect.GetCenter().Y + 2),
                     def.Name, HorizontalAlignment.Left, -1, 16,
@@ -131,18 +157,6 @@ public partial class SectGridCanvas : Control
                 DrawString(font, new Vector2(rect.GetCenter().X - s.X * 0.5f, rect.GetCenter().Y + 8),
                     emptyHint, HorizontalAlignment.Left, -1, 12, new Color(0.6f, 0.65f, 0.72f, 0.55f));
             }
-        }
-
-        // Draw golden feng-shui adjacency synergy lines
-        var bonus = _engine.EvaluateMountainBonuses(_state);
-        foreach (var link in bonus.ActiveLinks)
-        {
-            var p1 = new Vector2(layout.Position.X + (link.X1 + 0.5f) * cellW, layout.Position.Y + (link.Y1 + 0.5f) * cellH);
-            var p2 = new Vector2(layout.Position.X + (link.X2 + 0.5f) * cellW, layout.Position.Y + (link.Y2 + 0.5f) * cellH);
-            var mid = (p1 + p2) * 0.5f;
-            DrawLine(p1, p2, new Color(ThemeHelper.GoldAccent.R, ThemeHelper.GoldAccent.G, ThemeHelper.GoldAccent.B, 0.78f), width: 3.5f, antialiased: true);
-            DrawCircle(mid, 6f, ThemeHelper.GoldAccent);
-            DrawCircle(mid, 3f, Color.FromHtml("#141820"));
         }
     }
 
