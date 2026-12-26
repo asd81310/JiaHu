@@ -104,13 +104,49 @@ public sealed class BattleAdapter(
                 Tactic: disc.Loadout.Tactic));
         }
 
+        List<CustomBattleUnitSpec>? customEnemies = null;
+        if (enemyTeam.StatScale > 0 && Math.Abs(enemyTeam.StatScale - 1.0) > 0.001)
+        {
+            var sc = enemyTeam.StatScale;
+            var spdSc = 1.0 + (sc - 1.0) * 0.25;
+            var skillMult = Math.Clamp(1.0 + (sc - 1.0) * 0.45, 0.8, 1.55);
+            customEnemies = new List<CustomBattleUnitSpec>(enemyTeam.Slots.Count);
+            foreach (var es in enemyTeam.Slots)
+            {
+                var tpl = battleCatalog.GetDisciple(es.DiscipleId);
+                var art = battleCatalog.GetInternalArt(es.InternalArtId);
+                var act = battleCatalog.GetActiveSkill(es.ActiveSkillId);
+                var pas = battleCatalog.GetPassiveRule(es.PassiveRuleId);
+                customEnemies.Add(new CustomBattleUnitSpec(
+                    DiscipleId: tpl.Id,
+                    Name: tpl.Name,
+                    Title: tpl.Title,
+                    Row: es.Row,
+                    Col: es.Col,
+                    Role: es.Role,
+                    MaxHp: Math.Round((tpl.MaxHp + art.HpBonus) * sc, 1),
+                    Atk: Math.Round((tpl.Atk + art.AtkBonus) * sc, 1),
+                    Def: Math.Round((tpl.Def + art.DefBonus) * sc, 1),
+                    Speed: Math.Round((tpl.Speed + art.SpeedBonus) * spdSc, 1),
+                    MaxGuard: Math.Round(tpl.MaxGuard * sc, 1),
+                    MaxQi: tpl.MaxQi,
+                    ActiveSkill: act,
+                    InternalArt: art,
+                    PassiveRule: pas,
+                    ActiveSkillPowerMult: skillMult,
+                    ExtraPassiveRules: [],
+                    Tactic: es.Tactic));
+            }
+        }
+
         return new BattleSetup
         {
             Seed = seed,
             PlayerFormationId = playerFormationId,
             EnemyFormationId = enemyTeam.FormationId,
             EnemySlots = enemyTeam.Slots.Select(s => s.Clone()).ToList(),
-            CustomPlayerUnits = customUnits
+            CustomPlayerUnits = customUnits,
+            CustomEnemyUnits = customEnemies
         };
     }
 
@@ -135,18 +171,27 @@ public sealed class BattleAdapter(
 
         var enemyPower = 0;
         var hints = new HashSet<string>(StringComparer.Ordinal);
+        var eScale = enemyTeam.StatScale > 0 ? enemyTeam.StatScale : 1.0;
+        var eSpdScale = 1.0 + (eScale - 1.0) * 0.25;
+        var eSkillMult = Math.Clamp(1.0 + (eScale - 1.0) * 0.45, 0.8, 1.55);
         foreach (var slot in enemyTeam.Slots)
         {
             var ed = battleCatalog.GetDisciple(slot.DiscipleId);
             var act = battleCatalog.GetActiveSkill(slot.ActiveSkillId);
             var art = battleCatalog.GetInternalArt(slot.InternalArtId);
             var pas = battleCatalog.GetPassiveRule(slot.PassiveRuleId);
+            var eHp = (ed.MaxHp + art.HpBonus) * eScale;
+            var eAtk = (ed.Atk + art.AtkBonus) * eScale;
+            var eDef = (ed.Def + art.DefBonus) * eScale;
+            var eSpd = (ed.Speed + art.SpeedBonus) * eSpdScale;
+            var eGuard = ed.MaxGuard * eScale;
             enemyPower += (int)Math.Round(
-                (ed.MaxHp + art.HpBonus) * 0.25
-                + (ed.Atk + art.AtkBonus) * 4.0
-                + (ed.Def + art.DefBonus) * 2.5
-                + (ed.Speed + art.SpeedBonus) * 2.0
-                + ed.MaxGuard * 0.5);
+                eHp * 0.4
+                + eAtk * 4.5
+                + eDef * 3.0
+                + eSpd * 2.5
+                + eGuard * 1.5
+                + (eSkillMult - 1.0) * 180.0);
 
             var allTags = act.Tags.Concat(art.Tags).Concat(pas.Tags).ToList();
             if (act.IsAoE) hints.Add("群攻");

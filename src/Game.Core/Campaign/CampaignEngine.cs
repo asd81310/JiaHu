@@ -16,7 +16,12 @@ public sealed record DecadeResolutionReport(
     int FinishedMonth,
     int FinishedDecade,
     bool WasMonthEnd,
-    IReadOnlyList<string> Logs);
+    IReadOnlyList<string> Logs,
+    int SilverGained = 0,
+    int OreGained = 0,
+    int HerbGained = 0,
+    int ReadyBreakthroughCount = 0,
+    string? TriggeredQiyuTitle = null);
 
 public sealed record DecadeYieldPreview(
     int SilverGain,
@@ -698,6 +703,38 @@ public sealed class CampaignEngine(
             ? (skillId is not null && disc.LearnedSkills.ContainsKey(skillId) ? skillId : disc.Loadout.ActiveSkillId)
             : null;
         return CampaignActionResult.Ok($"已設定 {disc.Name} 本旬排程為 {GetActivityDisplayName(activity)}。");
+    }
+
+    public CampaignActionResult CoachDiscipleRealm(GameState state, string discipleId)
+    {
+        const int silverCost = 60;
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null || disc.InjuryStatus == InjuryStatus.Dead)
+            return CampaignActionResult.Fail("找不到指定在世弟子。");
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"銀兩不足（掌門指點需 {silverCost} 銀兩）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        var res = progService.CultivateRealm(state, discipleId, 55);
+        return res.Success
+            ? CampaignActionResult.Ok($"消耗 {silverCost} 銀兩：{res.Message}", res.Message)
+            : CampaignActionResult.Fail(res.Message);
+    }
+
+    public CampaignActionResult CoachDiscipleSkill(GameState state, string discipleId, string skillId)
+    {
+        const int silverCost = 45;
+        var disc = state.Disciples.FirstOrDefault(d => d.Id == discipleId);
+        if (disc is null || disc.InjuryStatus == InjuryStatus.Dead)
+            return CampaignActionResult.Fail("找不到指定在世弟子。");
+        if (state.Sect.Resources.Silver < silverCost)
+            return CampaignActionResult.Fail($"銀兩不足（演武陪練需 {silverCost} 銀兩）。");
+
+        state.Sect.Resources.Silver -= silverCost;
+        var res = progService.TrainSkill(state, discipleId, skillId, 65);
+        return res.Success
+            ? CampaignActionResult.Ok($"消耗 {silverCost} 銀兩：{res.Message}", res.Message)
+            : CampaignActionResult.Fail(res.Message);
     }
 
     public CampaignActionResult HireRecruit(GameState state, string candidateId)
@@ -1412,16 +1449,31 @@ public sealed class CampaignEngine(
         foreach (var l in logs) AddChronicle(state, l);
 
         // Slice 7: 60% chance to trigger a branching Qiyu event each decade
+        string? triggeredQiyuTitle = null;
         if (narrativeCatalog is not null && state.Clock.Phase != CampaignPhase.GameOver && state.World.PendingQiyuEventId is null)
         {
             if (rng.Next(0, 100) < 60)
             {
                 var qiyu = TryTriggerRandomQiyu(state, narrativeCatalog, rng);
-                if (qiyu is not null) logs.Add($"【奇遇觸發】{qiyu.Title}");
+                if (qiyu is not null)
+                {
+                    triggeredQiyuTitle = qiyu.Title;
+                    logs.Add($"【奇遇觸發】{qiyu.Title}");
+                }
             }
         }
 
-        return new DecadeResolutionReport(finishedYear, finishedMonth, finishedDecade, wasMonthEnd, logs);
+        return new DecadeResolutionReport(
+            finishedYear,
+            finishedMonth,
+            finishedDecade,
+            wasMonthEnd,
+            logs,
+            SilverGained: silverGain,
+            OreGained: oreGain,
+            HerbGained: herbGain,
+            ReadyBreakthroughCount: CountReadyBreakthroughs(state),
+            TriggeredQiyuTitle: triggeredQiyuTitle);
     }
 
     public bool UpdateSectTier(GameState state)
@@ -1469,6 +1521,7 @@ public sealed class CampaignEngine(
                     Id = tpl.EnemyTeam.Id,
                     Name = tpl.EnemyTeam.Name,
                     FormationId = tpl.EnemyTeam.FormationId,
+                    StatScale = tpl.EnemyTeam.StatScale,
                     Slots = tpl.EnemyTeam.Slots.Select(s => s.Clone()).ToList()
                 },
                 Reward = tpl.Reward

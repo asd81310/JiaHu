@@ -47,6 +47,7 @@ public sealed class TeamPresetDef
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
     public string FormationId { get; init; } = "";
+    public double StatScale { get; init; } = 1.0;
     public List<SlotAssignment> Slots { get; init; } = [];
 }
 

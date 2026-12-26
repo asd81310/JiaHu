@@ -142,7 +142,7 @@ public partial class UnitCardView : PanelContainer
         ApplyCardStyle();
     }
 
-    public void BindPrep(GameCatalog catalog, SlotAssignment slot)
+    public void BindPrep(GameCatalog catalog, SlotAssignment slot, double statScale = 1.0)
     {
         _occupied = true;
         _isDead = false;
@@ -155,15 +155,19 @@ public partial class UnitCardView : PanelContainer
         var act = catalog.GetActiveSkill(slot.ActiveSkillId);
         var art = catalog.GetInternalArt(slot.InternalArtId);
         var pas = catalog.GetPassiveRule(slot.PassiveRuleId);
-        var maxHp = disc.MaxHp + art.HpBonus;
+        var sc = statScale > 0 ? statScale : 1.0;
+        var spdSc = 1.0 + (sc - 1.0) * 0.25;
+        var maxHp = (disc.MaxHp + art.HpBonus) * sc;
+        var atk = (disc.Atk + art.AtkBonus) * sc;
+        var spd = (disc.Speed + art.SpeedBonus) * spdSc;
 
         _headerLabel.Text = disc.Name;
         _roleBadge.Text = $"[{BattleSimulation.GetRoleDisplayName(slot.Role)}]";
         _hpBar.MaxValue = maxHp;
         _hpBar.Value = maxHp;
-        _hpText.Text = $"氣血 {(int)maxHp} | 攻 {(int)(disc.Atk + art.AtkBonus)} | 速 {(int)(disc.Speed + art.SpeedBonus)}";
-        _guardBar.MaxValue = disc.MaxGuard;
-        _guardBar.Value = disc.MaxGuard;
+        _hpText.Text = $"氣血 {(int)Math.Round(maxHp)} | 攻 {(int)Math.Round(atk)} | 速 {(int)Math.Round(spd)}";
+        _guardBar.MaxValue = disc.MaxGuard * sc;
+        _guardBar.Value = disc.MaxGuard * sc;
         _qiBar.MaxValue = disc.MaxQi;
         _qiBar.Value = 20;
         _actionBar.Value = 0;

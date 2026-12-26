@@ -85,13 +85,14 @@
       "description": "肅清鐵衣山寨外圍暗哨，奪回商路銀兩與礦材。",
       "factionId": "fac_iron_bandits",
       "minReputation": 0,
-      "recommendedPower": 2200,
+      "recommendedPower": 2900,
       "isLethal": false,
       "reward": { "silver": 160, "ore": 8, "herb": 6, "manualScroll": 1, "pills": 0, "reputation": 18, "possibleManualDropIds": ["act_cloud_pierce"] },
       "enemyTeam": {
         "id": "mis_team_1",
         "name": "山寨哨衛",
         "formationId": "frm_tortoise",
+        "statScale": 1.0,
         "slots": [
           { "discipleId": "enm_iron_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_iron_sweep", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_thorn_counter" },
           { "discipleId": "enm_iron_3", "row": 1, "col": 0, "role": "assassin", "activeSkillId": "act_blood_mist", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_execute_bleed" },
@@ -105,13 +106,14 @@
       "description": "直搗山寨大廳，擊退親衛與寨主心腹。",
       "factionId": "fac_iron_bandits",
       "minReputation": 0,
-      "recommendedPower": 2900,
+      "recommendedPower": 4200,
       "isLethal": false,
       "reward": { "silver": 240, "ore": 14, "herb": 8, "manualScroll": 1, "pills": 1, "reputation": 28, "possibleManualDropIds": ["pas_execute_bleed"] },
       "enemyTeam": {
         "id": "mis_team_2",
         "name": "鐵衣山寨主力",
         "formationId": "frm_tortoise",
+        "statScale": 1.05,
         "slots": [
           { "discipleId": "enm_iron_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_iron_sweep", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_thorn_counter" },
           { "discipleId": "enm_iron_2", "row": 0, "col": 1, "role": "vanguard", "activeSkillId": "act_shatter_palm", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
@@ -126,13 +128,14 @@
       "description": "以武會友的門派交流戰，勝負皆可獲得豐厚感悟。",
       "factionId": "fac_qingcheng",
       "minReputation": 10,
-      "recommendedPower": 3400,
+      "recommendedPower": 4300,
       "isLethal": false,
       "reward": { "silver": 220, "ore": 6, "herb": 10, "manualScroll": 2, "pills": 1, "reputation": 32, "possibleManualDropIds": ["pas_breaker_frenzy"] },
       "enemyTeam": {
         "id": "mis_team_3",
         "name": "青城劍隊",
         "formationId": "frm_spearhead",
+        "statScale": 1.22,
         "slots": [
           { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_shatter_palm", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_guard_counter" },
           { "discipleId": "enm_iron_2", "row": 0, "col": 2, "role": "vanguard", "activeSkillId": "act_iron_sweep", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_thorn_counter" },
@@ -146,13 +149,14 @@
       "description": "血影魔堂伏擊商隊，必須防住其後排流血暗襲。",
       "factionId": "fac_blood_cult",
       "minReputation": 25,
-      "recommendedPower": 3800,
+      "recommendedPower": 5200,
       "isLethal": false,
       "reward": { "silver": 320, "ore": 10, "herb": 14, "manualScroll": 2, "pills": 1, "reputation": 38, "possibleManualDropIds": ["act_cloud_pierce", "pas_execute_bleed"] },
       "enemyTeam": {
         "id": "mis_team_4",
         "name": "血影伏兵",
         "formationId": "frm_blood_circle",
+        "statScale": 1.25,
         "slots": [
           { "discipleId": "enm_iron_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_blood_blade", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
           { "discipleId": "enm_blood_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_blood_blade", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" },
@@ -167,13 +171,14 @@
       "description": "【生死戰】退場弟子將有陣亡風險！勝者威震江湖。",
       "factionId": "fac_blood_cult",
       "minReputation": 60,
-      "recommendedPower": 4400,
+      "recommendedPower": 6800,
       "isLethal": true,
       "reward": { "silver": 460, "ore": 18, "herb": 18, "manualScroll": 3, "pills": 2, "reputation": 55, "possibleManualDropIds": ["pas_breaker_frenzy"] },
       "enemyTeam": {
         "id": "mis_team_5",
         "name": "血影魔堂主力",
         "formationId": "frm_blood_circle",
+        "statScale": 1.32,
         "slots": [
           { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_blood_blade", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
           { "discipleId": "enm_blood_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_blood_blade", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" },
@@ -189,13 +194,14 @@
       "description": "群雄雲集的武林盛會，考驗全面構築實力。",
       "factionId": "fac_five_peaks",
       "minReputation": 80,
-      "recommendedPower": 5000,
+      "recommendedPower": 7600,
       "isLethal": false,
       "reward": { "silver": 520, "ore": 20, "herb": 20, "manualScroll": 3, "pills": 2, "reputation": 70, "possibleManualDropIds": ["act_cloud_pierce", "pas_breaker_frenzy"] },
       "enemyTeam": {
         "id": "mis_team_6",
         "name": "五嶽劍盟精銳",
         "formationId": "frm_spearhead",
+        "statScale": 1.40,
         "slots": [
           { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_shatter_palm", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
           { "discipleId": "enm_sword_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_cloud_pierce", "internalArtId": "int_gale_sutra", "passiveRuleId": "pas_combo_chase" },
@@ -225,13 +231,14 @@
       {
         "waveNumber": 1,
         "title": "第一波：血煞前鋒",
-        "recommendedPower": 4200,
+        "recommendedPower": 6000,
         "isLethal": false,
         "reward": { "silver": 400, "ore": 20, "herb": 20, "manualScroll": 2, "pills": 2, "reputation": 60, "possibleManualDropIds": [] },
         "enemyTeam": {
           "id": "crisis_wave_1",
           "name": "血煞先鋒軍",
           "formationId": "frm_blood_circle",
+          "statScale": 1.35,
           "slots": [
             { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_blood_blade", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
             { "discipleId": "enm_blood_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_blood_blade", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" },
@@ -243,13 +250,14 @@
       {
         "waveNumber": 2,
         "title": "第二波：魔壇左右護法",
-        "recommendedPower": 5000,
+        "recommendedPower": 7500,
         "isLethal": true,
         "reward": { "silver": 600, "ore": 25, "herb": 25, "manualScroll": 3, "pills": 3, "reputation": 90, "possibleManualDropIds": [] },
         "enemyTeam": {
           "id": "crisis_wave_2",
           "name": "赤血護法隊",
           "formationId": "frm_spearhead",
+          "statScale": 1.42,
           "slots": [
             { "discipleId": "enm_iron_2", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_shatter_palm", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
             { "discipleId": "enm_blood_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_blood_blade", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" },
@@ -262,13 +270,14 @@
       {
         "waveNumber": 3,
         "title": "最終波：赤血教主親征",
-        "recommendedPower": 5800,
+        "recommendedPower": 8400,
         "isLethal": true,
         "reward": { "silver": 1000, "ore": 40, "herb": 40, "manualScroll": 5, "pills": 5, "reputation": 150, "possibleManualDropIds": [] },
         "enemyTeam": {
           "id": "crisis_wave_3",
           "name": "赤血教主總壇軍",
           "formationId": "frm_blood_circle",
+          "statScale": 1.52,
           "slots": [
             { "discipleId": "enm_sword_1", "row": 0, "col": 0, "role": "vanguard", "activeSkillId": "act_cloud_pierce", "internalArtId": "int_taiji_sutra", "passiveRuleId": "pas_guard_counter" },
             { "discipleId": "enm_blood_1", "row": 0, "col": 1, "role": "striker", "activeSkillId": "act_blood_blade", "internalArtId": "int_blood_sutra", "passiveRuleId": "pas_bleed_detonate" },

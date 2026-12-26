@@ -82,9 +82,12 @@ public partial class Main : Control
     private Control _appRoot = null!;
     private TitleAndCreationView _titleView = null!;
     private QiyuEventModal _qiyuModal = null!;
+    private DecadeSummaryModal _decadeSummaryModal = null!;
     private Node2D _fxLayer = null!;
     private Control _battleModeRoot = null!;
     private PanelContainer _battleToolbarPanel = null!;
+    private HBoxContainer _sandboxControlsRow = null!;
+    private Button _backToWorldBtn = null!;
     private SectMountainView _mountainView = null!;
     private SectDashboardView _sectView = null!;
     private DiscipleCultivationView _cultivationView = null!;
@@ -169,6 +172,14 @@ public partial class Main : Control
             SwitchTab(1);
             await WaitFramesAsync(8);
             SaveScreenshot(Path.Combine(outDir, "03_sect_dashboard.png"));
+
+            // 2c. Advance Decade & showcase DecadeSummaryModal
+            var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
+            RefreshCampaignStateAcrossViews();
+            _decadeSummaryModal.ShowReport(rep);
+            await WaitFramesAsync(8);
+            SaveScreenshot(Path.Combine(outDir, "03b_decade_summary_modal.png"));
+            _decadeSummaryModal.Visible = false;
 
             // 4. Disciple Cultivation
             SwitchTab(2);
@@ -440,23 +451,20 @@ public partial class Main : Control
         };
         guideRow.AddChild(guideHideBtn);
 
-        // Battle-only Sub-Toolbar (hidden on tabs 0-2)
+        // Battle-only Sub-Toolbar (hidden on tabs 0-3)
         _battleToolbarPanel = new PanelContainer();
         outer.AddChild(_battleToolbarPanel);
         var battleBar = new HBoxContainer();
         battleBar.AddThemeConstantOverride("separation", 10);
         _battleToolbarPanel.AddChild(battleBar);
 
-        _stageOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
-        foreach (var st in _catalog.Stages) _stageOption.AddItem(st.Name);
-        _stageOption.ItemSelected += idx =>
+        _backToWorldBtn = new Button { Text = "← 返回江湖地圖", Visible = false };
+        _backToWorldBtn.Pressed += () =>
         {
-            if (_inBattle) return;
-            _stageIndex = (int)idx;
-            _selectedSlot = null;
-            RefreshPrepView();
+            if (_inBattle) ExitBattleToPrep();
+            SwitchTab(3);
         };
-        battleBar.AddChild(_stageOption);
+        battleBar.AddChild(_backToWorldBtn);
 
         _formationOption = new OptionButton { CustomMinimumSize = new Vector2(150, 0) };
         foreach (var f in _catalog.Formations) _formationOption.AddItem(f.Name);
@@ -469,6 +477,21 @@ public partial class Main : Control
         };
         battleBar.AddChild(_formationOption);
 
+        _sandboxControlsRow = new HBoxContainer();
+        _sandboxControlsRow.AddThemeConstantOverride("separation", 10);
+        battleBar.AddChild(_sandboxControlsRow);
+
+        _stageOption = new OptionButton { CustomMinimumSize = new Vector2(210, 0) };
+        foreach (var st in _catalog.Stages) _stageOption.AddItem(st.Name);
+        _stageOption.ItemSelected += idx =>
+        {
+            if (_inBattle) return;
+            _stageIndex = (int)idx;
+            _selectedSlot = null;
+            RefreshPrepView();
+        };
+        _sandboxControlsRow.AddChild(_stageOption);
+
         foreach (var preset in _catalog.PlayerPresets)
         {
             var captured = preset;
@@ -479,22 +502,24 @@ public partial class Main : Control
                 LoadPreset(captured);
                 RefreshPrepView();
             };
-            battleBar.AddChild(btn);
+            _sandboxControlsRow.AddChild(btn);
         }
 
         battleBar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
-        battleBar.AddChild(new Label { Text = "種子:" });
+        var seedRow = new HBoxContainer();
+        seedRow.AddThemeConstantOverride("separation", 6);
+        seedRow.AddChild(new Label { Text = "種子:" });
         _seedInput = new LineEdit { Text = _seed.ToString(), CustomMinimumSize = new Vector2(84, 0) };
-        battleBar.AddChild(_seedInput);
-
+        seedRow.AddChild(_seedInput);
         var randSeedBtn = new Button { Text = "隨機" };
         randSeedBtn.Pressed += () =>
         {
             _seed = Random.Shared.Next(100, 99999);
             _seedInput.Text = _seed.ToString();
         };
-        battleBar.AddChild(randSeedBtn);
+        seedRow.AddChild(randSeedBtn);
+        _sandboxControlsRow.AddChild(seedRow);
 
         _startStopBtn = ThemeHelper.CreateAccentButton("開始演武", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 16);
         _startStopBtn.CustomMinimumSize = new Vector2(130, 0);
@@ -704,6 +729,12 @@ public partial class Main : Control
             var q = _campaignEngine.TryTriggerRandomQiyu(_gameState, _narrativeCatalog, new Random(), force: true);
             if (q is not null) _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
         };
+        _sectView.AdvanceDecadeRequested += () =>
+        {
+            var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
+            RefreshCampaignStateAcrossViews();
+            _decadeSummaryModal.ShowReport(rep);
+        };
         _sectView.SaveRequested += SaveCampaign;
         _sectView.LoadRequested += LoadCampaign;
         outer.AddChild(_sectView);
@@ -719,7 +750,7 @@ public partial class Main : Control
             RefreshCampaignStateAcrossViews();
         };
         outer.AddChild(_cultivationView);
-        _cultivationView.Initialize(_catalog, _progCatalog, _progService, _gameState);
+        _cultivationView.Initialize(_catalog, _progCatalog, _progService, _campaignEngine, _gameState);
 
         // Slice 4 & 6: World Factions & Kyushu Map View
         _worldView = new WorldFactionsView { Visible = false };
@@ -737,6 +768,16 @@ public partial class Main : Control
         _qiyuModal = new QiyuEventModal();
         _qiyuModal.ChoiceResolved += _ => RefreshCampaignStateAcrossViews();
         AddChild(_qiyuModal);
+
+        // Decade Summary Modal
+        _decadeSummaryModal = new DecadeSummaryModal();
+        _decadeSummaryModal.Closed += TryShowPendingQiyuModal;
+        _decadeSummaryModal.GoToCultivationRequested += () =>
+        {
+            SwitchTab(2);
+            TryShowPendingQiyuModal();
+        };
+        AddChild(_decadeSummaryModal);
 
         // Slice 5: Title & Origin Creation View
         _titleView = new TitleAndCreationView { ZIndex = 70 };
@@ -815,6 +856,8 @@ public partial class Main : Control
         _battleToolbarPanel.Visible = tabIndex == 4;
         _formationDescLabel.Visible = tabIndex == 4;
         _forecastLabel.Visible = tabIndex == 4 && !_inBattle && _isCampaignPrepMode;
+        if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
+        if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
 
         if (tabIndex == 0) _mountainView.RefreshAll();
         else if (tabIndex == 1) _sectView.RefreshAll();
@@ -1146,6 +1189,8 @@ public partial class Main : Control
         var enemyTeam = GetCurrentPrepEnemyTeam();
         var activeSlots = GetCurrentPrepPlayerSlots();
         UpdateFormationDesc();
+        if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
+        if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
 
         foreach (var (key, card) in _cardGrid)
         {
@@ -1160,6 +1205,10 @@ public partial class Main : Control
                 var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
                 if (disc is not null) card.BindCampaignPrep(_catalog, _progCatalog, _progService, disc, slot);
                 else card.BindPrep(_catalog, slot);
+            }
+            else if (key.Team == TeamSide.Enemy)
+            {
+                card.BindPrep(_catalog, slot, enemyTeam.StatScale);
             }
             else
             {

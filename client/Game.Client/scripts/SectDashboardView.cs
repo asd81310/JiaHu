@@ -10,6 +10,7 @@ public partial class SectDashboardView : Control
     public event Action? SaveRequested;
     public event Action? LoadRequested;
     public event Action? TriggerQiyuRequested;
+    public event Action? AdvanceDecadeRequested;
 
     private ProgressionCatalog _progCatalog = null!;
     private WorldCatalog _worldCatalog = null!;
@@ -112,10 +113,7 @@ public partial class SectDashboardView : Control
         _advanceBtn.Pressed += () =>
         {
             if (_state is null || _state.Clock.Phase == CampaignPhase.GameOver) return;
-            var rep = _engine.AdvanceDecade(_state);
-            _statusBanner.Text = $"已結算 第 {rep.FinishedYear} 年 {rep.FinishedMonth} 月 {CampaignEngine.GetDecadeDisplayName(rep.FinishedDecade)}（共 {rep.Logs.Count} 則動態）";
-            RefreshAll();
-            StateChanged?.Invoke();
+            AdvanceDecadeRequested?.Invoke();
         };
         stripRow.AddChild(_advanceBtn);
 

@@ -1,4 +1,5 @@
 using Godot;
+using JiaHu.Core.Campaign;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -12,6 +13,7 @@ public partial class DiscipleCultivationView : Control
     private GameCatalog _battleCatalog = null!;
     private ProgressionCatalog _progCatalog = null!;
     private DiscipleProgressionService _service = null!;
+    private CampaignEngine _engine = null!;
     private GameState _state = null!;
     private string _selectedDiscipleId = "";
 
@@ -26,6 +28,8 @@ public partial class DiscipleCultivationView : Control
     private Label _realmInfoLabel = null!;
     private Button _cultivateBtn = null!;
     private Button _breakthroughBtn = null!;
+    private Label _injuryStateLabel = null!;
+    private Button _treatBtn = null!;
 
     private OptionButton _weaponOption = null!;
     private OptionButton _armorOption = null!;
@@ -49,11 +53,13 @@ public partial class DiscipleCultivationView : Control
         GameCatalog battleCatalog,
         ProgressionCatalog progCatalog,
         DiscipleProgressionService service,
+        CampaignEngine engine,
         GameState state)
     {
         _battleCatalog = battleCatalog;
         _progCatalog = progCatalog;
         _service = service;
+        _engine = engine;
         _state = state;
         _selectedDiscipleId = state.Disciples.FirstOrDefault()?.Id ?? "";
 
@@ -161,9 +167,9 @@ public partial class DiscipleCultivationView : Control
         realmBtns.AddThemeConstantOverride("separation", 10);
         realmVBox.AddChild(realmBtns);
 
-        _cultivateBtn = ThemeHelper.CreateAccentButton("閉關修煉 (+80修為)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
+        _cultivateBtn = ThemeHelper.CreateAccentButton("掌門指點 (-60銀 → +55修為)", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 14);
         _cultivateBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _cultivateBtn.Pressed += () => ExecuteAction(_service.CultivateRealm(_state, _selectedDiscipleId, 80));
+        _cultivateBtn.Pressed += () => ExecuteCampaignAction(_engine.CoachDiscipleRealm(_state, _selectedDiscipleId));
         realmBtns.AddChild(_cultivateBtn);
 
         _breakthroughBtn = ThemeHelper.CreateAccentButton("境界突破", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 14);
@@ -220,26 +226,19 @@ public partial class DiscipleCultivationView : Control
         aRemove.Pressed += () => ExecuteAction(_service.UnequipItem(_state, _selectedDiscipleId, EquipmentSlot.Armor));
         aRow.AddChild(aRemove);
 
-        // Injury test bar
+        // Injury treatment bar (clean production UI, no debug simulation buttons)
         var injRow = new HBoxContainer();
-        injRow.AddThemeConstantOverride("separation", 8);
+        injRow.AddThemeConstantOverride("separation", 10);
         centerVBox.AddChild(injRow);
-        var injLbl = new Label { Text = "傷勢測試：" };
-        injLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
-        injRow.AddChild(injLbl);
-        var healthyBtn = new Button { Text = "恢復健康" };
-        healthyBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.Healthy, 0));
-        injRow.AddChild(healthyBtn);
-        var lightBtn = new Button { Text = "模擬輕傷 (-15%)" };
-        lightBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.LightInjury, 2));
-        injRow.AddChild(lightBtn);
-        var severeBtn = new Button { Text = "模擬重傷 (-35% / 禁突破)" };
-        severeBtn.Pressed += () => ExecuteAction(_service.SetInjury(_state, _selectedDiscipleId, InjuryStatus.SevereInjury, 3));
-        injRow.AddChild(severeBtn);
+        _injuryStateLabel = new Label { Text = "傷勢狀態：健康", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _injuryStateLabel.AddThemeFontSizeOverride("font_size", 14);
+        _injuryStateLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        injRow.AddChild(_injuryStateLabel);
 
-        var treatBtn = ThemeHelper.CreateAccentButton("醫館急診 (-8藥)", ThemeHelper.GoldAccent, Color.FromHtml("#3A311E"), 13);
-        treatBtn.Pressed += () => TreatRequested?.Invoke(_selectedDiscipleId);
-        injRow.AddChild(treatBtn);
+        _treatBtn = ThemeHelper.CreateAccentButton("目前健康", ThemeHelper.GoldAccent, Color.FromHtml("#3A311E"), 13);
+        _treatBtn.Disabled = true;
+        _treatBtn.Pressed += () => TreatRequested?.Invoke(_selectedDiscipleId);
+        injRow.AddChild(_treatBtn);
 
         // Right column: Martial Arts mastery + Library + log
         var rightPanel = new PanelContainer { CustomMinimumSize = new Vector2(540, 0), SizeFlagsVertical = SizeFlags.ExpandFill };
@@ -295,6 +294,15 @@ public partial class DiscipleCultivationView : Control
             var color = evt is RealmBreakthroughEvent or SkillTierUnlockedEvent ? "#E6B85C" : "#9AE6B4";
             AppendLog($"[color={color}]• {evt.Message}[/color]");
         }
+        RefreshAll();
+        StateChanged?.Invoke();
+    }
+
+    private void ExecuteCampaignAction(CampaignActionResult result)
+    {
+        var color = result.Success ? "#9AE6B4" : "#E05A5A";
+        AppendLog($"[color={color}]• {result.Message}[/color]");
+        if (!result.Success) return;
         RefreshAll();
         StateChanged?.Invoke();
     }
@@ -357,6 +365,14 @@ public partial class DiscipleCultivationView : Control
         _discNameLabel.Text = $"{disc.Name}  [{curRealm.Name}]  戰力 {stats.CombatPowerScore}";
         _discTitleLabel.Text = $"{disc.Title}  |  潛質 {disc.Potential:F2}x  |  狀態：{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}" +
                                (disc.InjuryDecadesLeft > 0 ? $"（餘 {disc.InjuryDecadesLeft} 旬）" : "");
+
+        var isInjured = disc.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury;
+        _injuryStateLabel.Text = isInjured
+            ? $"傷勢狀態：{DiscipleProgressionService.GetInjuryDisplayName(disc.InjuryStatus)}（餘 {disc.InjuryDecadesLeft} 旬；可排程休養或醫館急診）"
+            : "傷勢狀態：健康（戰力發揮 100%）";
+        _injuryStateLabel.AddThemeColorOverride("font_color", isInjured ? ThemeHelper.BleedRed : Color.FromHtml("#9AE6B4"));
+        _treatBtn.Disabled = !isInjured;
+        _treatBtn.Text = isInjured ? "醫館急診 (-8藥)" : "目前健康";
 
         _statsLabel.Text =
             $"氣血 {stats.MaxHp:F0}    攻擊 {stats.Atk:F1}    防禦 {stats.Def:F1}\n" +
@@ -447,9 +463,9 @@ public partial class DiscipleCultivationView : Control
             title.AddThemeFontSizeOverride("font_size", 14);
             top.AddChild(title);
 
-            var trainBtn = new Button { Text = "演練 (+90)", Disabled = mastery.Level >= _progCatalog.MaxMasteryLevel };
+            var trainBtn = new Button { Text = "陪練 (-45銀)", Disabled = mastery.Level >= _progCatalog.MaxMasteryLevel };
             var sid = mastery.SkillId;
-            trainBtn.Pressed += () => ExecuteAction(_service.TrainSkill(_state, _selectedDiscipleId, sid, 90));
+            trainBtn.Pressed += () => ExecuteCampaignAction(_engine.CoachDiscipleSkill(_state, _selectedDiscipleId, sid));
             top.AddChild(trainBtn);
 
             if (!isEquipped)
