@@ -1,6 +1,7 @@
 using Godot;
 using JiaHu.Core.Bridge;
 using JiaHu.Core.Campaign;
+using JiaHu.Core.Common;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -225,7 +226,11 @@ public partial class Main : Control
         _battleArena.CampaignStateChanged += RefreshCampaignStateAcrossViews;
         _battleArena.AutoSaveRequested += () => SaveCampaign(silent: true);
         _battleArena.ToastRequested += (msg, col) => ShowToast(msg, col);
-        _battleArena.HideResultRequested += () => _resultPanel.Visible = false;
+        _battleArena.HideResultRequested += () =>
+        {
+            _resultPanel.Visible = false;
+            SyncModalFocusTrap();
+        };
         _battleArena.ShowResultRequested += (res, hasNext, lines, isCampaign, playerSlots, outcome) =>
         {
             _resultPanel.ShowResult(
@@ -236,6 +241,7 @@ public partial class Main : Control
                 playerSlots: playerSlots,
                 catalog: _catalog,
                 campaignOutcome: outcome);
+            SyncModalFocusTrap();
         };
         outer.AddChild(_battleArena);
         _battleArena.Initialize(_catalog, _progCatalog, _worldCatalog, _progService, _battleAdapter, _campaignEngine, _gameState, _fxLayer);
@@ -246,13 +252,19 @@ public partial class Main : Control
         {
             _battleArena.ExitBattleToPrep();
             TryShowEndingModal();
+            SyncModalFocusTrap();
         };
-        _resultPanel.NextStageRequested += () => _battleArena.AdvanceToNextSandboxStage();
+        _resultPanel.NextStageRequested += () =>
+        {
+            _battleArena.AdvanceToNextSandboxStage();
+            SyncModalFocusTrap();
+        };
         _resultPanel.ReturnToWorldRequested += () =>
         {
             _battleArena.ExitBattleToPrep();
             SwitchTab(3);
             TryShowEndingModal();
+            SyncModalFocusTrap();
         };
         AddChild(_resultPanel);
 
@@ -276,6 +288,7 @@ public partial class Main : Control
             if (rep.WasMonthEnd) SaveCampaign(silent: true);
             RefreshCampaignStateAcrossViews();
             _decadeSummaryModal.ShowReport(rep);
+            SyncModalFocusTrap();
         };
         _sectView.SaveRequested += () => SaveCampaign();
         _sectView.LoadRequested += LoadCampaign;
@@ -310,6 +323,7 @@ public partial class Main : Control
                 playerSlots: outcome.PlayerSlots,
                 catalog: _catalog,
                 campaignOutcome: outcome);
+            SyncModalFocusTrap();
         };
         outer.AddChild(_worldView);
         _worldView.Initialize(_campaignEngine, _narrativeCatalog, _progService, _gameState);
@@ -336,7 +350,11 @@ public partial class Main : Control
 
         // Slice 7: Qiyu Event Modal
         _qiyuModal = new QiyuEventModal();
-        _qiyuModal.ChoiceResolved += _ => RefreshCampaignStateAcrossViews();
+        _qiyuModal.ChoiceResolved += _ =>
+        {
+            RefreshCampaignStateAcrossViews();
+            SyncModalFocusTrap();
+        };
         AddChild(_qiyuModal);
 
         // Decade Summary Modal
@@ -345,17 +363,20 @@ public partial class Main : Control
         {
             TryShowPendingQiyuModal();
             TryShowEndingModal();
+            SyncModalFocusTrap();
         };
         _decadeSummaryModal.GoToCultivationRequested += () =>
         {
             SwitchTab(2);
             TryShowPendingQiyuModal();
             TryShowEndingModal();
+            SyncModalFocusTrap();
         };
         AddChild(_decadeSummaryModal);
 
         // Campaign Ending Modal
         _endingModal = new CampaignEndingModal();
+        _endingModal.KeepInspectingRequested += SyncModalFocusTrap;
         _endingModal.NewGameRequested += () =>
         {
             ShowTitleOverlay(true);
@@ -413,16 +434,39 @@ public partial class Main : Control
             _titleView.ShowTitle();
             _battleArena.PauseIfRunning();
         }
+        SyncModalFocusTrap();
+    }
+
+    private void SyncModalFocusTrap()
+    {
+        if (_appRoot is null || !IsInstanceValid(_appRoot)) return;
+        var modalOpen = (_titleView?.Visible ?? false)
+            || (_qiyuModal?.Visible ?? false)
+            || (_decadeSummaryModal?.Visible ?? false)
+            || (_endingModal?.Visible ?? false)
+            || (_resultPanel?.Visible ?? false);
+        _appRoot.FocusBehaviorRecursive = modalOpen
+            ? FocusBehaviorRecursiveEnum.Disabled
+            : FocusBehaviorRecursiveEnum.Inherited;
+        _appRoot.MouseBehaviorRecursive = modalOpen
+            ? MouseBehaviorRecursiveEnum.Disabled
+            : MouseBehaviorRecursiveEnum.Inherited;
     }
 
     private void TriggerRandomQiyuModal()
     {
-        var rng = new Random(_gameState.CampaignSeed + _gameState.Clock.Year * 131 + _gameState.Clock.Month * 47 + _gameState.Clock.Decade * 19 + _gameState.World.SeenQiyuEventIds.Count * 7);
+        var seed = DeterministicSeed.Derive(
+            _gameState.CampaignSeed,
+            "qiyu_explore",
+            _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade,
+            _gameState.World.SeenQiyuEventIds.Count);
+        var rng = new Random(seed);
         var q = _campaignEngine.ExploreQiyuThisDecade(_gameState, _narrativeCatalog, rng);
         if (q is not null)
         {
             _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
             RefreshCampaignStateAcrossViews();
+            SyncModalFocusTrap();
         }
         else if (!_campaignEngine.CanExploreQiyuThisDecade(_gameState, out var reason) && !string.IsNullOrEmpty(reason))
         {
@@ -436,6 +480,7 @@ public partial class Main : Control
         if (_qiyuModal.Visible) return;
         var ev = _narrativeCatalog.GetQiyuEvent(_gameState.World.PendingQiyuEventId);
         _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, ev);
+        SyncModalFocusTrap();
     }
 
     private void TryShowEndingModal()
@@ -444,6 +489,7 @@ public partial class Main : Control
         if (_endingModal.Visible) return;
         _endingShown = true;
         _endingModal.ShowEnding(_gameState, _campaignEngine, _progCatalog);
+        SyncModalFocusTrap();
     }
 
     private void SwitchTab(int tabIndex)
@@ -550,11 +596,21 @@ public partial class Main : Control
                 _decadeSummaryModal.Visible = false;
                 TryShowPendingQiyuModal();
                 TryShowEndingModal();
+                SyncModalFocusTrap();
+                return;
+            }
+            if (_resultPanel.Visible)
+            {
+                _resultPanel.Visible = false;
+                _battleArena.ExitBattleToPrep();
+                TryShowEndingModal();
+                SyncModalFocusTrap();
                 return;
             }
             if (_endingModal.Visible)
             {
                 _endingModal.Visible = false;
+                SyncModalFocusTrap();
                 return;
             }
         }
@@ -564,9 +620,9 @@ public partial class Main : Control
 
     private void SaveCampaign(bool silent = false)
     {
-        var path = CampaignSaveManager.Save(_gameState);
-        GD.Print($"Campaign saved to {path}");
-        if (!silent) ShowToast("進度已儲存！", Color.FromHtml("#68D391"));
+        var path = CampaignSaveManager.Save(_gameState, isAutosave: silent);
+        GD.Print($"Campaign saved to {path} (autosave={silent})");
+        if (!silent) ShowToast("進度已儲存至手動存檔！", Color.FromHtml("#68D391"));
     }
 
     private void LoadCampaign()
@@ -577,8 +633,21 @@ public partial class Main : Control
         _gameState = loaded.Value.State;
         BindStateToAllViews();
         RefreshCampaignHeader();
-        GD.Print($"Campaign loaded from {loaded.Value.Path}");
-        ShowToast("已讀取存檔！", ThemeHelper.QiCyan);
+        GD.Print($"Campaign loaded from {loaded.Value.Path} (backup={loaded.Value.RecoveredFromBackup}, autosave={loaded.Value.IsAutosave})");
+        if (loaded.Value.RecoveredFromBackup)
+        {
+            ShowToast("主存檔異常，已從備份檔自動還原！", ThemeHelper.GoldAccent);
+        }
+        else
+        {
+            var slotName = loaded.Value.IsAutosave ? "自動存檔" : "手動存檔";
+            ShowToast($"已讀取{slotName}！", ThemeHelper.QiCyan);
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_toastTween is not null && _toastTween.IsValid()) _toastTween.Kill();
     }
 
     // Visual QA Hooks (used only by VisualQaRunner)
@@ -628,6 +697,10 @@ public partial class Main : Control
         _battleArena.OnSlotClicked(TeamSide.Player, 0, 0);
     }
     internal void QaStartAndStepLiveBattle(int ticks) => _battleArena.StepLiveBattleForQa(ticks);
+    internal bool QaTriggerStanceForQa(StanceType stance) => _battleArena.TriggerStanceForQa(stance);
+    internal void QaExitBattleToPrep() => _battleArena.ExitBattleToPrep();
+    internal (int FxCount, int LabelCount, bool IsHitStopped) QaGetBattleHygieneStats() =>
+        (_battleArena.GetActiveVfxNodeCount(), _battleArena.GetActiveFloatingLabelCount(), _battleArena.IsFeedbackHitStopped());
     internal void QaSkipBattleToEnd() => _battleArena.SkipBattleToEnd();
     internal void QaShowSampleEndingModal()
     {

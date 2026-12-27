@@ -44,14 +44,30 @@ public partial class UnitCardView : PanelContainer
     private double _qiRatio;
     private double _actionRatio;
     private int _row;
+    private int _lastRowChip = -1;
     private int _hpBarBucket = -1;
     private string _lastStatusSignature = "";
     private int _tagLane;
     private int _numLane;
     private int _hitSeq;
+    private bool _hasActiveMotion;
     private Vector2 _basePosition;
+    private StyleBoxFlat? _cardStyleBox;
+    private int _lastStyleKey = int.MinValue;
     private Tween? _motionTween;
+    private Tween? _flashTween;
+    private Tween? _scaleTween;
+    private readonly List<Label> _floatingLabels = [];
     private Color _teamBorder;
+
+    public int ActiveFloatingLabelCount
+    {
+        get
+        {
+            PruneFloatingLabels();
+            return _floatingLabels.Count;
+        }
+    }
 
     public void Initialize(TeamSide team, int row, int col)
     {
@@ -232,7 +248,7 @@ public partial class UnitCardView : PanelContainer
     public void SetLiveMode(bool isLive)
     {
         _isLive = isLive;
-        ZIndex = 0;
+        ResetTransientEffects();
         if (!isLive)
         {
             _isGuardBroken = false;
@@ -255,6 +271,8 @@ public partial class UnitCardView : PanelContainer
     private void UpdateRowChip(int row)
     {
         _row = row;
+        if (_lastRowChip == row) return;
+        _lastRowChip = row;
         var isFront = row == 0;
         _rowChipLabel.Text = isFront ? "前" : "後";
         var accent = isFront ? ThemeHelper.GoldAccent : ThemeHelper.QiCyan;
@@ -320,8 +338,7 @@ public partial class UnitCardView : PanelContainer
         _row = Row;
         _lastStatusSignature = "";
         RuntimeId = null;
-        ZIndex = 0;
-        Modulate = Colors.White;
+        ResetTransientEffects();
         _contentBox.Visible = false;
         _emptyLabel.Visible = true;
         _prepTargetHintLabel.Visible = false;
@@ -532,6 +549,7 @@ public partial class UnitCardView : PanelContainer
 
         foreach (var child in _statusPillRow.GetChildren())
         {
+            _statusPillRow.RemoveChild(child);
             child.QueueFree();
         }
 
@@ -547,96 +565,249 @@ public partial class UnitCardView : PanelContainer
         }
     }
 
-    public void PlayAttackLunge(bool facingRight)
+    private void PruneFloatingLabels()
+    {
+        for (var i = _floatingLabels.Count - 1; i >= 0; i--)
+        {
+            if (!GodotObject.IsInstanceValid(_floatingLabels[i]))
+            {
+                _floatingLabels.RemoveAt(i);
+            }
+        }
+    }
+
+    public void ResetTransientEffects()
+    {
+        if (_motionTween is not null && _motionTween.IsValid()) _motionTween.Kill();
+        if (_flashTween is not null && _flashTween.IsValid()) _flashTween.Kill();
+        if (_scaleTween is not null && _scaleTween.IsValid()) _scaleTween.Kill();
+        if (_hasActiveMotion)
+        {
+            Position = _basePosition;
+            _hasActiveMotion = false;
+        }
+
+        foreach (var lbl in _floatingLabels)
+        {
+            if (GodotObject.IsInstanceValid(lbl))
+            {
+                lbl.GetParent()?.RemoveChild(lbl);
+                lbl.QueueFree();
+            }
+        }
+        _floatingLabels.Clear();
+        _tagLane = 0;
+        _numLane = 0;
+        Scale = Vector2.One;
+        ZIndex = 0;
+        Modulate = (_isLive && _isDead) ? new Color(0.55f, 0.55f, 0.60f, 0.78f) : Colors.White;
+    }
+
+    public override void _ExitTree() => ResetTransientEffects();
+
+    public void PlayAttackLunge(bool facingRight, bool reducedMotion = false)
     {
         if (!IsInsideTree()) return;
         if (_motionTween is not null && _motionTween.IsValid())
         {
             _motionTween.Kill();
-            Position = _basePosition;
+            if (_hasActiveMotion) Position = _basePosition;
         }
         else
         {
             _basePosition = Position;
         }
+        _hasActiveMotion = true;
+
+        if (reducedMotion)
+        {
+            var softOffset = facingRight ? 8f : -8f;
+            _motionTween = CreateTween();
+            _motionTween.SetIgnoreTimeScale(true);
+            _motionTween.TweenProperty(this, "position:x", _basePosition.X + softOffset, 0.08);
+            _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.10);
+            _motionTween.TweenCallback(Callable.From(() =>
+            {
+                if (IsInstanceValid(this)) _hasActiveMotion = false;
+            }));
+            return;
+        }
+
+        // Sakurai motion principle: brief anticipation pullback -> snappy strike -> eased follow-through.
         ZIndex = 12;
-        var offset = facingRight ? 16f : -16f;
+        var dir = facingRight ? 1f : -1f;
         _motionTween = CreateTween();
-        _motionTween.TweenProperty(this, "position:x", _basePosition.X + offset, 0.09);
-        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.11);
+        _motionTween.SetIgnoreTimeScale(true);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X - 4f * dir, 0.03)
+            .SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X + 18f * dir, 0.05)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Expo);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.12)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
         _motionTween.TweenCallback(Callable.From(() =>
         {
-            if (IsInstanceValid(this)) ZIndex = 0;
+            if (IsInstanceValid(this))
+            {
+                ZIndex = 0;
+                _hasActiveMotion = false;
+            }
         }));
     }
 
-    public void PlayHitFlash()
+    public void PlayHitFlash(bool heavy = false, bool reducedMotion = false) =>
+        PlayElementalFlash(
+            heavy ? new Color(1.45f, 0.82f, 0.62f, 1f) : new Color(1.30f, 0.72f, 0.72f, 1f),
+            heavy,
+            reducedMotion);
+
+    public void PlayElementalFlash(Color tint, bool heavy = false, bool reducedMotion = false)
     {
         if (!IsInsideTree() || _isDead) return;
-        var tween = CreateTween();
-        Modulate = new Color(1.35f, 0.75f, 0.75f, 1f);
-        tween.TweenProperty(this, "modulate", Colors.White, 0.18);
+        if (_flashTween is not null && _flashTween.IsValid()) _flashTween.Kill();
+        _flashTween = CreateTween();
+        _flashTween.SetIgnoreTimeScale(true);
+
+        if (reducedMotion)
+        {
+            Modulate = tint.Lerp(Colors.White, 0.65f);
+            _flashTween.TweenProperty(this, "modulate", Colors.White, 0.16);
+            return;
+        }
+
+        Modulate = tint;
+        _flashTween.TweenProperty(this, "modulate", Colors.White, heavy ? 0.22 : 0.17);
+
+        if (_scaleTween is not null && _scaleTween.IsValid()) _scaleTween.Kill();
+        PivotOffset = Size * 0.5f;
+        Scale = heavy ? new Vector2(1.08f, 0.92f) : new Vector2(1.04f, 0.96f);
+        _scaleTween = CreateTween();
+        _scaleTween.SetIgnoreTimeScale(true);
+        _scaleTween.TweenProperty(this, "scale", Vector2.One, heavy ? 0.18 : 0.14)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
     }
 
-    public void PlayGuardBreakShake()
+    public void PlayInterceptBrace(bool facingRight, bool reducedMotion = false)
     {
         if (!IsInsideTree() || _isDead) return;
+        PlayElementalFlash(new Color(0.85f, 1.32f, 1.48f, 1f), heavy: false, reducedMotion);
+        if (reducedMotion) return;
+
         if (_motionTween is not null && _motionTween.IsValid())
         {
             _motionTween.Kill();
-            Position = _basePosition;
+            if (_hasActiveMotion) Position = _basePosition;
         }
         else
         {
             _basePosition = Position;
         }
+        _hasActiveMotion = true;
+        var dir = facingRight ? 1f : -1f;
+        _motionTween = CreateTween();
+        _motionTween.SetIgnoreTimeScale(true);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X + 7f * dir, 0.05)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.12)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
+        _motionTween.TweenCallback(Callable.From(() =>
+        {
+            if (IsInstanceValid(this)) _hasActiveMotion = false;
+        }));
+    }
+
+    public void PlayGuardBreakShake(bool reducedMotion = false)
+    {
+        if (!IsInsideTree() || _isDead) return;
+        if (_flashTween is not null && _flashTween.IsValid()) _flashTween.Kill();
+        _flashTween = CreateTween();
+        _flashTween.SetIgnoreTimeScale(true);
+        Modulate = reducedMotion ? new Color(1.15f, 1.08f, 0.85f, 1f) : new Color(1.55f, 1.32f, 0.65f, 1f);
+        _flashTween.TweenProperty(this, "modulate", Colors.White, 0.24);
+        if (reducedMotion) return;
+
+        if (_motionTween is not null && _motionTween.IsValid())
+        {
+            _motionTween.Kill();
+            if (_hasActiveMotion) Position = _basePosition;
+        }
+        else
+        {
+            _basePosition = Position;
+        }
+        _hasActiveMotion = true;
         ZIndex = 10;
         _motionTween = CreateTween();
-        _motionTween.TweenProperty(this, "position:x", _basePosition.X - 7f, 0.04);
+        _motionTween.SetIgnoreTimeScale(true);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X - 8f, 0.04);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X + 7f, 0.04);
         _motionTween.TweenProperty(this, "position:x", _basePosition.X - 4f, 0.04);
-        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.05);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X + 2f, 0.03);
+        _motionTween.TweenProperty(this, "position:x", _basePosition.X, 0.04);
         _motionTween.TweenCallback(Callable.From(() =>
         {
-            if (IsInstanceValid(this)) ZIndex = 0;
+            if (IsInstanceValid(this))
+            {
+                ZIndex = 0;
+                _hasActiveMotion = false;
+            }
         }));
-
-        var flash = CreateTween();
-        Modulate = new Color(1.55f, 1.32f, 0.65f, 1f);
-        flash.TweenProperty(this, "modulate", Colors.White, 0.24);
     }
 
-    public void SpawnFloatingText(string text, Color color, bool large = false)
+    public void SpawnFloatingText(string text, Color color, bool large = false) =>
+        SpawnFloatingText(text, color, large ? FloatingTextTier.KeyBanner : FloatingTextTier.Normal);
+
+    public void SpawnFloatingText(string text, Color color, FloatingTextTier tier)
     {
         if (!IsInsideTree()) return;
+        PruneFloatingLabels();
+        while (_floatingLabels.Count >= 6)
+        {
+            var oldest = _floatingLabels[0];
+            _floatingLabels.RemoveAt(0);
+            if (GodotObject.IsInstanceValid(oldest))
+            {
+                oldest.GetParent()?.RemoveChild(oldest);
+                oldest.QueueFree();
+            }
+        }
+
+        var (fontSize, outlineSize, popScale, rise, duration, isTopBand) = tier switch
+        {
+            FloatingTextTier.Subtle => (13, 3, 1.10f, 14f, 0.62, false),
+            FloatingTextTier.Normal => (15, 4, 1.22f, 18f, 0.74, false),
+            FloatingTextTier.Skill => (17, 4, 1.34f, 22f, 0.84, false),
+            FloatingTextTier.HeavyCrit => (21, 5, 1.56f, 28f, 0.96, true),
+            FloatingTextTier.KeyBanner => (20, 5, 1.46f, 24f, 1.00, true),
+            _ => (15, 4, 1.22f, 18f, 0.74, false)
+        };
+
         var lbl = new Label
         {
             Text = text,
             TopLevel = true,
-            ZIndex = 30,
+            ZIndex = isTopBand ? 34 : 30,
             MouseFilter = MouseFilterEnum.Ignore,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        lbl.AddThemeFontSizeOverride("font_size", large ? 19 : 15);
+        lbl.AddThemeFontSizeOverride("font_size", fontSize);
         lbl.AddThemeColorOverride("font_color", color);
         lbl.AddThemeColorOverride("font_outline_color", Colors.Black);
-        lbl.AddThemeConstantOverride("outline_size", 4);
+        lbl.AddThemeConstantOverride("outline_size", outlineSize);
 
         Vector2 localPos;
-        if (large)
+        if (isTopBand)
         {
-            // Dedicated top-center clear band for synergy / reaction / guard-break / critical tags (2 non-overlapping rows).
             var lane = _tagLane;
             _tagLane = (_tagLane + 1) % 2;
             var tagWidth = Math.Max(Size.X - 16f, 120f);
             lbl.CustomMinimumSize = new Vector2(tagWidth, 0);
-            lbl.Size = new Vector2(tagWidth, 26f);
-            var clampedY = Math.Clamp(8f + lane * 24f, 8f, Math.Max(12f, Size.Y * 0.30f));
+            lbl.Size = new Vector2(tagWidth, 28f);
+            var baseY = tier == FloatingTextTier.HeavyCrit ? 22f : 8f;
+            var clampedY = Math.Clamp(baseY + lane * 24f, 8f, Math.Max(14f, Size.Y * 0.36f));
             localPos = new Vector2(8f, clampedY);
         }
         else
         {
-            // Clear central/lower-middle band strictly above the skill footer with subtle horizontal jitter.
             var lane = _numLane;
             _numLane = (_numLane + 1) % 2;
             var jitter = ((_hitSeq++ % 3) - 1) * 6f;
@@ -646,85 +817,83 @@ public partial class UnitCardView : PanelContainer
             var localX = Math.Clamp(baseX + jitter, 10f, maxX);
             var localY = Math.Clamp(Size.Y * (lane == 0 ? 0.50f : 0.62f), 64f, Math.Max(68f, Size.Y - 62f));
             lbl.CustomMinimumSize = new Vector2(colWidth, 0);
-            lbl.Size = new Vector2(colWidth, 22f);
+            lbl.Size = new Vector2(colWidth, 24f);
             localPos = new Vector2(localX, localY);
         }
 
         // TopLevel = true prevents PanelContainer from overriding Position/Size during layout sorting.
         lbl.GlobalPosition = GlobalPosition + localPos;
         lbl.PivotOffset = lbl.Size * 0.5f;
-        var popScale = large ? 1.38f : 1.24f;
         lbl.Scale = new Vector2(popScale, popScale);
         AddChild(lbl);
+        _floatingLabels.Add(lbl);
 
-        var duration = large ? 0.96 : 0.78;
-        var rise = large ? 26f : 18f;
-        var tween = CreateTween();
+        var tween = lbl.CreateTween();
+        tween.SetIgnoreTimeScale(true);
         tween.SetParallel(true);
-        tween.TweenProperty(lbl, "scale", Vector2.One, 0.14).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
+        tween.TweenProperty(lbl, "scale", Vector2.One, 0.16).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
         tween.TweenProperty(lbl, "global_position:y", lbl.GlobalPosition.Y - rise, duration);
-        tween.TweenProperty(lbl, "modulate:a", 0.0f, Math.Max(0.25, duration - 0.24)).SetDelay(0.24);
+        tween.TweenProperty(lbl, "modulate:a", 0.0f, Math.Max(0.24, duration - 0.24)).SetDelay(0.24);
         tween.Chain().TweenCallback(Callable.From(() =>
         {
+            _floatingLabels.Remove(lbl);
             if (IsInstanceValid(lbl)) lbl.QueueFree();
         }));
     }
 
     private void ApplyCardStyle()
     {
+        var stateCode = _selected ? 1
+            : (!_occupied ? 2
+            : (_isLive && _isDead ? 3
+            : (_isLive && _isGuardBroken ? 4
+            : (_isLive && _isStunned ? 5
+            : (_isLive && _hpRatio <= 0.30 ? 6 : 7)))));
+        var isReadyGlow = _occupied && _isLive && !_isDead && !_selected && (_actionRatio >= 0.88 || _qiRatio >= 0.90);
+        var styleKey = stateCode * 10 + (isReadyGlow ? 1 : 0);
+        if (_cardStyleBox is not null && styleKey == _lastStyleKey) return;
+        _lastStyleKey = styleKey;
+
         Color bg;
         Color border;
         int width;
-
-        if (_selected)
+        switch (stateCode)
         {
-            bg = Color.FromHtml("#2B3445");
-            border = ThemeHelper.GoldAccent;
-            width = 3;
-        }
-        else if (!_occupied)
-        {
-            bg = Color.FromHtml("#13171D");
-            border = Color.FromHtml("#232A35");
-            width = 1;
-        }
-        else if (_isLive && _isDead)
-        {
-            bg = Color.FromHtml("#15181F");
-            border = Color.FromHtml("#39404E");
-            width = 1;
-        }
-        else if (_isLive && _isGuardBroken)
-        {
-            bg = Color.FromHtml("#2A221A");
-            border = Color.FromHtml("#F6AD55");
-            width = 3;
-        }
-        else if (_isLive && _isStunned)
-        {
-            bg = Color.FromHtml("#1A2633");
-            border = Color.FromHtml("#4FC3F7");
-            width = 3;
-        }
-        else if (_isLive && _hpRatio <= 0.30)
-        {
-            bg = Color.FromHtml("#2B1A1E");
-            border = Color.FromHtml("#FF5C5C");
-            width = 2;
-        }
-        else
-        {
-            bg = ThemeHelper.PanelBg;
-            border = _teamBorder;
-            width = 2;
+            case 1:
+                bg = Color.FromHtml("#2B3445"); border = ThemeHelper.GoldAccent; width = 3; break;
+            case 2:
+                bg = Color.FromHtml("#13171D"); border = Color.FromHtml("#232A35"); width = 1; break;
+            case 3:
+                bg = Color.FromHtml("#15181F"); border = Color.FromHtml("#39404E"); width = 1; break;
+            case 4:
+                bg = Color.FromHtml("#2A221A"); border = Color.FromHtml("#F6AD55"); width = 3; break;
+            case 5:
+                bg = Color.FromHtml("#1A2633"); border = Color.FromHtml("#4FC3F7"); width = 3; break;
+            case 6:
+                bg = Color.FromHtml("#2B1A1E"); border = Color.FromHtml("#FF5C5C"); width = 2; break;
+            default:
+                bg = ThemeHelper.PanelBg; border = _teamBorder; width = 2; break;
         }
 
-        if (_occupied && _isLive && !_isDead && !_selected && (_actionRatio >= 0.88 || _qiRatio >= 0.90))
+        if (isReadyGlow)
         {
             border = border.Lerp(ThemeHelper.GoldAccent, 0.35f);
         }
 
-        AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(bg, border, width, 8, 8));
+        if (_cardStyleBox is null)
+        {
+            _cardStyleBox = ThemeHelper.MakeBox(bg, border, width, 8, 8);
+            AddThemeStyleboxOverride("panel", _cardStyleBox);
+        }
+        else
+        {
+            _cardStyleBox.BgColor = bg;
+            _cardStyleBox.BorderColor = border;
+            _cardStyleBox.BorderWidthLeft = width;
+            _cardStyleBox.BorderWidthRight = width;
+            _cardStyleBox.BorderWidthTop = width;
+            _cardStyleBox.BorderWidthBottom = width;
+        }
     }
 
     private sealed partial class RoleCrestOverlay : Control

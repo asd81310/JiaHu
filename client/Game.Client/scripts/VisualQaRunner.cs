@@ -79,10 +79,32 @@ public static class VisualQaRunner
             await WaitFramesAsync(host, 6);
             SaveScreenshot(host, Path.Combine(outDir, "07_battle_live_polished.png"));
 
+            // 7b. Real-time Stance Intervention Callout & Aura
+            host.QaTriggerStanceForQa(StanceType.Guard);
+            await WaitFramesAsync(host, 4);
+            SaveScreenshot(host, Path.Combine(outDir, "07b_battle_intervention.png"));
+
             // 8. Post-battle breakdown panel
             host.QaSkipBattleToEnd();
             await WaitFramesAsync(host, 10);
             SaveScreenshot(host, Path.Combine(outDir, "08_result_breakdown.png"));
+
+            // 8a. Consecutive multi-battle hygiene check (zero leaked FX or floating labels)
+            host.QaExitBattleToPrep();
+            await WaitFramesAsync(host, 3);
+            var h1 = host.QaGetBattleHygieneStats();
+            if (h1.FxCount != 0 || h1.LabelCount != 0 || h1.IsHitStopped)
+                throw new InvalidOperationException($"Battle 1 leak detected: fx={h1.FxCount}, labels={h1.LabelCount}, hitStop={h1.IsHitStopped}");
+
+            host.QaStartAndStepLiveBattle(12);
+            await WaitFramesAsync(host, 3);
+            host.QaSkipBattleToEnd();
+            host.QaExitBattleToPrep();
+            await WaitFramesAsync(host, 3);
+            var h2 = host.QaGetBattleHygieneStats();
+            if (h2.FxCount != 0 || h2.LabelCount != 0 || h2.IsHitStopped)
+                throw new InvalidOperationException($"Battle 2 leak detected: fx={h2.FxCount}, labels={h2.LabelCount}, hitStop={h2.IsHitStopped}");
+            GD.Print($"Multi-battle hygiene check PASSED (after B1: fx={h1.FxCount}, labels={h1.LabelCount}; after B2: fx={h2.FxCount}, labels={h2.LabelCount})");
 
             // 8b. Epilogue scorecard preview
             host.QaShowSampleEndingModal();

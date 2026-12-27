@@ -2,6 +2,7 @@ using Godot;
 using JiaHu.Core.Battle;
 using JiaHu.Core.Bridge;
 using JiaHu.Core.Campaign;
+using JiaHu.Core.Common;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -59,8 +60,24 @@ public partial class BattleArenaController : VBoxContainer
     private PanelContainer _commanderPanel = null!;
     private HBoxContainer _commanderBar = null!;
     private HBoxContainer _arenaHBox = null!;
-    private Tween? _arenaShakeTween;
-    private Vector2 _arenaRestPos;
+    private BattleFeedbackController _feedback = null!;
+    private BattleAudioSynth _audio = null!;
+    private BattleEventPresenter _presenter = null!;
+    private ColorRect _arenaFlashRect = null!;
+    private PanelContainer _arenaCalloutPanel = null!;
+    private Label _arenaCalloutLabel = null!;
+    private PanelContainer _playerArenaFrame = null!;
+    private StyleBoxFlat _playerArenaFrameStyle = null!;
+    private PanelContainer _playerStanceBadgePanel = null!;
+    private StyleBoxFlat _playerStanceBadgeStyle = null!;
+    private Label _playerStanceBadgeLabel = null!;
+    private StyleBoxFlat _cmdSwordsStyle = null!;
+    private StyleBoxFlat _cmdBellStyle = null!;
+    private StyleBoxFlat _stanceAssaultStyle = null!;
+    private StyleBoxFlat _stanceGuardStyle = null!;
+    private StyleBoxFlat _stanceSpreadStyle = null!;
+    private Button _reducedMotionBtn = null!;
+    private Button _muteAudioBtn = null!;
     private Button _pauseBtn = null!;
     private Button _spd1Btn = null!;
     private Button _spd2Btn = null!;
@@ -73,6 +90,12 @@ public partial class BattleArenaController : VBoxContainer
     private Label _momentumLabel = null!;
     private Button _cmdSwordsBtn = null!;
     private Button _cmdBellBtn = null!;
+    private bool _wasMomentumReady;
+    private bool _lastUltVisualState;
+    private StanceType _lastRenderedStance = StanceType.Assault;
+    private int _lastAliveSignature = -1;
+    private Tween? _stanceBadgeTween;
+    private Tween? _ultReadyTween;
 
     private PrepInspectorPanel _inspector = null!;
     private RichTextLabel _combatLog = null!;
@@ -185,6 +208,21 @@ public partial class BattleArenaController : VBoxContainer
                 _speedMultiplier = 4.0;
                 UpdateSpeedButtonStyles();
                 return true;
+            case Key.Q:
+                TryChangeStance(StanceType.Assault);
+                return true;
+            case Key.W:
+                TryChangeStance(StanceType.Guard);
+                return true;
+            case Key.E:
+                TryChangeStance(StanceType.Spread);
+                return true;
+            case Key.R:
+                TryCastUltimate(CommanderSkillType.TenThousandSwords);
+                return true;
+            case Key.F:
+                TryCastUltimate(CommanderSkillType.MountainBell);
+                return true;
             default:
                 return false;
         }
@@ -208,10 +246,10 @@ public partial class BattleArenaController : VBoxContainer
     {
         if (!_inBattle || _sim is null || _sim.IsEnded) return;
 
-        if (!_paused)
+        var steps = 0;
+        if (!_paused && !_feedback.IsHitStopped)
         {
             _tickAccumulator += delta * _speedMultiplier;
-            var steps = 0;
             while (_tickAccumulator >= BattleSimulation.TickDelta && !_sim.IsEnded && steps < 10)
             {
                 _tickAccumulator -= BattleSimulation.TickDelta;
@@ -221,7 +259,14 @@ public partial class BattleArenaController : VBoxContainer
             }
         }
 
-        RefreshBattleHud();
+        if (steps > 0)
+        {
+            RefreshBattleHud();
+        }
+        else if (!_sim.IsEnded && _sim.PlayerMomentum >= 100.0)
+        {
+            UpdateUltimatePulseOnly();
+        }
     }
 
     private void BuildUi()
@@ -357,7 +402,7 @@ public partial class BattleArenaController : VBoxContainer
         arenaColumn.AddThemeConstantOverride("separation", 10);
         mainSplit.AddChild(arenaColumn);
 
-        var arenaPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var arenaPanel = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill, ClipContents = true };
         arenaPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#181C24"), ThemeHelper.BorderSubtle, 1, 10, 14));
         arenaColumn.AddChild(arenaPanel);
 
@@ -366,8 +411,64 @@ public partial class BattleArenaController : VBoxContainer
         arenaPanel.AddChild(arenaHBox);
         _arenaHBox = arenaHBox;
 
-        // Player grid (Back Col on left, Front Col facing center)
-        arenaHBox.AddChild(BuildTeamGrid(TeamSide.Player, "我方陣營（右列前排）"));
+        var arenaOverlay = new Control
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 20,
+            AnchorsPreset = (int)LayoutPreset.FullRect,
+            AnchorRight = 1,
+            AnchorBottom = 1
+        };
+        arenaPanel.AddChild(arenaOverlay);
+
+        _arenaFlashRect = new ColorRect
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Color = Colors.Transparent,
+            AnchorsPreset = (int)LayoutPreset.FullRect,
+            AnchorRight = 1,
+            AnchorBottom = 1
+        };
+        arenaOverlay.AddChild(_arenaFlashRect);
+
+        _arenaCalloutPanel = new PanelContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0.5f,
+            AnchorRight = 0.5f,
+            OffsetLeft = -270,
+            OffsetRight = 270,
+            OffsetTop = -10,
+            OffsetBottom = 26
+        };
+        _arenaCalloutLabel = new Label
+        {
+            Text = "",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _arenaCalloutLabel.AddThemeFontSizeOverride("font_size", 14);
+        _arenaCalloutLabel.AddThemeColorOverride("font_outline_color", Colors.Black);
+        _arenaCalloutLabel.AddThemeConstantOverride("outline_size", 3);
+        _arenaCalloutPanel.AddChild(_arenaCalloutLabel);
+        arenaOverlay.AddChild(_arenaCalloutPanel);
+
+        _feedback = new BattleFeedbackController();
+        AddChild(_feedback);
+        _feedback.BindTarget(_arenaHBox);
+        _feedback.BindOverlay(_arenaFlashRect, _arenaCalloutPanel, _arenaCalloutLabel);
+
+        _audio = new BattleAudioSynth();
+        AddChild(_audio);
+
+        // Player grid (Back Col on left, Front Col facing center) wrapped in stance aura frame
+        _playerArenaFrameStyle = ThemeHelper.MakeBox(Color.FromHtml("#181C24") with { A = 0.2f }, ThemeHelper.BorderSubtle with { A = 0.45f }, 2, 10, 6);
+        _playerArenaFrame = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _playerArenaFrame.AddThemeStyleboxOverride("panel", _playerArenaFrameStyle);
+        _playerArenaFrame.AddChild(BuildTeamGrid(TeamSide.Player, "我方陣營（右列前排）"));
+        arenaHBox.AddChild(_playerArenaFrame);
 
         var vsLabel = new Label
         {
@@ -419,18 +520,24 @@ public partial class BattleArenaController : VBoxContainer
         _stanceAssaultBtn = new Button
         {
             Text = "鋒矢強攻",
-            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Assault)
+            TooltipText = $"[Q] {BattleSimulation.GetStanceEffectSummary(StanceType.Assault)}"
         };
         _stanceGuardBtn = new Button
         {
             Text = "龜甲守禦",
-            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Guard)
+            TooltipText = $"[W] {BattleSimulation.GetStanceEffectSummary(StanceType.Guard)}"
         };
         _stanceSpreadBtn = new Button
         {
             Text = "散陣避鋒",
-            TooltipText = BattleSimulation.GetStanceEffectSummary(StanceType.Spread)
+            TooltipText = $"[E] {BattleSimulation.GetStanceEffectSummary(StanceType.Spread)}"
         };
+        _stanceAssaultStyle = ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8);
+        _stanceGuardStyle = ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8);
+        _stanceSpreadStyle = ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8);
+        _stanceAssaultBtn.AddThemeStyleboxOverride("normal", _stanceAssaultStyle);
+        _stanceGuardBtn.AddThemeStyleboxOverride("normal", _stanceGuardStyle);
+        _stanceSpreadBtn.AddThemeStyleboxOverride("normal", _stanceSpreadStyle);
         _stanceAssaultBtn.Pressed += () => TryChangeStance(StanceType.Assault);
         _stanceGuardBtn.Pressed += () => TryChangeStance(StanceType.Guard);
         _stanceSpreadBtn.Pressed += () => TryChangeStance(StanceType.Spread);
@@ -440,7 +547,7 @@ public partial class BattleArenaController : VBoxContainer
 
         _commanderBar.AddChild(new VSeparator());
 
-        const string momentumTooltip = "施展外功、觸發連攜、援護與承受傷害皆可累積氣勢；達 100% 時可施放掌門絕學（萬劍歸宗 / 護山金鐘）";
+        const string momentumTooltip = "施展外功、觸發連攜、援護與承受傷害皆可累積氣勢；達 100% 時可施放掌門絕學（[R]萬劍歸宗 / [F]護山金鐘）";
         _momentumLabel = new Label
         {
             Text = "氣勢 0%",
@@ -449,20 +556,55 @@ public partial class BattleArenaController : VBoxContainer
         };
         _commanderBar.AddChild(_momentumLabel);
         _momentumBar = ThemeHelper.CreateBar(Color.FromHtml("#B794F4"), 16, 100);
-        _momentumBar.CustomMinimumSize = new Vector2(120, 16);
+        _momentumBar.CustomMinimumSize = new Vector2(105, 16);
         _momentumBar.Value = 0;
         _momentumBar.TooltipText = momentumTooltip;
         _commanderBar.AddChild(_momentumBar);
 
+        _cmdSwordsStyle = ThemeHelper.MakeBox(Color.FromHtml("#2D2140"), Color.FromHtml("#B794F4"), 2, 6, 8);
         _cmdSwordsBtn = ThemeHelper.CreateAccentButton("萬劍歸宗", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 14);
-        _cmdSwordsBtn.TooltipText = BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.TenThousandSwords);
+        _cmdSwordsBtn.AddThemeStyleboxOverride("normal", _cmdSwordsStyle);
+        _cmdSwordsBtn.TooltipText = $"[R] {BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.TenThousandSwords)}";
         _cmdSwordsBtn.Pressed += () => TryCastUltimate(CommanderSkillType.TenThousandSwords);
         _commanderBar.AddChild(_cmdSwordsBtn);
 
+        _cmdBellStyle = ThemeHelper.MakeBox(Color.FromHtml("#3A311E"), ThemeHelper.GoldAccent, 2, 6, 8);
         _cmdBellBtn = ThemeHelper.CreateAccentButton("護山金鐘", ThemeHelper.GoldAccent, Color.FromHtml("#3A311E"), 14);
-        _cmdBellBtn.TooltipText = BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.MountainBell);
+        _cmdBellBtn.AddThemeStyleboxOverride("normal", _cmdBellStyle);
+        _cmdBellBtn.TooltipText = $"[F] {BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.MountainBell)}";
         _cmdBellBtn.Pressed += () => TryCastUltimate(CommanderSkillType.MountainBell);
         _commanderBar.AddChild(_cmdBellBtn);
+
+        _reducedMotionBtn = new Button
+        {
+            Text = "減震護眼",
+            ToggleMode = true,
+            TooltipText = "開啟後停用鏡頭震動、頓幀與強烈閃光（無障礙選項）"
+        };
+        _reducedMotionBtn.Toggled += pressed =>
+        {
+            _feedback.ReducedMotion = pressed;
+            if (pressed) _feedback.Reset();
+            UpdateReducedMotionStyle();
+        };
+        _commanderBar.AddChild(_reducedMotionBtn);
+        UpdateReducedMotionStyle();
+
+        _muteAudioBtn = new Button
+        {
+            Text = "音效",
+            ToggleMode = true,
+            TooltipText = "切換戰鬥音效靜音"
+        };
+        _muteAudioBtn.Toggled += pressed =>
+        {
+            _audio.Muted = pressed;
+            if (pressed) _audio.StopAll();
+            _muteAudioBtn.Text = pressed ? "靜音" : "音效";
+            UpdateMuteButtonStyle();
+        };
+        _commanderBar.AddChild(_muteAudioBtn);
+        UpdateMuteButtonStyle();
 
         // Right Sidebar: Inspector (Prep) & Combat Log (Battle)
         var sidebar = new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) };
@@ -470,38 +612,8 @@ public partial class BattleArenaController : VBoxContainer
         mainSplit.AddChild(sidebar);
 
         _inspector = new PrepInspectorPanel();
-        _inspector.AssignmentChanged += () =>
-        {
-            if (_isCampaignPrepMode && _selectedSlot is { Team: TeamSide.Player } sel)
-            {
-                var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
-                var disc = slot is null ? null : _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
-                if (slot is not null && disc is not null)
-                {
-                    disc.Loadout.Role = slot.Role;
-                    disc.Loadout.Tactic = slot.Tactic;
-                    disc.Loadout.ActiveSkillId = slot.ActiveSkillId;
-                    disc.Loadout.InternalArtId = slot.InternalArtId;
-                    disc.Loadout.PassiveRuleId = slot.PassiveRuleId;
-                }
-            }
-            RefreshPrepView();
-        };
-        _inspector.CampaignSwapRequested += newDiscipleId =>
-        {
-            if (!_isCampaignPrepMode || _selectedSlot is not { Team: TeamSide.Player } sel) return;
-            var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
-            var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == newDiscipleId);
-            if (slot is null || disc is null) return;
-            slot.DiscipleId = disc.Id;
-            slot.Role = disc.Loadout.Role;
-            slot.Tactic = disc.Loadout.Tactic;
-            slot.ActiveSkillId = disc.Loadout.ActiveSkillId;
-            slot.InternalArtId = disc.Loadout.InternalArtId;
-            slot.PassiveRuleId = disc.Loadout.PassiveRuleId;
-            RefreshPrepView();
-            _inspector.InspectCampaignDisciple(disc, slot, _campaignPrepSlots);
-        };
+        _inspector.AssignmentChanged += OnInspectorAssignmentChanged;
+        _inspector.CampaignSwapRequested += OnInspectorCampaignSwapRequested;
         sidebar.AddChild(_inspector);
         _inspector.SetCatalog(_catalog);
 
@@ -521,6 +633,41 @@ public partial class BattleArenaController : VBoxContainer
         logVBox.AddChild(_combatLog);
         sidebar.AddChild(_logPanel);
 
+        _presenter = new BattleEventPresenter(_feedback, _audio, _fxLayer, _combatLog);
+    }
+
+    private void OnInspectorAssignmentChanged()
+    {
+        if (_isCampaignPrepMode && _selectedSlot is { Team: TeamSide.Player } sel)
+        {
+            var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
+            var disc = slot is null ? null : _gameState.Disciples.FirstOrDefault(d => d.Id == slot.DiscipleId);
+            if (slot is not null && disc is not null)
+            {
+                disc.Loadout.Role = slot.Role;
+                disc.Loadout.Tactic = slot.Tactic;
+                disc.Loadout.ActiveSkillId = slot.ActiveSkillId;
+                disc.Loadout.InternalArtId = slot.InternalArtId;
+                disc.Loadout.PassiveRuleId = slot.PassiveRuleId;
+            }
+        }
+        RefreshPrepView();
+    }
+
+    private void OnInspectorCampaignSwapRequested(string newDiscipleId)
+    {
+        if (!_isCampaignPrepMode || _selectedSlot is not { Team: TeamSide.Player } sel) return;
+        var slot = _campaignPrepSlots.FirstOrDefault(s => s.Row == sel.Row && s.Col == sel.Col);
+        var disc = _gameState.Disciples.FirstOrDefault(d => d.Id == newDiscipleId);
+        if (slot is null || disc is null) return;
+        slot.DiscipleId = disc.Id;
+        slot.Role = disc.Loadout.Role;
+        slot.Tactic = disc.Loadout.Tactic;
+        slot.ActiveSkillId = disc.Loadout.ActiveSkillId;
+        slot.InternalArtId = disc.Loadout.InternalArtId;
+        slot.PassiveRuleId = disc.Loadout.PassiveRuleId;
+        RefreshPrepView();
+        _inspector.InspectCampaignDisciple(disc, slot, _campaignPrepSlots);
     }
 
     public void OpenCampaignMissionPrep(MissionOfferState offer)
@@ -590,12 +737,17 @@ public partial class BattleArenaController : VBoxContainer
 
     private void LaunchSimulation(BattleSetup setup, string label)
     {
+        ClearAllTransientBattleEffects();
         RequestBattleTab?.Invoke();
         _sim = new BattleSimulation(_catalog, setup);
         _inBattle = true;
         _paused = false;
         _tickAccumulator = 0.0;
         _liveSynergyCount = 0;
+        _wasMomentumReady = false;
+        _lastUltVisualState = false;
+        _lastAliveSignature = -1;
+        _lastRenderedStance = _sim.PlayerStance;
         _liveBattleStatusLabel.Visible = true;
         _commanderPanel.Visible = true;
         _pauseBtn.Text = "暫停";
@@ -633,6 +785,8 @@ public partial class BattleArenaController : VBoxContainer
             }
         }
 
+        UpdatePlayerStanceVisuals(_sim.PlayerStance, pop: false);
+        UpdateCommanderTooltips();
         UpdateSpeedButtonStyles();
         SetCommanderButtonsEnabled(true);
         RefreshBattleHud();
@@ -643,6 +797,8 @@ public partial class BattleArenaController : VBoxContainer
         var wrap = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         wrap.AddThemeConstantOverride("separation", 8);
 
+        var headerRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        headerRow.AddThemeConstantOverride("separation", 8);
         var header = new Label
         {
             Text = headerText,
@@ -650,7 +806,19 @@ public partial class BattleArenaController : VBoxContainer
         };
         header.AddThemeFontSizeOverride("font_size", 16);
         header.AddThemeColorOverride("font_color", side == TeamSide.Player ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent);
-        wrap.AddChild(header);
+        headerRow.AddChild(header);
+
+        if (side == TeamSide.Player)
+        {
+            _playerStanceBadgeStyle = ThemeHelper.MakeBox(Color.FromHtml("#331D20"), ThemeHelper.EnemyAccent, 1, 5, 4);
+            _playerStanceBadgePanel = new PanelContainer { Visible = false, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            _playerStanceBadgePanel.AddThemeStyleboxOverride("panel", _playerStanceBadgeStyle);
+            _playerStanceBadgeLabel = new Label { Text = "鋒矢強攻" };
+            _playerStanceBadgeLabel.AddThemeFontSizeOverride("font_size", 11);
+            _playerStanceBadgePanel.AddChild(_playerStanceBadgeLabel);
+            headerRow.AddChild(_playerStanceBadgePanel);
+        }
+        wrap.AddChild(headerRow);
 
         var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", 12);
@@ -930,8 +1098,8 @@ public partial class BattleArenaController : VBoxContainer
 
         var enemyTeam = GetCurrentPrepEnemyTeam();
         var seed = _activeCrisisWave && _gameState.World.Crisis is { Active: true } c
-            ? _gameState.CampaignSeed + 7000 + c.CurrentWave * 31
-            : _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
+            ? DeterministicSeed.Derive(_gameState.CampaignSeed, "crisis_battle", c.CurrentWave)
+            : DeterministicSeed.Derive(_gameState.CampaignSeed, "mission_battle", _gameState.Clock.Year, _gameState.Clock.Month, _gameState.Clock.Decade);
         var report = _battleAdapter.ForecastBattle(_gameState, picks, _playerFormationId, enemyTeam, seed, samples: 5);
         var riskText = report.AtRiskUnitNames is { Count: > 0 }
             ? $"高危：{string.Join("、", report.AtRiskUnitNames)}"
@@ -965,6 +1133,7 @@ public partial class BattleArenaController : VBoxContainer
 
     public void StartBattle()
     {
+        _feedback.Reset();
         if (int.TryParse(_seedInput.Text, out var parsed)) _seed = parsed;
         else _seedInput.Text = _seed.ToString();
 
@@ -973,7 +1142,7 @@ public partial class BattleArenaController : VBoxContainer
             var waveDef = _worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == c.CurrentWave);
             var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
             _activeCampaignPicks = picks;
-            var seed = _gameState.CampaignSeed + 7000 + c.CurrentWave * 31;
+            var seed = DeterministicSeed.Derive(_gameState.CampaignSeed, "crisis_battle", c.CurrentWave);
             var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, waveDef.EnemyTeam, seed);
             LaunchSimulation(setup, waveDef.Title);
             return;
@@ -983,7 +1152,7 @@ public partial class BattleArenaController : VBoxContainer
         {
             var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
             _activeCampaignPicks = picks;
-            var seed = _gameState.CampaignSeed + _gameState.Clock.Year * 100 + _gameState.Clock.Month * 10 + _gameState.Clock.Decade;
+            var seed = DeterministicSeed.Derive(_gameState.CampaignSeed, "mission_battle", _gameState.Clock.Year, _gameState.Clock.Month, _gameState.Clock.Decade);
             var setup = _battleAdapter.CompileSetup(_gameState, picks, _playerFormationId, _activeMission.EnemyTeam, seed);
             LaunchSimulation(setup, _activeMission.Title);
             return;
@@ -1008,10 +1177,17 @@ public partial class BattleArenaController : VBoxContainer
 
     public void ExitBattleToPrep()
     {
+        ClearAllTransientBattleEffects();
         _inBattle = false;
         _sim = null;
+        _wasMomentumReady = false;
+        _lastUltVisualState = false;
+        _lastAliveSignature = -1;
         _liveBattleStatusLabel.Visible = false;
         _commanderPanel.Visible = false;
+        _playerStanceBadgePanel.Visible = false;
+        _playerArenaFrameStyle.BorderColor = ThemeHelper.BorderSubtle with { A = 0.45f };
+        _playerArenaFrameStyle.BgColor = Color.FromHtml("#181C24") with { A = 0.2f };
         _startStopBtn.Text = "開始演武";
         _stageOption.Disabled = false;
         _formationOption.Disabled = false;
@@ -1027,12 +1203,69 @@ public partial class BattleArenaController : VBoxContainer
     public void SkipBattleToEnd()
     {
         if (!_inBattle || _sim is null || _sim.IsEnded) return;
+        ClearAllTransientBattleEffects();
         while (!_sim.IsEnded)
         {
             var events = _sim.StepTick();
             ApplyBattleEvents(events, animate: false);
         }
         RefreshBattleHud();
+    }
+
+    private void ClearAllTransientBattleEffects()
+    {
+        BattleVfxHelper.ClearLayer(_fxLayer);
+        if (_feedback is not null && GodotObject.IsInstanceValid(_feedback)) _feedback.Reset();
+        if (_audio is not null && GodotObject.IsInstanceValid(_audio)) _audio.StopAll();
+        if (_stanceBadgeTween is not null && _stanceBadgeTween.IsValid()) _stanceBadgeTween.Kill();
+        if (_ultReadyTween is not null && _ultReadyTween.IsValid()) _ultReadyTween.Kill();
+        if (_playerStanceBadgePanel is not null && GodotObject.IsInstanceValid(_playerStanceBadgePanel))
+            _playerStanceBadgePanel.Scale = Vector2.One;
+        if (_momentumBar is not null && GodotObject.IsInstanceValid(_momentumBar))
+            _momentumBar.Scale = Vector2.One;
+        foreach (var card in _cardGrid.Values)
+        {
+            if (GodotObject.IsInstanceValid(card)) card.ResetTransientEffects();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        ClearAllTransientBattleEffects();
+        if (_inspector is not null && GodotObject.IsInstanceValid(_inspector))
+        {
+            _inspector.AssignmentChanged -= OnInspectorAssignmentChanged;
+            _inspector.CampaignSwapRequested -= OnInspectorCampaignSwapRequested;
+        }
+        foreach (var card in _cardGrid.Values)
+        {
+            if (GodotObject.IsInstanceValid(card))
+            {
+                card.SlotClicked -= OnSlotClicked;
+            }
+        }
+    }
+
+    internal int GetActiveVfxNodeCount() =>
+        GodotObject.IsInstanceValid(_fxLayer) ? _fxLayer.GetChildCount() : 0;
+
+    internal int GetActiveFloatingLabelCount() =>
+        _cardGrid.Values.Where(GodotObject.IsInstanceValid).Sum(c => c.ActiveFloatingLabelCount);
+
+    internal bool IsFeedbackHitStopped() =>
+        _feedback is not null && GodotObject.IsInstanceValid(_feedback) && _feedback.IsHitStopped;
+
+    internal bool TriggerStanceForQa(StanceType stance)
+    {
+        if (!_inBattle || _sim is null || _sim.IsEnded) return false;
+        var events = new List<BattleEvent>();
+        if (_sim.TrySetStance(TeamSide.Player, stance, events))
+        {
+            ApplyBattleEvents(events, animate: true);
+            RefreshBattleHud();
+            return true;
+        }
+        return false;
     }
 
     private void TryChangeStance(StanceType stance)
@@ -1061,154 +1294,46 @@ public partial class BattleArenaController : VBoxContainer
     {
         foreach (var evt in events)
         {
-            switch (evt)
+            if (evt is BattleEndedEvent ended)
             {
-                case UnitActedEvent acted when animate:
-                    if (_runtimeCardMap.TryGetValue(acted.AttackerId, out var attackerCard))
-                    {
-                        attackerCard.PlayAttackLunge(acted.Team == TeamSide.Player);
-                        if (acted.IsActiveSkill)
-                        {
-                            var fxColor = acted.Team == TeamSide.Player ? ThemeHelper.QiCyan : ThemeHelper.BleedRed;
-                            foreach (var tid in acted.TargetIds)
-                            {
-                                if (_runtimeCardMap.TryGetValue(tid, out var tc))
-                                {
-                                    BattleVfxHelper.SpawnWuxiaArc(this, _fxLayer, attackerCard, tc, fxColor);
-                                    BattleVfxHelper.SpawnImpactBurst(this, _fxLayer, tc, fxColor, isGuardBreak: false);
-                                }
-                            }
-                        }
-                    }
-                    break;
+                _combatLog.AppendText($"[color=#E6B85C][{ended.TimeSeconds:F1}s] 演武結束！勝方：{(ended.Result.Winner == TeamSide.Player ? "我方" : "敵方")}[/color]\n");
+                IReadOnlyList<string>? campaignLines = null;
+                BattleCampaignOutcome? liveOutcome = null;
+                var isCampaignBattle = false;
+                if (_activeCrisisWave && _activeCampaignPicks is not null)
+                {
+                    liveOutcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
+                    campaignLines = liveOutcome.SummaryLines;
+                    isCampaignBattle = true;
+                    _activeCrisisWave = false;
+                    _activeCampaignPicks = null;
+                    AutoSaveRequested?.Invoke();
+                    CampaignStateChanged?.Invoke();
+                }
+                else if (_activeMission is not null && _activeCampaignPicks is not null)
+                {
+                    liveOutcome = _campaignEngine.CompleteLiveMissionBattle(_gameState, _activeMission, _activeCampaignPicks, ended.Result);
+                    campaignLines = liveOutcome.SummaryLines;
+                    isCampaignBattle = true;
+                    _activeMission = null;
+                    _activeCampaignPicks = null;
+                    AutoSaveRequested?.Invoke();
+                    CampaignStateChanged?.Invoke();
+                }
+                ShowResultRequested?.Invoke(
+                    ended.Result,
+                    _stageIndex + 1 < _catalog.Stages.Count,
+                    campaignLines,
+                    isCampaignBattle,
+                    GetCurrentPrepPlayerSlots(),
+                    liveOutcome);
+                continue;
+            }
 
-                case DamageEvent dmg:
-                    if (animate && _runtimeCardMap.TryGetValue(dmg.TargetUnitId, out var targetCard))
-                    {
-                        targetCard.PlayHitFlash();
-                        var isHeavy = dmg.Amount >= 100 || dmg.TagLabel == "反擊" || dmg.TagLabel == "破韌";
-                        Color col;
-                        if (dmg.IsTrueDamage)
-                            col = ThemeHelper.BleedRed;
-                        else if (isHeavy)
-                            col = ThemeHelper.GoldAccent;
-                        else if (targetCard.Team == TeamSide.Enemy)
-                            col = Color.FromHtml("#FFF7E6");
-                        else
-                            col = Color.FromHtml("#FEB2B2");
-                        var label = string.IsNullOrEmpty(dmg.TagLabel) ? $"-{(int)dmg.Amount}" : $"{dmg.TagLabel} -{(int)dmg.Amount}";
-                        targetCard.SpawnFloatingText(label, col, large: dmg.IsTrueDamage || isHeavy);
-                    }
-                    break;
-
-                case SynergyEvent syn:
-                    _liveSynergyCount++;
-                    _combatLog.AppendText($"[color=#E6B85C][{syn.TimeSeconds:F1}s] {syn.UnitName} 觸發【{syn.RuleName}】{syn.LabelText}[/color]\n");
-                    if (animate && _runtimeCardMap.TryGetValue(syn.UnitId, out var synCard))
-                    {
-                        synCard.SpawnFloatingText(syn.LabelText, ThemeHelper.GoldAccent, large: true);
-                        UnitCardView? synTargetCard = null;
-                        if (!string.IsNullOrEmpty(syn.TargetId) && _runtimeCardMap.TryGetValue(syn.TargetId, out var directTarget) && directTarget.Visible)
-                        {
-                            synTargetCard = directTarget;
-                        }
-                        else if (_sim is not null)
-                        {
-                            var livingOpponent = (synCard.Team == TeamSide.Player ? _sim.EnemyUnits : _sim.PlayerUnits)
-                                .FirstOrDefault(u => u.IsAlive);
-                            if (livingOpponent is not null && _runtimeCardMap.TryGetValue(livingOpponent.RuntimeId, out var fallbackCard) && fallbackCard.Visible)
-                                synTargetCard = fallbackCard;
-                        }
-                        if (synTargetCard is not null && synTargetCard != synCard)
-                            BattleVfxHelper.SpawnWuxiaArc(this, _fxLayer, synCard, synTargetCard, ThemeHelper.GoldAccent, isSynergy: true);
-                    }
-                    break;
-
-                case GuardBrokenEvent gb:
-                    _combatLog.AppendText($"[color=#F6AD55][{gb.TimeSeconds:F1}s] {gb.TargetName} 護體破韌！[/color]\n");
-                    if (animate && _runtimeCardMap.TryGetValue(gb.TargetId, out var gbCard))
-                    {
-                        gbCard.SpawnFloatingText("破韌!", ThemeHelper.GoldAccent, large: true);
-                        gbCard.PlayGuardBreakShake();
-                        BattleVfxHelper.SpawnImpactBurst(this, _fxLayer, gbCard, ThemeHelper.GoldAccent, isGuardBreak: true);
-                        BattleVfxHelper.PlayArenaShake(this, _arenaHBox, ref _arenaShakeTween, ref _arenaRestPos, 6f, 0.18);
-                    }
-                    break;
-
-                case HealEvent heal:
-                    if (animate && _runtimeCardMap.TryGetValue(heal.TargetUnitId, out var healCard))
-                    {
-                        healCard.SpawnFloatingText($"+{(int)heal.Amount}", Color.FromHtml("#68D391"));
-                    }
-                    break;
-
-                case StanceChangedEvent st:
-                    _combatLog.AppendText($"[color=#4FC3F7][{st.TimeSeconds:F1}s] 我方變陣：{st.DisplayName}[/color]\n");
-                    break;
-
-                case CommanderSkillEvent cs:
-                    _combatLog.AppendText($"[color=#B794F4][{cs.TimeSeconds:F1}s] 掌門施展【{cs.SkillName}】！[/color]\n");
-                    if (animate)
-                    {
-                        if (cs.SkillName.Contains("萬劍"))
-                        {
-                            BattleVfxHelper.PlayArenaShake(this, _arenaHBox, ref _arenaShakeTween, ref _arenaRestPos, 7f, 0.20);
-                            var origin = _runtimeCardMap.Values.FirstOrDefault(c => c.Team == TeamSide.Player && c.Visible);
-                            foreach (var ec in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Enemy && c.Visible))
-                            {
-                                if (origin is not null) BattleVfxHelper.SpawnWuxiaArc(this, _fxLayer, origin, ec, Color.FromHtml("#B794F4"), isHeavy: true);
-                                BattleVfxHelper.SpawnImpactBurst(this, _fxLayer, ec, Color.FromHtml("#B794F4"), isGuardBreak: false);
-                                ec.PlayHitFlash();
-                            }
-                        }
-                        else if (cs.SkillName.Contains("金鐘"))
-                        {
-                            foreach (var pc in _runtimeCardMap.Values.Where(c => c.Team == TeamSide.Player && c.Visible))
-                            {
-                                BattleVfxHelper.SpawnImpactBurst(this, _fxLayer, pc, ThemeHelper.GoldAccent, isGuardBreak: false);
-                                pc.SpawnFloatingText("護山金鐘!", ThemeHelper.GoldAccent, large: true);
-                            }
-                        }
-                    }
-                    break;
-
-                case UnitDefeatedEvent def:
-                    _combatLog.AppendText($"[color=#E05A5A][{def.TimeSeconds:F1}s] {def.UnitName} 重傷退場！[/color]\n");
-                    break;
-
-                case BattleEndedEvent ended:
-                    _combatLog.AppendText($"[color=#E6B85C][{ended.TimeSeconds:F1}s] 演武結束！勝方：{(ended.Result.Winner == TeamSide.Player ? "我方" : "敵方")}[/color]\n");
-                    IReadOnlyList<string>? campaignLines = null;
-                    BattleCampaignOutcome? liveOutcome = null;
-                    var isCampaignBattle = false;
-                    if (_activeCrisisWave && _activeCampaignPicks is not null)
-                    {
-                        liveOutcome = _campaignEngine.ResolveCrisisWaveBattle(_gameState, _playerFormationId, _activeCampaignPicks, ended.Result);
-                        campaignLines = liveOutcome.SummaryLines;
-                        isCampaignBattle = true;
-                        _activeCrisisWave = false;
-                        _activeCampaignPicks = null;
-                        AutoSaveRequested?.Invoke();
-                        CampaignStateChanged?.Invoke();
-                    }
-                    else if (_activeMission is not null && _activeCampaignPicks is not null)
-                    {
-                        liveOutcome = _campaignEngine.CompleteLiveMissionBattle(_gameState, _activeMission, _activeCampaignPicks, ended.Result);
-                        campaignLines = liveOutcome.SummaryLines;
-                        isCampaignBattle = true;
-                        _activeMission = null;
-                        _activeCampaignPicks = null;
-                        AutoSaveRequested?.Invoke();
-                        CampaignStateChanged?.Invoke();
-                    }
-                    ShowResultRequested?.Invoke(
-                        ended.Result,
-                        _stageIndex + 1 < _catalog.Stages.Count,
-                        campaignLines,
-                        isCampaignBattle,
-                        GetCurrentPrepPlayerSlots(),
-                        liveOutcome);
-                    break;
+            _presenter.PresentEvent(evt, _sim, _runtimeCardMap, _speedMultiplier, animate, () => _liveSynergyCount++);
+            if (evt is StanceChangedEvent { Team: TeamSide.Player } st)
+            {
+                UpdatePlayerStanceVisuals(st.Stance, pop: animate);
             }
         }
     }
@@ -1230,26 +1355,54 @@ public partial class BattleArenaController : VBoxContainer
         _momentumLabel.Text = canUlt ? "氣勢 滿（可施放絕學）" : $"氣勢 {(int)_sim.PlayerMomentum}%";
         _momentumLabel.AddThemeColorOverride("font_color", canUlt ? ThemeHelper.GoldAccent : ThemeHelper.TextMain);
 
+        if (canUlt && !_wasMomentumReady)
+        {
+            _presenter.PresentUltimateReady(_speedMultiplier);
+            if (!_feedback.ReducedMotion)
+            {
+                if (_ultReadyTween is not null && _ultReadyTween.IsValid()) _ultReadyTween.Kill();
+                _momentumBar.PivotOffset = _momentumBar.Size * 0.5f;
+                _momentumBar.Scale = new Vector2(1.06f, 1.32f);
+                _ultReadyTween = CreateTween();
+                _ultReadyTween.SetIgnoreTimeScale(true);
+                _ultReadyTween.TweenProperty(_momentumBar, "scale", Vector2.One, 0.24)
+                    .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
+            }
+        }
+        _wasMomentumReady = canUlt;
+
         var pAlive = _sim.PlayerUnits.Count(u => u.IsAlive);
         var eAlive = _sim.EnemyUnits.Count(u => u.IsAlive);
+        var aliveSig = pAlive * 100 + eAlive;
+        if (aliveSig != _lastAliveSignature)
+        {
+            _lastAliveSignature = aliveSig;
+            UpdateCommanderTooltips();
+        }
+
         var stanceName = BattleSimulation.GetStanceDisplayName(_sim.PlayerStance);
         _liveBattleStatusLabel.Text =
             $"戰時 {_sim.ElapsedSeconds:F1}s  |  我方存活 {pAlive}/{_sim.PlayerUnits.Count} vs 敵方存活 {eAlive}/{_sim.EnemyUnits.Count}  |  連攜觸發 {_liveSynergyCount} 次  |  當前陣勢：{stanceName}";
+
+        if (_sim.PlayerStance != _lastRenderedStance)
+        {
+            UpdatePlayerStanceVisuals(_sim.PlayerStance, pop: false);
+        }
 
         _cmdSwordsBtn.Disabled = !canUlt;
         _cmdBellBtn.Disabled = !canUlt;
         if (canUlt)
         {
-            var pulse = 0.85f + 0.15f * (float)Math.Sin(Time.GetTicksMsec() * 0.008);
-            var swordsBorder = Color.FromHtml("#D6BCFA").Lightened(pulse * 0.25f);
-            var bellBorder = ThemeHelper.GoldAccent.Lightened(pulse * 0.25f);
-            _cmdSwordsBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#443063"), swordsBorder, 2, 6, 8));
-            _cmdBellBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#574620"), bellBorder, 2, 6, 8));
+            _lastUltVisualState = true;
+            UpdateUltimatePulseOnly();
         }
-        else
+        else if (_lastUltVisualState)
         {
-            _cmdSwordsBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#2D2140"), Color.FromHtml("#B794F4"), 2, 6, 8));
-            _cmdBellBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(Color.FromHtml("#3A311E"), ThemeHelper.GoldAccent, 2, 6, 8));
+            _lastUltVisualState = false;
+            _cmdSwordsStyle.BgColor = Color.FromHtml("#2D2140");
+            _cmdSwordsStyle.BorderColor = Color.FromHtml("#B794F4");
+            _cmdBellStyle.BgColor = Color.FromHtml("#3A311E");
+            _cmdBellStyle.BorderColor = ThemeHelper.GoldAccent;
         }
 
         var cd = _sim.PlayerStanceCooldown;
@@ -1258,10 +1411,72 @@ public partial class BattleArenaController : VBoxContainer
         _stanceGuardBtn.Text = (_sim.PlayerStance == StanceType.Guard ? "● " : "") + "龜甲守禦" + cdSuffix;
         _stanceSpreadBtn.Text = (_sim.PlayerStance == StanceType.Spread ? "● " : "") + "散陣避鋒" + cdSuffix;
 
+        UpdateStanceButtonHighlight(_stanceAssaultStyle, _sim.PlayerStance == StanceType.Assault, ThemeHelper.EnemyAccent, Color.FromHtml("#3A1F23"));
+        UpdateStanceButtonHighlight(_stanceGuardStyle, _sim.PlayerStance == StanceType.Guard, ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"));
+        UpdateStanceButtonHighlight(_stanceSpreadStyle, _sim.PlayerStance == StanceType.Spread, ThemeHelper.QiCyan, Color.FromHtml("#16303D"));
+
         var stanceDisabled = _sim.IsEnded || cd > 0;
         _stanceAssaultBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Assault;
         _stanceGuardBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Guard;
         _stanceSpreadBtn.Disabled = stanceDisabled || _sim.PlayerStance == StanceType.Spread;
+    }
+
+    private void UpdateUltimatePulseOnly()
+    {
+        var pulse = _feedback.ReducedMotion
+            ? 0.6f
+            : 0.85f + 0.15f * (float)Math.Sin(Time.GetTicksMsec() * 0.008);
+        _cmdSwordsStyle.BgColor = Color.FromHtml("#443063");
+        _cmdSwordsStyle.BorderColor = Color.FromHtml("#D6BCFA").Lightened(pulse * 0.25f);
+        _cmdBellStyle.BgColor = Color.FromHtml("#574620");
+        _cmdBellStyle.BorderColor = ThemeHelper.GoldAccent.Lightened(pulse * 0.25f);
+    }
+
+    private static void UpdateStanceButtonHighlight(StyleBoxFlat style, bool active, Color accent, Color activeBg)
+    {
+        style.BgColor = active ? activeBg : ThemeHelper.PanelAlt;
+        style.BorderColor = active ? accent : ThemeHelper.BorderSubtle;
+        var bw = active ? 2 : 1;
+        style.BorderWidthLeft = bw;
+        style.BorderWidthRight = bw;
+        style.BorderWidthTop = bw;
+        style.BorderWidthBottom = bw;
+    }
+
+    private void UpdatePlayerStanceVisuals(StanceType stance, bool pop)
+    {
+        _lastRenderedStance = stance;
+        var (text, accent, bg) = stance switch
+        {
+            StanceType.Assault => ("鋒矢強攻", ThemeHelper.EnemyAccent, Color.FromHtml("#331D20")),
+            StanceType.Guard => ("龜甲守禦", ThemeHelper.GoldAccent, Color.FromHtml("#332917")),
+            _ => ("散陣避鋒", ThemeHelper.QiCyan, Color.FromHtml("#152A36"))
+        };
+        _playerStanceBadgePanel.Visible = _inBattle;
+        _playerStanceBadgeLabel.Text = text;
+        _playerStanceBadgeLabel.AddThemeColorOverride("font_color", accent.Lightened(0.20f));
+        _playerStanceBadgeStyle.BgColor = bg;
+        _playerStanceBadgeStyle.BorderColor = accent;
+        _playerArenaFrameStyle.BorderColor = accent with { A = 0.72f };
+        _playerArenaFrameStyle.BgColor = bg with { A = 0.14f };
+
+        if (pop && !_feedback.ReducedMotion && _playerStanceBadgePanel.IsInsideTree())
+        {
+            if (_stanceBadgeTween is not null && _stanceBadgeTween.IsValid()) _stanceBadgeTween.Kill();
+            _playerStanceBadgePanel.PivotOffset = _playerStanceBadgePanel.Size * 0.5f;
+            _playerStanceBadgePanel.Scale = new Vector2(1.28f, 1.28f);
+            _stanceBadgeTween = CreateTween();
+            _stanceBadgeTween.SetIgnoreTimeScale(true);
+            _stanceBadgeTween.TweenProperty(_playerStanceBadgePanel, "scale", Vector2.One, 0.22)
+                .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Back);
+        }
+    }
+
+    private void UpdateCommanderTooltips()
+    {
+        if (_sim is null) return;
+        _cmdSwordsBtn.TooltipText = $"[R] {_sim.GetCommanderSkillPreview(TeamSide.Player, CommanderSkillType.TenThousandSwords)}";
+        _cmdBellBtn.TooltipText = $"[F] {_sim.GetCommanderSkillPreview(TeamSide.Player, CommanderSkillType.MountainBell)}";
     }
 
     public void UpdateSpeedButtonStyles()
@@ -1294,6 +1509,26 @@ public partial class BattleArenaController : VBoxContainer
         }
     }
 
+
+    private void UpdateReducedMotionStyle()
+    {
+        if (_reducedMotionBtn is null) return;
+        var active = _feedback.ReducedMotion;
+        var bg = active ? Color.FromHtml("#1D383A") : ThemeHelper.PanelAlt;
+        var border = active ? ThemeHelper.PlayerAccent : ThemeHelper.BorderSubtle;
+        _reducedMotionBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(bg, border, active ? 2 : 1, 6, 8));
+        _reducedMotionBtn.AddThemeColorOverride("font_color", active ? ThemeHelper.PlayerAccent : ThemeHelper.TextMuted);
+    }
+
+    private void UpdateMuteButtonStyle()
+    {
+        if (_muteAudioBtn is null) return;
+        var muted = _audio.Muted;
+        var bg = muted ? Color.FromHtml("#332224") : ThemeHelper.PanelAlt;
+        var border = muted ? ThemeHelper.EnemyAccent : ThemeHelper.BorderSubtle;
+        _muteAudioBtn.AddThemeStyleboxOverride("normal", ThemeHelper.MakeBox(bg, border, muted ? 2 : 1, 6, 8));
+        _muteAudioBtn.AddThemeColorOverride("font_color", muted ? ThemeHelper.EnemyAccent : ThemeHelper.TextMuted);
+    }
 
     private void SetCommanderButtonsEnabled(bool enabled)
     {
