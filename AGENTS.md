@@ -137,3 +137,31 @@
 2. **拆分 `DiscipleProgressionService.cs`（1,105 行）**：分離屬性計算、裝備詞條／穿脫、武學熟練與融會預覽。
 3. **拆分 `CampaignTurnOrchestrator.cs`（846 行）**：抽離新戰役開局選秀與委託／大劫戰鬥結算。
 4. **整理 `client/Game.Client/scripts/` 子目錄**：依功能劃分 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`（同步更新 `Main.tscn` 腳本引用）。
+
+
+## 9.架構防跑偏硬性護欄（Architectural Guardrails）
+
+任何功能實作、重構或 `/goal` 迭代皆須嚴格遵守以下紅線；違反任一條即視為本輪未通過，禁止 commit。
+
+### 1. 單檔體積與「防巨型類別轉移」規則
+- **硬性上限**：一般業務檔案目標 **≤ 400 行**，絕對上限 **600 行**（純資料模型 `Models/` 與測試檔例外）。
+- **動手前檢查（Pre-Edit Gate）**：在既有檔案新增功能前，先檢查該檔目前行數。若修改後會超過 **550 行**，**必須先拆分職責**（抽離 Service / Helper / Sub-View），再實作新功能；禁止「先塞進去、之後再重構」。
+- **禁止巨型類別轉移**：重構超標檔案時，禁止將 600 行以上程式碼整坨搬進另一個新檔。**任何新建檔案建立當下必須 ≤ 400 行**。
+- **既有超標檔棘輪規則（Ratchet Rule）**：若必須修改目前仍超過 600 行的舊檔，本次修改後的總行數**只准減少、不准淨增加**（每新增一段邏輯，必須同步抽離至少同等行數的舊職責）。
+
+### 2. 零硬編碼（Zero Hardcode）與資料驅動規則
+- **禁止寫死資料 ID**：在 `src/Game.Core/` 與 `client/Game.Client/`（`tests/` 與 `GameStateMigrationPipeline.cs` 舊版相容遷移除外）**嚴禁**出現特定資料 ID 字串常數或分支判斷（例如 `"act_*"`、`"pas_*"`、`"fac_*"`、`"bld_*"`、`"trait_*"`、`"item_*"`、`"qiyu_*"`、`CrimsonAllianceFactionId` 等）。
+- **行為一律走規則與標籤**：特殊武學效果、門派特性、大劫勢力、建築加成必須定義在 `data/*.json` 的欄位、`CombatTag` 或通用效果結構中，由引擎依欄位驅動，禁止寫 `if (skill.Id == ...)` 或 `if (faction.Id == ...)`。
+- **平衡常數集中化**：禁止在邏輯函式內散落魔法數字（Magic Numbers）；戰鬥係數、經濟倍率、成本曲線必須讀取 JSON Catalog 或集中於對應的 `*Formulas.cs` / `*BalanceHelper.cs`。
+
+### 3. 三層邊界與薄 UI 原則
+- **`Game.Core` 純淨度**：嚴禁引用 `Godot` 命名空間；禁止在核心模擬類別內混入大量 UI 排版與長段顯示文案（顯示格式化需抽至獨立 Presenter / Formatter）。
+- **薄 UI（Single Source of Truth）**：`client/Game.Client/` 禁止自行計算傷害、成長、強化費用、旬收益或流派評分，一律呼叫 `Game.Core` 提供的 Preview / Query API。
+- **目錄歸位**：新增檔案必須放入對應功能子目錄（如 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`），禁止再將新腳本直接平放於 `client/Game.Client/scripts/` 根層。
+
+### 4. 每次 Commit 前必跑的機械式自檢（Pre-Commit Gate）
+完成修改後、執行 `git commit` 前，必須在終端機執行以下三項檢查並全數通過：
+1. **超標檔案檢查**（確認本次異動的新檔 ≤ 400 行，且沒有任何非 Model/Test 檔案因本次修改突破 600 行）：
+   ```powershell
+   git diff --name-only -- "*.cs" | ForEach-Object { if (Test-Path $_) { $c = (Get-Content $_).Count; Write-Output "$c`t$_" } }
+
