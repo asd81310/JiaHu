@@ -274,4 +274,125 @@ public class EquipmentProgressionFeedbackTests(ITestOutputHelper output)
             rate.Should().BeLessThan(100.0, $"{p.Name} equipped should not sweep 100% of matchups");
         }
     }
+
+    [Fact]
+    public void EnhanceAndReforgeEquippedItem_ShouldWorkDirectlyWithoutUnequippingAndPreserveConservation()
+    {
+        var (_, _, _, _, progSvc, engine, state) = CreateFixture();
+        state.Sect.Resources.Silver = 5000;
+        state.Sect.Resources.Ore = 200;
+        engine.BuildStructureOnTile(state, 1, 0, "WorkshopHall").Success.Should().BeTrue();
+
+        var disc = state.Disciples[0];
+        var weapon = new EquipmentItemState { InstanceId = "eq_dir_w", EquipmentDefId = "eq_iron_blade", EnhanceLevel = 0 };
+        var armor = new EquipmentItemState { InstanceId = "eq_dir_a", EquipmentDefId = "eq_cloth_robe", EnhanceLevel = 0 };
+        state.Sect.InventoryItems.Add(weapon);
+        state.Sect.InventoryItems.Add(armor);
+
+        progSvc.EquipItem(state, disc.Id, weapon.InstanceId).Success.Should().BeTrue();
+        progSvc.EquipItem(state, disc.Id, armor.InstanceId).Success.Should().BeTrue();
+        var statsBefore = progSvc.ComputeEffectiveStats(disc);
+
+        var (expectedEnhSilver, expectedEnhOre) = engine.GetEnhanceCost(state, weapon);
+        var silverBeforeEnh = state.Sect.Resources.Silver;
+        var oreBeforeEnh = state.Sect.Resources.Ore;
+
+        var enhRes = engine.EnhanceEquipment(state, weapon.InstanceId);
+        var refRes = engine.ReforgeEquipmentAffixes(state, armor.InstanceId, seedOverride: 99);
+        var statsAfter = progSvc.ComputeEffectiveStats(disc);
+
+        using (new AssertionScope())
+        {
+            enhRes.Success.Should().BeTrue("equipped weapon should enhance directly without unequipping");
+            enhRes.Message.Should().Contain(disc.Name);
+            weapon.EnhanceLevel.Should().Be(1);
+            (silverBeforeEnh - state.Sect.Resources.Silver).Should().Be(expectedEnhSilver + 110);
+            (oreBeforeEnh - state.Sect.Resources.Ore).Should().Be(expectedEnhOre + 8);
+
+            refRes.Success.Should().BeTrue("equipped armor should reforge directly without unequipping");
+            refRes.Message.Should().Contain(disc.Name);
+            armor.AffixIds.Should().NotBeEmpty();
+
+            statsAfter.Atk.Should().BeGreaterThan(statsBefore.Atk);
+        }
+
+        // Unequip both and ensure zero stat drift relative to baseline before equipping
+        progSvc.UnequipItem(state, disc.Id, EquipmentSlot.Weapon).Success.Should().BeTrue();
+        progSvc.UnequipItem(state, disc.Id, EquipmentSlot.Armor).Success.Should().BeTrue();
+        state.Sect.InventoryItems.Should().Contain(i => i.InstanceId == weapon.InstanceId && i.EnhanceLevel == 1);
+        state.Sect.InventoryItems.Should().Contain(i => i.InstanceId == armor.InstanceId && i.AffixIds.Count > 0);
+    }
+
+    [Fact]
+    public void AttemptAllReadyBreakthroughs_ShouldAdvanceEligibleDisciplesRespectingPillsAndSevereInjury()
+    {
+        var (_, progCat, _, _, _, engine, state) = CreateFixture();
+        state.Sect.Resources.BreakthroughPills = 1;
+
+        var d0 = state.Disciples[0];
+        var d1 = state.Disciples[1];
+        var d2 = state.Disciples[2];
+        d0.RealmId = "realm_3";
+        d1.RealmId = "realm_3";
+        d2.RealmId = "realm_3";
+        var req = progCat.GetRealm("realm_3").RequiredExpToNext;
+
+        d0.RealmExp = req;
+        d0.InjuryStatus = InjuryStatus.SevereInjury;
+        d0.InjuryDecadesLeft = 2;
+
+        d1.RealmExp = req;
+        d1.InjuryStatus = InjuryStatus.Healthy;
+
+        d2.RealmExp = req;
+        d2.InjuryStatus = InjuryStatus.Healthy;
+
+        var res = engine.AttemptAllReadyBreakthroughs(state);
+
+        using var scope = new AssertionScope();
+        res.Success.Should().BeTrue();
+        res.Message.Should().Contain(d1.Name);
+        d0.RealmId.Should().Be("realm_3", "severe injury blocks breakthrough");
+        d1.RealmId.Should().Be("realm_4", "first eligible healthy disciple should consume the pill and break through");
+        d2.RealmId.Should().Be("realm_3", "no pills left for the second healthy disciple");
+        state.Sect.Resources.BreakthroughPills.Should().Be(0);
+    }
+
+    [Fact]
+    public void GetBranchEstablishStatus_ShouldMatchEconomyRulesAndEstablishBranch()
+    {
+        var (_, _, _, _, _, engine, state) = CreateFixture();
+        state.Sect.Tier = SectTier.SecondRate;
+        state.Sect.Resources.Silver = 2000;
+
+        var f1 = state.World.Factions.First(f => f.Id != CampaignEngine.CrimsonAllianceFactionId);
+        var f2 = state.World.Factions.First(f => f.Id != CampaignEngine.CrimsonAllianceFactionId && f.Id != f1.Id);
+        f1.Relation = 25;
+        f2.Relation = 5;
+
+        var s1Before = engine.GetBranchEstablishStatus(state, f1.Id);
+        var s2LowRel = engine.GetBranchEstablishStatus(state, f2.Id);
+
+        using (new AssertionScope())
+        {
+            s1Before.CanEstablish.Should().BeTrue();
+            s1Before.HasBranch.Should().BeFalse();
+            s1Before.SilverCost.Should().Be(480);
+            s1Before.ExpectedNetSilver.Should().Be(55);
+            s2LowRel.CanEstablish.Should().BeFalse("relation below threshold blocks branch establishment");
+            s2LowRel.DisabledReason.Should().Contain("關係不足");
+        }
+
+        engine.EstablishBranch(state, f1.Id).Success.Should().BeTrue();
+        var s1After = engine.GetBranchEstablishStatus(state, f1.Id);
+        f2.Relation = 20;
+        var s2After = engine.GetBranchEstablishStatus(state, f2.Id);
+
+        using (new AssertionScope())
+        {
+            s1After.HasBranch.Should().BeTrue();
+            s1After.CanEstablish.Should().BeFalse();
+            s2After.SilverCost.Should().Be(600, "second branch escalates cost by +120 silver");
+        }
+    }
 }

@@ -38,15 +38,11 @@ public partial class Main : Control
     private DiscipleCultivationView _cultivationView = null!;
     private WorldFactionsView _worldView = null!;
 
-    private Label _campaignHeaderLabel = null!;
-    private Button _tabBuildBtn = null!;
-    private Button _tabCultBtn = null!;
-    private Button _tabWorldBtn = null!;
+    private TopCampaignBar _topBar = null!;
     private PanelContainer _guideStripPanel = null!;
     private Label _guideTitleLabel = null!;
     private Label _guideReasonLabel = null!;
     private Button _guideActionBtn = null!;
-    private Button _guideShowBtn = null!;
     private bool _guideDismissed;
     private int _currentTabIndex;
 
@@ -91,92 +87,40 @@ public partial class Main : Control
 
     private void BuildLayout()
     {
-        var bg = new ColorRect
-        {
-            Color = ThemeHelper.BgInk,
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var bg = new ColorRect { Color = ThemeHelper.BgInk };
+        ThemeHelper.ApplyFullRect(bg);
         AddChild(bg);
 
-        var outer = new VBoxContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
-        outer.AddThemeConstantOverride("separation", 10);
-        var margin = new MarginContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var outer = new VBoxContainer();
+        ThemeHelper.ApplyFullRect(outer);
+        outer.AddThemeConstantOverride("separation", 8);
+        var margin = new MarginContainer();
+        ThemeHelper.ApplyFullRect(margin);
         margin.AddThemeConstantOverride("margin_left", 16);
         margin.AddThemeConstantOverride("margin_right", 16);
-        margin.AddThemeConstantOverride("margin_top", 12);
-        margin.AddThemeConstantOverride("margin_bottom", 12);
+        margin.AddThemeConstantOverride("margin_top", 10);
+        margin.AddThemeConstantOverride("margin_bottom", 10);
         margin.AddChild(outer);
         AddChild(margin);
         _appRoot = margin;
 
-        // Global Nav Bar
-        var topPanel = new PanelContainer();
-        outer.AddChild(topPanel);
-        var topBar = new HBoxContainer();
-        topBar.AddThemeConstantOverride("separation", 10);
-        topPanel.AddChild(topBar);
-
-        var title = new Label { Text = "江湖錄" };
-        title.AddThemeFontSizeOverride("font_size", 20);
-        title.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        topBar.AddChild(title);
-
-        _tabBuildBtn = ThemeHelper.CreateAccentButton("1. 山門建設", Color.FromHtml("#68D391"), Color.FromHtml("#1B3328"), 13);
-        _tabBuildBtn.Pressed += () => SwitchTab(0);
-        topBar.AddChild(_tabBuildBtn);
-
-        var tabSectBtn = ThemeHelper.CreateAccentButton("2. 宗門排程", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 13);
-        tabSectBtn.Pressed += () => SwitchTab(1);
-        topBar.AddChild(tabSectBtn);
-
-        _tabCultBtn = ThemeHelper.CreateAccentButton("3. 弟子養成", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 13);
-        _tabCultBtn.Pressed += () => SwitchTab(2);
-        topBar.AddChild(_tabCultBtn);
-
-        _tabWorldBtn = ThemeHelper.CreateAccentButton("4. 江湖地圖", Color.FromHtml("#B794F4"), Color.FromHtml("#2D2140"), 13);
-        _tabWorldBtn.Pressed += () => SwitchTab(3);
-        topBar.AddChild(_tabWorldBtn);
-
-        var tabBattleBtn = ThemeHelper.CreateAccentButton("5. 陣法演武", ThemeHelper.EnemyAccent, Color.FromHtml("#402124"), 13);
-        tabBattleBtn.Pressed += () => SwitchTab(4);
-        topBar.AddChild(tabBattleBtn);
-
-        _guideShowBtn = new Button { Text = "指引", Visible = false };
-        _guideShowBtn.Pressed += () =>
+        // Global 2-Row Nav & Resource Bar
+        _topBar = new TopCampaignBar();
+        _topBar.TabSelected += SwitchTab;
+        _topBar.AdvanceDecadeRequested += AdvanceDecadeAndShowModal;
+        _topBar.PayArrearsRequested += () =>
+        {
+            var r = _campaignEngine.PaySalaryArrears(_gameState);
+            ShowToast(r.Message, r.Success ? ThemeHelper.SuccessGreen : ThemeHelper.BleedRed);
+            RefreshCampaignStateAcrossViews();
+        };
+        _topBar.ShowGuideRequested += () =>
         {
             _guideDismissed = false;
             RefreshGuideStrip();
         };
-        topBar.AddChild(_guideShowBtn);
-
-        var titleReturnBtn = new Button { Text = "回主選單" };
-        titleReturnBtn.Pressed += () => ShowTitleOverlay(true);
-        topBar.AddChild(titleReturnBtn);
-
-        topBar.AddChild(new VSeparator());
-
-        _campaignHeaderLabel = new Label
-        {
-            Text = "",
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _campaignHeaderLabel.AddThemeFontSizeOverride("font_size", 13);
-        _campaignHeaderLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMain);
-        topBar.AddChild(_campaignHeaderLabel);
+        _topBar.ReturnToTitleRequested += () => ShowTitleOverlay(true);
+        outer.AddChild(_topBar);
 
         // Persistent Opening Guide Strip (visible on tabs 0-3 unless dismissed)
         _guideStripPanel = new PanelContainer();
@@ -266,6 +210,14 @@ public partial class Main : Control
             TryShowEndingModal();
             SyncModalFocusTrap();
         };
+        _resultPanel.GoToCultivationRequested += () =>
+        {
+            _battleArena.ExitBattleToPrep();
+            SwitchTab(2);
+            _cultivationView.SelectFirstActionableDisciple(preferBreakthrough: true);
+            TryShowEndingModal();
+            SyncModalFocusTrap();
+        };
         AddChild(_resultPanel);
 
         // Slice 10: Sect Mountain Construction Grid View
@@ -282,14 +234,7 @@ public partial class Main : Control
             TryShowPendingQiyuModal();
         };
         _sectView.TriggerQiyuRequested += TriggerRandomQiyuModal;
-        _sectView.AdvanceDecadeRequested += () =>
-        {
-            var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
-            if (rep.WasMonthEnd) SaveCampaign(silent: true);
-            RefreshCampaignStateAcrossViews();
-            _decadeSummaryModal.ShowReport(rep);
-            SyncModalFocusTrap();
-        };
+        _sectView.AdvanceDecadeRequested += AdvanceDecadeAndShowModal;
         _sectView.SaveRequested += () => SaveCampaign();
         _sectView.LoadRequested += LoadCampaign;
         outer.AddChild(_sectView);
@@ -368,9 +313,32 @@ public partial class Main : Control
         _decadeSummaryModal.GoToCultivationRequested += () =>
         {
             SwitchTab(2);
+            _cultivationView.SelectFirstActionableDisciple(preferBreakthrough: true);
             TryShowPendingQiyuModal();
             TryShowEndingModal();
             SyncModalFocusTrap();
+        };
+        _decadeSummaryModal.GoToInjuredRequested += () =>
+        {
+            SwitchTab(2);
+            _cultivationView.SelectFirstActionableDisciple(preferBreakthrough: false, preferInjured: true);
+            TryShowPendingQiyuModal();
+            TryShowEndingModal();
+            SyncModalFocusTrap();
+        };
+        _decadeSummaryModal.BatchBreakthroughRequested += () =>
+        {
+            var r = _campaignEngine.AttemptAllReadyBreakthroughs(_gameState);
+            ShowToast(r.Message, r.Success ? ThemeHelper.GoldAccent : ThemeHelper.WarnAmber);
+            RefreshCampaignStateAcrossViews();
+            _decadeSummaryModal.RefreshActionStrips(_gameState, _campaignEngine);
+        };
+        _decadeSummaryModal.PayArrearsRequested += () =>
+        {
+            var r = _campaignEngine.PaySalaryArrears(_gameState);
+            ShowToast(r.Message, r.Success ? ThemeHelper.SuccessGreen : ThemeHelper.BleedRed);
+            RefreshCampaignStateAcrossViews();
+            _decadeSummaryModal.RefreshActionStrips(_gameState, _campaignEngine);
         };
         AddChild(_decadeSummaryModal);
 
@@ -519,36 +487,20 @@ public partial class Main : Control
         _worldView.RefreshAll();
     }
 
+    private void AdvanceDecadeAndShowModal()
+    {
+        if (_gameState.Clock.Phase == CampaignPhase.GameOver) return;
+        var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
+        if (rep.WasMonthEnd) SaveCampaign(silent: true);
+        RefreshCampaignStateAcrossViews();
+        _decadeSummaryModal.ShowReport(rep, _gameState, _campaignEngine);
+        SyncModalFocusTrap();
+    }
+
     private void RefreshCampaignHeader()
     {
-        var r = _gameState.Sect.Resources;
-        var talentNames = _gameState.Sect.SelectedTalentIds
-            .Select(id => _narrativeCatalog.TryGetTalent(id)?.Name)
-            .Where(n => !string.IsNullOrEmpty(n))
-            .ToList();
-        var talentTag = talentNames.Count > 0 ? $" · {string.Join("/", talentNames)}" : "";
-        _campaignHeaderLabel.Text =
-            $"【{_gameState.Sect.Name} · {CampaignEngine.GetSectTierDisplayName(_gameState.Sect.Tier)}{talentTag}】  " +
-            $"第 {_gameState.Clock.Year} 年 {_gameState.Clock.Month} 月 {CampaignEngine.GetDecadeDisplayName(_gameState.Clock.Decade)}   |   " +
-            $"銀兩 {r.Silver}  |  礦 {r.Ore}  |  藥 {r.Herb}  |  殘卷 {r.ManualScroll}  |  破境丹 {r.BreakthroughPills}  |  聲望 {r.Reputation}  |  弟子 {_gameState.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead)}/{_campaignEngine.GetMaxCoreDisciples(_gameState)}";
-
-        var readyBreaks = _campaignEngine.CountReadyBreakthroughs(_gameState);
-        var injuredCount = _gameState.Disciples.Count(d => d.InjuryStatus is InjuryStatus.LightInjury or InjuryStatus.SevereInjury);
-        var cultHints = new List<string>();
-        if (readyBreaks > 0) cultHints.Add($"{readyBreaks}可破境");
-        if (injuredCount > 0) cultHints.Add($"{injuredCount}傷");
-        _tabCultBtn.Text = cultHints.Count > 0 ? $"3. 弟子養成 ({string.Join("/", cultHints)})" : "3. 弟子養成";
-
-        var openMissions = _gameState.World.MissionOffers.Count(m => !m.Completed);
-        if (_gameState.World.Crisis is { Active: true, Resolved: false } cr)
-            _tabWorldBtn.Text = $"4. 江湖地圖 (!大劫{cr.DecadesRemaining}旬)";
-        else if (openMissions > 0)
-            _tabWorldBtn.Text = $"4. 江湖地圖 ({openMissions}委託)";
-        else
-            _tabWorldBtn.Text = "4. 江湖地圖";
-
-        var emptyCoreCount = _gameState.Sect.Halls.Values.Count(h => h.Level == 0);
-        _tabBuildBtn.Text = emptyCoreCount > 0 ? $"1. 山門建設 ({emptyCoreCount}堂待建)" : "1. 山門建設";
+        _topBar.SetActiveTab(_currentTabIndex);
+        _topBar.Refresh(_gameState, _campaignEngine, _narrativeCatalog, _progCatalog);
         RefreshGuideStrip();
     }
 
@@ -563,7 +515,7 @@ public partial class Main : Control
 
         var showStrip = !_guideDismissed && _currentTabIndex != 4;
         _guideStripPanel.Visible = showStrip;
-        _guideShowBtn.Visible = _guideDismissed && _currentTabIndex != 4;
+        _topBar.SetGuideShowVisible(_guideDismissed && _currentTabIndex != 4);
     }
 
     private void ShowToast(string text, Color? accent = null)
@@ -672,7 +624,7 @@ public partial class Main : Control
     {
         var rep = _campaignEngine.AdvanceDecade(_gameState, _narrativeCatalog);
         RefreshCampaignStateAcrossViews();
-        _decadeSummaryModal.ShowReport(rep);
+        _decadeSummaryModal.ShowReport(rep, _gameState, _campaignEngine);
     }
     internal void QaHideDecadeModal() => _decadeSummaryModal.Visible = false;
     internal void QaBoostDiscipleForPreview()

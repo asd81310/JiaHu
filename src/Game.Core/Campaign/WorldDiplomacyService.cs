@@ -312,6 +312,57 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
     public int GetMaxBranches(GameState state) =>
         EconomyBalanceHelper.GetMaxBranchesForTier(state.Sect.Tier, ctx.WorldCatalog.EconomyRules);
 
+    public BranchEstablishStatus GetBranchEstablishStatus(GameState state, string factionId)
+    {
+        var rules = ctx.WorldCatalog.EconomyRules;
+        var silverCost = GetBranchEstablishCost(state);
+        var curCount = state.World.Branches.Count;
+        var maxCount = GetMaxBranches(state);
+        var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
+        if (fac is null)
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, 0, 0, rules.BranchMonthlyUpkeepSilver, null, "找不到指定門派。");
+
+        var existing = state.World.Branches.FirstOrDefault(b => b.FactionId == factionId);
+        if (existing is not null)
+        {
+            var (ns, nr, tag) = EconomyBalanceHelper.ComputeBranchMonthlyNet(state, existing, rules);
+            return new BranchEstablishStatus(true, false, silverCost, curCount, maxCount, ns, nr, rules.BranchMonthlyUpkeepSilver, tag,
+                $"已在【{fac.Name}】地界設有分舵（月淨 +{ns} 銀兩、+{nr} 聲望 · {tag}）。");
+        }
+
+        var previewBranch = new BranchState
+        {
+            BranchId = "preview",
+            Name = $"{fac.Name}·分舵",
+            FactionId = factionId,
+            MonthlySilver = rules.BranchBaseMonthlySilver,
+            MonthlyReputation = rules.BranchBaseMonthlyReputation
+        };
+        var (expSilver, expRep, expTag) = EconomyBalanceHelper.ComputeBranchMonthlyNet(state, previewBranch, rules);
+
+        if (factionId == CampaignEngine.CrimsonAllianceFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
+                "赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。");
+
+        if (state.Sect.Tier < SectTier.SecondRate && !fac.Defeated)
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
+                "需達【二流門派】或先擊破該派，方可設立分舵。");
+
+        if (curCount >= maxCount)
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
+                $"分舵數量已達目前門派品級上限（{curCount}/{maxCount}）。");
+
+        if (!fac.Defeated && fac.Relation < rules.BranchMinRelationToEstablish)
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
+                $"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ {rules.BranchMinRelationToEstablish} 或先擊破該派方可設舵）。");
+
+        if (state.Sect.Resources.Silver < silverCost)
+            return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
+                $"銀兩不足（第 {curCount + 1} 處分舵需 {silverCost} 銀兩，缺 {silverCost - state.Sect.Resources.Silver}）。");
+
+        return new BranchEstablishStatus(false, true, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag, null);
+    }
+
     public CampaignActionResult EstablishBranch(GameState state, string factionId)
     {
         var rules = ctx.WorldCatalog.EconomyRules;

@@ -659,12 +659,39 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         return (silverCost, Math.Max(1, oreCost - mods.CraftOreDiscount));
     }
 
+    private static EquipmentItemState? FindEquipmentItem(GameState state, string itemInstanceId, out DiscipleState? owner)
+    {
+        var inv = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
+        if (inv is not null)
+        {
+            owner = null;
+            return inv;
+        }
+
+        foreach (var d in state.Disciples)
+        {
+            if (d.WeaponInstance?.InstanceId == itemInstanceId)
+            {
+                owner = d;
+                return d.WeaponInstance;
+            }
+            if (d.ArmorInstance?.InstanceId == itemInstanceId)
+            {
+                owner = d;
+                return d.ArmorInstance;
+            }
+        }
+
+        owner = null;
+        return null;
+    }
+
     public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId)
     {
         if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
             return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
-        var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
-        if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再強化）。");
+        var item = FindEquipmentItem(state, itemInstanceId, out var owner);
+        if (item is null) return CampaignActionResult.Fail("找不到該裝備。");
         if (item.EnhanceLevel >= EquipmentScoringHelper.MaxEnhanceLevel) return CampaignActionResult.Fail("裝備已達最高強化等級（+5）。");
 
         var (silverCost, oreCost) = GetEnhanceCost(state, item);
@@ -674,7 +701,8 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         state.Sect.Resources.Ore -= oreCost;
         state.Sect.Resources.Silver -= silverCost;
         item.EnhanceLevel++;
-        var msg = $"工坊強化成功：【{ctx.ProgService.GetItemDisplayName(item)}】（消耗 {silverCost} 銀兩、{oreCost} 礦材）！";
+        var ownerTag = owner is not null ? $"（【{owner.Name}】穿戴中）" : "";
+        var msg = $"工坊強化成功：【{ctx.ProgService.GetItemDisplayName(item)}】{ownerTag}（消耗 {silverCost} 銀兩、{oreCost} 礦材）！";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }
@@ -684,8 +712,8 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
             return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         if (ctx.EquipmentExpansion is null) return CampaignActionResult.Fail("未載入詞條擴充目錄。");
-        var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
-        if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再洗煉）。");
+        var item = FindEquipmentItem(state, itemInstanceId, out var owner);
+        if (item is null) return CampaignActionResult.Fail("找不到該裝備。");
 
         const int oreCost = 8;
         const int silverCost = 110;
@@ -716,7 +744,8 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
             item.RolledRarity = count >= 2 ? ItemRarity.Rare : ItemRarity.Fine;
         }
 
-        var msg = $"工坊洗煉完成：【{ctx.ProgService.GetItemDisplayName(item)}】！";
+        var ownerTag = owner is not null ? $"（【{owner.Name}】穿戴中）" : "";
+        var msg = $"工坊洗煉完成：【{ctx.ProgService.GetItemDisplayName(item)}】{ownerTag}！";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }
@@ -947,6 +976,27 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         disc.Loadout.ActiveSkillId = customId;
 
         var msg = $"【{disc.Name}】融會貫通，自創宗門絕學《{finalName}》（直接小成第 3 層）！";
+        CampaignSharedContext.AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult AttemptAllReadyBreakthroughs(GameState state)
+    {
+        var results = new List<string>();
+        foreach (var d in state.Disciples)
+        {
+            if (d.InjuryStatus is InjuryStatus.Dead or InjuryStatus.SevereInjury) continue;
+            if (!ctx.ProgService.IsBreakthroughReady(state, d)) continue;
+            var res = ctx.ProgService.AttemptBreakthrough(state, d.Id);
+            if (!res.Success) continue;
+            var newRealm = ctx.ProgCatalog.GetRealm(d.RealmId);
+            results.Add($"{d.Name}→{newRealm.Name}");
+        }
+
+        if (results.Count == 0)
+            return CampaignActionResult.Fail("目前無可立即突破之弟子（可能缺破境丹或重傷）。");
+
+        var msg = $"一鍵破境完成：{string.Join("、", results)}！";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }

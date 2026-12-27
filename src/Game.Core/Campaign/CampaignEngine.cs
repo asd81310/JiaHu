@@ -104,6 +104,8 @@ public sealed class CampaignEngine
     public CampaignActionResult RefineBreakthroughPill(GameState state) => _economy.RefineBreakthroughPill(state);
     public CampaignActionResult UnlockManualFromScrolls(GameState state) => _economy.UnlockManualFromScrolls(state);
     public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId) => _economy.TreatInjuryWithHerbs(state, discipleId);
+    public CampaignActionResult AttemptAllReadyBreakthroughs(GameState state) => _economy.AttemptAllReadyBreakthroughs(state);
+    public int GetMonthlySalaryBase(GameState state) => EconomyBalanceHelper.ComputeMonthlySalaryBase(state, _ctx.WorldCatalog.EconomyRules);
     public CampaignActionResult PaySalaryArrears(GameState state) => _economy.PaySalaryArrears(state);
     public string PreviewCustomSkillFusion(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId) => _economy.PreviewCustomSkillFusion(state, discipleId, primaryActiveSkillId, secondarySkillId);
     public CampaignActionResult FuseCustomSkill(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId, string customName) => _economy.FuseCustomSkill(state, discipleId, primaryActiveSkillId, secondarySkillId, customName);
@@ -127,6 +129,7 @@ public sealed class CampaignEngine
     public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId) => _diplomacy.ExchangeManualWithFaction(state, factionId);
     public int GetBranchEstablishCost(GameState state) => _diplomacy.GetBranchEstablishCost(state);
     public int GetMaxBranches(GameState state) => _diplomacy.GetMaxBranches(state);
+    public BranchEstablishStatus GetBranchEstablishStatus(GameState state, string factionId) => _diplomacy.GetBranchEstablishStatus(state, factionId);
     public CampaignActionResult EstablishBranch(GameState state, string factionId) => _diplomacy.EstablishBranch(state, factionId);
     public bool UpdateSectTier(GameState state) => _diplomacy.UpdateSectTier(state);
     public void RefreshMissionOffers(GameState state, Random rng) => _diplomacy.RefreshMissionOffers(state, rng);

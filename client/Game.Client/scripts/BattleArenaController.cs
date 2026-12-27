@@ -50,8 +50,7 @@ public partial class BattleArenaController : VBoxContainer
     private LineEdit _seedInput = null!;
     private Button _startStopBtn = null!;
     private Label _formationDescLabel = null!;
-    private Label _forecastLabel = null!;
-    private Label _battleInsightLabel = null!;
+    private BattlePrepBriefBar _prepBriefBar = null!;
     private Label _liveBattleStatusLabel = null!;
 
     private readonly Dictionary<(TeamSide Team, int Row, int Col), UnitCardView> _cardGrid = [];
@@ -178,8 +177,7 @@ public partial class BattleArenaController : VBoxContainer
         Visible = isBattleTab;
         if (_battleToolbarPanel is not null) _battleToolbarPanel.Visible = isBattleTab;
         if (_formationDescLabel is not null) _formationDescLabel.Visible = isBattleTab;
-        if (_forecastLabel is not null) _forecastLabel.Visible = isBattleTab && !_inBattle && _isCampaignPrepMode;
-        if (_battleInsightLabel is not null) _battleInsightLabel.Visible = isBattleTab && !_inBattle && _isCampaignPrepMode;
+        if (_prepBriefBar is not null) _prepBriefBar.Visible = isBattleTab && !_inBattle && _isCampaignPrepMode;
         if (_liveBattleStatusLabel is not null) _liveBattleStatusLabel.Visible = isBattleTab && _inBattle;
         if (_sandboxControlsRow is not null) _sandboxControlsRow.Visible = !_isCampaignPrepMode;
         if (_backToWorldBtn is not null) _backToWorldBtn.Visible = _isCampaignPrepMode;
@@ -371,20 +369,8 @@ public partial class BattleArenaController : VBoxContainer
         _formationDescLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         AddChild(_formationDescLabel);
 
-        _forecastLabel = new Label { Text = "", Visible = false };
-        _forecastLabel.AddThemeFontSizeOverride("font_size", 14);
-        _forecastLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        AddChild(_forecastLabel);
-
-        _battleInsightLabel = new Label
-        {
-            Text = "",
-            Visible = false,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart
-        };
-        _battleInsightLabel.AddThemeFontSizeOverride("font_size", 12);
-        _battleInsightLabel.AddThemeColorOverride("font_color", ThemeHelper.QiCyan);
-        AddChild(_battleInsightLabel);
+        _prepBriefBar = new BattlePrepBriefBar { Visible = false };
+        AddChild(_prepBriefBar);
 
         _liveBattleStatusLabel = new Label { Text = "", Visible = false };
         _liveBattleStatusLabel.AddThemeFontSizeOverride("font_size", 13);
@@ -414,22 +400,18 @@ public partial class BattleArenaController : VBoxContainer
         var arenaOverlay = new Control
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            ZIndex = 20,
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
+            ZIndex = 20
         };
+        ThemeHelper.ApplyFullRect(arenaOverlay);
         arenaPanel.AddChild(arenaOverlay);
 
         _arenaFlashRect = new ColorRect
         {
             Visible = false,
             MouseFilter = MouseFilterEnum.Ignore,
-            Color = Colors.Transparent,
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
+            Color = Colors.Transparent
         };
+        ThemeHelper.ApplyFullRect(_arenaFlashRect);
         arenaOverlay.AddChild(_arenaFlashRect);
 
         _arenaCalloutPanel = new PanelContainer
@@ -759,8 +741,7 @@ public partial class BattleArenaController : VBoxContainer
         _combatLog.Clear();
         _combatLog.AppendText($"[color=#E6B85C]演武開始！【{label}】（種子 {setup.Seed}）[/color]\n");
         HideResultRequested?.Invoke();
-        _forecastLabel.Visible = false;
-        _battleInsightLabel.Visible = false;
+        _prepBriefBar.Visible = false;
         if (_smartDeployBtn is not null) _smartDeployBtn.Visible = false;
         var pForm = _catalog.GetFormation(setup.PlayerFormationId);
         var eForm = _catalog.GetFormation(setup.EnemyFormationId);
@@ -1083,16 +1064,14 @@ public partial class BattleArenaController : VBoxContainer
     {
         if (!_isCampaignPrepMode || _inBattle)
         {
-            _forecastLabel.Visible = false;
-            _battleInsightLabel.Visible = false;
+            _prepBriefBar.Visible = false;
             return;
         }
 
         var picks = _campaignPrepSlots.Select(s => new BattleSlotPick(s.DiscipleId, s.Row, s.Col)).ToList();
         if (picks.Count == 0)
         {
-            _forecastLabel.Visible = false;
-            _battleInsightLabel.Visible = false;
+            _prepBriefBar.Visible = false;
             return;
         }
 
@@ -1101,26 +1080,8 @@ public partial class BattleArenaController : VBoxContainer
             ? DeterministicSeed.Derive(_gameState.CampaignSeed, "crisis_battle", c.CurrentWave)
             : DeterministicSeed.Derive(_gameState.CampaignSeed, "mission_battle", _gameState.Clock.Year, _gameState.Clock.Month, _gameState.Clock.Decade);
         var report = _battleAdapter.ForecastBattle(_gameState, picks, _playerFormationId, enemyTeam, seed, samples: 5);
-        var riskText = report.AtRiskUnitNames is { Count: > 0 }
-            ? $"高危：{string.Join("、", report.AtRiskUnitNames)}"
-            : "預估零戰損";
-        var threatText = report.EnemyThreatHints.Count > 0 ? $"  |  敵方威脅：{string.Join(" / ", report.EnemyThreatHints)}" : "";
-        _forecastLabel.Text =
-            $"【戰前推演 · {report.VerdictLabel}】模擬勝率 {report.WinRatePercent:F0}% ({report.SimulatedWins}/{report.SimulatedTotal})  |  均時 {report.AverageDurationSeconds:F1}s  |  {riskText}  |  戰力 {report.PlayerPower} vs {report.EnemyPower}{threatText}";
-        _forecastLabel.AddThemeColorOverride("font_color",
-            report.WinRatePercent >= 60 ? Color.FromHtml("#68D391") :
-            report.WinRatePercent >= 40 ? ThemeHelper.GoldAccent :
-            ThemeHelper.EnemyAccent);
-        _forecastLabel.Visible = _battleModeRoot.Visible;
-
-        var insightParts = new List<string>();
-        if (report.SynergyNotes is { Count: > 0 })
-            insightParts.Add(string.Join(" · ", report.SynergyNotes));
-        if (report.CounterTips is { Count: > 0 })
-            insightParts.Add("對策：" + string.Join("；", report.CounterTips));
-
-        _battleInsightLabel.Text = string.Join("  |  ", insightParts);
-        _battleInsightLabel.Visible = _forecastLabel.Visible && insightParts.Count > 0;
+        _prepBriefBar.UpdateForecast(report);
+        _prepBriefBar.Visible = _battleModeRoot.Visible;
     }
 
     private void RefreshCardSelections()

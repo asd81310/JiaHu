@@ -21,7 +21,10 @@ public partial class PrepInspectorPanel : PanelContainer
     private VBoxContainer _swapBox = null!;
     private OptionButton _swapOption = null!;
     private readonly List<string> _swapCandidateIds = [];
+    private PanelContainer _openingTargetPanel = null!;
+    private Label _openingTargetLabel = null!;
     private Label _descLabel = null!;
+    private PanelContainer _warningPanel = null!;
     private Label _warningLabel = null!;
 
     private GameCatalog? _catalog;
@@ -39,9 +42,17 @@ public partial class PrepInspectorPanel : PanelContainer
     {
         SizeFlagsVertical = SizeFlags.ExpandFill;
 
-        var root = new VBoxContainer();
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        AddChild(scroll);
+
+        var root = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         root.AddThemeConstantOverride("separation", 8);
-        AddChild(root);
+        scroll.AddChild(root);
 
         _titleLabel = new Label { Text = "點選弟子編輯配招" };
         _titleLabel.AddThemeFontSizeOverride("font_size", 18);
@@ -57,8 +68,21 @@ public partial class PrepInspectorPanel : PanelContainer
         _subLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         root.AddChild(_subLabel);
 
+        // Elevated Warning Banner right below subtitle so broken loadouts stand out immediately
+        _warningPanel = new PanelContainer { Visible = false };
+        _warningPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#2F2116"), ThemeHelper.WarnAmber, 2, 6, 8));
+        _warningLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _warningLabel.AddThemeFontSizeOverride("font_size", 12);
+        _warningLabel.AddThemeColorOverride("font_color", ThemeHelper.WarnAmber);
+        _warningPanel.AddChild(_warningLabel);
+        root.AddChild(_warningPanel);
+
         _editBox = new VBoxContainer();
-        _editBox.AddThemeConstantOverride("separation", 8);
+        _editBox.AddThemeConstantOverride("separation", 6);
         root.AddChild(_editBox);
 
         _roleOption = AddDropdown("職責定位", idx =>
@@ -109,24 +133,25 @@ public partial class PrepInspectorPanel : PanelContainer
             AssignmentChanged?.Invoke();
         });
 
+        _openingTargetPanel = new PanelContainer { Visible = false };
+        _openingTargetPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#162530"), ThemeHelper.QiCyan, 1, 6, 7));
+        _openingTargetLabel = new Label
+        {
+            Text = "",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        _openingTargetLabel.AddThemeFontSizeOverride("font_size", 12);
+        _openingTargetLabel.AddThemeColorOverride("font_color", ThemeHelper.QiCyan);
+        _openingTargetPanel.AddChild(_openingTargetLabel);
+        root.AddChild(_openingTargetPanel);
+
         _descLabel = new Label
         {
             Text = "",
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
-        _descLabel.AddThemeFontSizeOverride("font_size", 13);
+        _descLabel.AddThemeFontSizeOverride("font_size", 12);
         root.AddChild(_descLabel);
-
-        _warningLabel = new Label
-        {
-            Text = "",
-            Visible = false,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            SizeFlagsVertical = SizeFlags.ExpandFill
-        };
-        _warningLabel.AddThemeFontSizeOverride("font_size", 12);
-        _warningLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        root.AddChild(_warningLabel);
 
         _swapBox = new VBoxContainer { Visible = false };
         _swapBox.AddThemeConstantOverride("separation", 6);
@@ -138,7 +163,12 @@ public partial class PrepInspectorPanel : PanelContainer
         var swapRow = new HBoxContainer();
         swapRow.AddThemeConstantOverride("separation", 6);
         _swapBox.AddChild(swapRow);
-        _swapOption = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _swapOption = new OptionButton
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
         swapRow.AddChild(_swapOption);
         var swapBtn = new Button { Text = "替換" };
         swapBtn.Pressed += () =>
@@ -282,8 +312,8 @@ public partial class PrepInspectorPanel : PanelContainer
             _subLabel.Text = "點選我方任意格子可選取或換位；點選敵方格子可偵查對手配方。";
             _editBox.Visible = false;
             _descLabel.Text = "";
-            _warningLabel.Text = "";
-            _warningLabel.Visible = false;
+            _openingTargetPanel.Visible = false;
+            _warningPanel.Visible = false;
             return;
         }
 
@@ -319,8 +349,8 @@ public partial class PrepInspectorPanel : PanelContainer
         if (_catalog is null || _currentSlot is null)
         {
             _descLabel.Text = "";
-            _warningLabel.Text = "";
-            _warningLabel.Visible = false;
+            _openingTargetPanel.Visible = false;
+            _warningPanel.Visible = false;
             return;
         }
 
@@ -330,9 +360,18 @@ public partial class PrepInspectorPanel : PanelContainer
         var tacticName = BattleSimulation.GetTacticDisplayName(_currentSlot.Tactic);
         var tacticSummary = BattleSimulation.GetTacticEffectSummary(_currentSlot.Tactic);
         var openingLine = BuildOpeningTargetLine(act);
+        if (openingLine.Length > 0)
+        {
+            _openingTargetLabel.Text = $"⚔ {openingLine}";
+            _openingTargetPanel.Visible = true;
+        }
+        else
+        {
+            _openingTargetPanel.Visible = false;
+        }
+
         _descLabel.Text =
-            $"• 戰術：{tacticName} — {tacticSummary}\n" +
-            (openingLine.Length > 0 ? $"• {openingLine}\n\n" : "\n") +
+            $"• 戰術：{tacticName} — {tacticSummary}\n\n" +
             $"• 外功 [{DiscipleProgressionService.GetMartialTierDisplayName(act.Tier)}]：{act.Description}\n  (耗氣 {(int)act.QiCost} / CD {act.CooldownSeconds:F1}s)\n\n" +
             $"• 內功 [{DiscipleProgressionService.GetMartialTierDisplayName(art.Tier)}]：{art.Description}\n  (回氣 {art.QiPerSecond:F1}/s)\n\n" +
             $"• 心法 [{DiscipleProgressionService.GetMartialTierDisplayName(pas.Tier)}]：{pas.Description}\n  (CD {pas.CooldownSeconds:F1}s)";
@@ -343,13 +382,13 @@ public partial class PrepInspectorPanel : PanelContainer
             if (warnings.Count > 0)
             {
                 _warningLabel.Text = "⚠ 配招提醒：\n" + string.Join("\n", warnings.Select(w => $"• {w}"));
-                _warningLabel.Visible = true;
+                _warningPanel.Visible = true;
                 return;
             }
         }
 
         _warningLabel.Text = "";
-        _warningLabel.Visible = false;
+        _warningPanel.Visible = false;
     }
 
     private string BuildOpeningTargetLine(ActiveSkillDef act)
@@ -383,7 +422,11 @@ public partial class PrepInspectorPanel : PanelContainer
         lbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         _editBox.AddChild(lbl);
 
-        var opt = new OptionButton();
+        var opt = new OptionButton
+        {
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+        };
         opt.ItemSelected += idx => onSelected(idx);
         _editBox.AddChild(opt);
         return opt;

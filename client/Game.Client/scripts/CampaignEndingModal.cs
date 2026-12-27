@@ -13,22 +13,17 @@ public partial class CampaignEndingModal : ColorRect
     private Label _titleLabel = null!;
     private Label _subtitleLabel = null!;
     private GridContainer _statsGrid = null!;
+    private Button _newBtn = null!;
 
     public override void _Ready()
     {
         Color = new Color(0.03f, 0.04f, 0.06f, 0.86f);
-        AnchorsPreset = (int)LayoutPreset.FullRect;
-        AnchorRight = 1;
-        AnchorBottom = 1;
+        ThemeHelper.ApplyFullRect(this);
         Visible = false;
         ZIndex = 65;
 
-        var center = new CenterContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var center = new CenterContainer();
+        ThemeHelper.ApplyFullRect(center);
         AddChild(center);
 
         var card = new PanelContainer { CustomMinimumSize = new Vector2(780, 0) };
@@ -65,7 +60,7 @@ public partial class CampaignEndingModal : ColorRect
         footer.AddThemeConstantOverride("separation", 16);
         root.AddChild(footer);
 
-        var stayBtn = new Button { Text = "留在本局檢視", CustomMinimumSize = new Vector2(150, 42) };
+        var stayBtn = new Button { Text = "留在本局檢視", CustomMinimumSize = new Vector2(150, 42), FocusMode = FocusModeEnum.All };
         stayBtn.Pressed += () =>
         {
             Visible = false;
@@ -73,14 +68,15 @@ public partial class CampaignEndingModal : ColorRect
         };
         footer.AddChild(stayBtn);
 
-        var newBtn = ThemeHelper.CreateAccentButton("再啟新局", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 15);
-        newBtn.CustomMinimumSize = new Vector2(150, 42);
-        newBtn.Pressed += () =>
+        _newBtn = ThemeHelper.CreateAccentButton("再啟新局", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 15);
+        _newBtn.FocusMode = FocusModeEnum.All;
+        _newBtn.CustomMinimumSize = new Vector2(150, 42);
+        _newBtn.Pressed += () =>
         {
             Visible = false;
             NewGameRequested?.Invoke();
         };
-        footer.AddChild(newBtn);
+        footer.AddChild(_newBtn);
     }
 
     public void ShowEnding(GameState state, CampaignEngine engine, ProgressionCatalog progCatalog)
@@ -118,6 +114,11 @@ public partial class CampaignEndingModal : ColorRect
         AddStat("門下魁首", topDiscText);
 
         Visible = true;
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(_newBtn) && _newBtn.IsInsideTree() && _newBtn.Visible)
+                _newBtn.GrabFocus();
+        }).CallDeferred();
     }
 
     private void AddStat(string label, string value)

@@ -45,6 +45,7 @@ public partial class TitleAndCreationView : Control
     private VBoxContainer _stepTalentBox = null!;
     private VBoxContainer _stepDiscipleBox = null!;
 
+    private Button _newBtn = null!;
     private Button _continueBtn = null!;
     private LineEdit _sectNameInput = null!;
     private HBoxContainer _originCardsRow = null!;
@@ -107,9 +108,7 @@ public partial class TitleAndCreationView : Control
 
     public override void _Ready()
     {
-        AnchorsPreset = (int)LayoutPreset.FullRect;
-        AnchorRight = 1;
-        AnchorBottom = 1;
+        ThemeHelper.ApplyFullRect(this);
         BuildUi();
     }
 
@@ -190,11 +189,13 @@ public partial class TitleAndCreationView : Control
         if (_currentStep == 0)
         {
             RebuildOriginCards();
+            GrabFocusDeferred(_nextToTalentBtn);
         }
         else if (_currentStep == 1)
         {
             UpdateOriginReminder();
             RebuildTalentCards();
+            GrabFocusDeferred(_nextToDiscipleBtn);
         }
         else
         {
@@ -206,6 +207,7 @@ public partial class TitleAndCreationView : Control
             {
                 RebuildDiscipleCards();
             }
+            GrabFocusDeferred(_confirmBtn);
         }
     }
 
@@ -213,6 +215,17 @@ public partial class TitleAndCreationView : Control
     {
         _titleBox.Visible = true;
         _creationBox.Visible = false;
+        GrabFocusDeferred(_newBtn);
+    }
+
+    private static void GrabFocusDeferred(Control? target)
+    {
+        if (target is null) return;
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(target) && target.IsInsideTree() && target.Visible)
+                target.GrabFocus();
+        }).CallDeferred();
     }
 
     private void RegenerateDraftPool(int seed)
@@ -467,12 +480,8 @@ public partial class TitleAndCreationView : Control
 
     private void BuildUi()
     {
-        var center = new CenterContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var center = new CenterContainer();
+        ThemeHelper.ApplyFullRect(center);
         AddChild(center);
 
         // Title view
@@ -496,11 +505,11 @@ public partial class TitleAndCreationView : Control
         _titleBox.AddChild(CreateDividedHeading("開宗立派 · 標籤武學 · 陣法演武", 17, ThemeHelper.TextMuted, 0.42f));
         _titleBox.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) });
 
-        var newBtn = ThemeHelper.CreateAccentButton("開宗立派（新遊戲）", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 20);
-        newBtn.CustomMinimumSize = new Vector2(0, 54);
-        newBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
-        newBtn.Pressed += ShowCreation;
-        _titleBox.AddChild(newBtn);
+        _newBtn = ThemeHelper.CreateAccentButton("開宗立派（新遊戲）", ThemeHelper.GoldAccent, Color.FromHtml("#3B3019"), 20);
+        _newBtn.CustomMinimumSize = new Vector2(0, 54);
+        _newBtn.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _newBtn.Pressed += ShowCreation;
+        _titleBox.AddChild(_newBtn);
 
         _continueBtn = ThemeHelper.CreateAccentButton("繼續江湖（讀取存檔）", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 18);
         _continueBtn.CustomMinimumSize = new Vector2(0, 48);
@@ -1226,7 +1235,8 @@ public partial class TitleAndCreationView : Control
                 Text = skillText,
                 MouseFilter = MouseFilterEnum.Ignore,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                ClipText = true
+                ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
             };
             skillLbl.AddThemeFontSizeOverride("font_size", 11);
             skillLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);

@@ -58,12 +58,8 @@ public partial class WorldFactionsView : Control
 
     private void BuildUi()
     {
-        var root = new VBoxContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var root = new VBoxContainer();
+        ThemeHelper.ApplyFullRect(root);
         root.AddThemeConstantOverride("separation", 10);
         AddChild(root);
 
@@ -98,7 +94,9 @@ public partial class WorldFactionsView : Control
         {
             Text = "點擊地圖節點可查看門派外交與分舵；選擇委託可先進入「實戰布陣」再開戰。",
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
         };
         _feedbackLabel.AddThemeFontSizeOverride("font_size", 13);
         _feedbackLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
@@ -325,12 +323,14 @@ public partial class WorldFactionsView : Control
         if (_selectedNodeId == "player_sect")
         {
             var summary = _engine.GetDiplomacySummary(_state, _narrativeCatalog.QiyuEvents.Count);
+            var maxBranches = _engine.GetMaxBranches(_state);
+            var nextBranchCost = _engine.GetBranchEstablishCost(_state);
             _nodeTitleLabel.Text = $"【本門】{_state.Sect.Name}";
             _nodeStanceBadge.Visible = false;
 
             var branchLine = summary.BranchCount > 0
-                ? $"分舵月貢（{summary.BranchCount} 處）：+{summary.TotalBranchMonthlySilver} 銀 / +{summary.TotalBranchMonthlyRep} 聲望  ·  {string.Join("、", _state.World.Branches.Select(b => b.Name.Replace("·分舵", "")))}"
-                : "分舵月貢：尚未設立（達【二流門派】或擊破該派後花費 300 銀設立）";
+                ? $"分舵月貢（{summary.BranchCount}/{maxBranches} 處）：+{summary.TotalBranchMonthlySilver} 銀 / +{summary.TotalBranchMonthlyRep} 聲望  ·  {string.Join("、", _state.World.Branches.Select(b => b.Name.Replace("·分舵", "")))}"
+                : $"分舵月貢（0/{maxBranches}）：尚未設立（達【二流門派】且關係≥10，或擊破該派後花費 {nextBranchCost} 銀設立）";
             var crimson = _state.World.Factions.FirstOrDefault(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
             var threatLine = crimson is not null
                 ? $"\n赤血教威脅：勢力 {crimson.Power}"
@@ -345,9 +345,8 @@ public partial class WorldFactionsView : Control
         var fac = _state.World.Factions.FirstOrDefault(f => f.Id == _selectedNodeId);
         if (fac is null) return;
         var tier = CampaignEngine.GetFactionRelationTier(fac.Relation);
-        var hasBranch = _state.World.Branches.Any(b => b.FactionId == fac.Id);
+        var brStatus = _engine.GetBranchEstablishStatus(_state, fac.Id);
         var manualStatus = _engine.GetFactionManualExchangeStatus(_state, fac.Id);
-        var silver = _state.Sect.Resources.Silver;
         var milestoneHint = fac.Relation < 30
             ? $"距換藝還差 {30 - fac.Relation}"
             : fac.Relation < 60
@@ -365,9 +364,12 @@ public partial class WorldFactionsView : Control
         var manualLine = fac.Id == CampaignEngine.CrimsonAllianceFactionId
             ? "招牌秘籍：魔道魁首（不開放換藝）"
             : $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）";
+        var branchStatusText = brStatus.HasBranch
+            ? $"★已設分舵（月淨 +{brStatus.ExpectedNetSilver}銀/+{brStatus.ExpectedNetRep}望 · {brStatus.StatusTag}）"
+            : $"未設分舵（{brStatus.CurrentBranches}/{brStatus.MaxBranches} · 需 {brStatus.SilverCost}銀）";
         _nodeDescLabel.Text =
             $"關係：{(fac.Relation > 0 ? $"+{fac.Relation}" : fac.Relation.ToString())}（{milestoneHint}）  |  勢力強度：{fac.Power}\n" +
-            $"{manualLine}  |  {(hasBranch ? "★已設分舵（+95銀/+8聲望/月）" : "未設分舵")}\n" +
+            $"{manualLine}  |  {branchStatusText}\n" +
             $"委託動態：{missionHint}\n" +
             fac.Description;
 
@@ -406,27 +408,13 @@ public partial class WorldFactionsView : Control
         };
         _nodeActionsRow.AddChild(exchangeBtn);
 
-        var crimsonBlocked = fac.Id == CampaignEngine.CrimsonAllianceFactionId && _state.World.Crisis is not { Resolved: true, Victory: true };
-        var meetsTierOrDefeated = _state.Sect.Tier >= SectTier.SecondRate || fac.Defeated;
-        var hasBranchSilver = silver >= 300;
-        var canBranch = !hasBranch && !crimsonBlocked && meetsTierOrDefeated && hasBranchSilver;
-        string branchTooltip;
-        if (hasBranch)
-            branchTooltip = $"已在【{fac.Name}】地界設有分舵（每月進貢 +95 銀兩、+8 聲望）";
-        else if (crimsonBlocked)
-            branchTooltip = "赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。";
-        else if (!meetsTierOrDefeated)
-            branchTooltip = "需達【二流門派】或先擊破該派，方可設立分舵";
-        else if (!hasBranchSilver)
-            branchTooltip = $"銀兩不足（設立分舵需 300 銀兩，目前 {silver}）";
-        else
-            branchTooltip = $"消耗 300 銀兩於【{fac.Name}】設立分舵（每月進貢 +95 銀兩、+8 聲望）";
-
         var brBtn = new Button
         {
-            Text = hasBranch ? "已有分舵" : "設立分舵 (300銀)",
-            Disabled = !canBranch,
-            TooltipText = branchTooltip
+            Text = brStatus.HasBranch ? "已有分舵" : $"設立分舵 ({brStatus.SilverCost}銀)",
+            Disabled = !brStatus.CanEstablish,
+            TooltipText = brStatus.CanEstablish
+                ? $"消耗 {brStatus.SilverCost} 銀兩於【{fac.Name}】設立分舵\n預估每月淨貢 +{brStatus.ExpectedNetSilver} 銀兩、+{brStatus.ExpectedNetRep} 聲望（維持費 {brStatus.MonthlyUpkeep} 銀 · {brStatus.StatusTag}）"
+                : (brStatus.DisabledReason ?? "暫無法設立分舵")
         };
         brBtn.Pressed += () =>
         {

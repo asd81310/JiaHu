@@ -14,6 +14,7 @@
 | S3 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 裝備與流派構築正回饋：新增 `EnhanceLevelConfig`（+1～+5 階梯強化成本與基礎／詞條雙重倍率）、詞條 `tags` 與品質升階加成；抽出 `EquipmentScoringHelper` 統一 `ComputeEffectiveStats`／`ComputeItemStatValues` 單一真相來源；`AutoEquipAvailableItems` 升級為兩階段（補空位＋遞迴換裝升級）並導入職業權重與流派標籤共鳴加分；修正裝備詞條導致的點穴隊 100% 永控問題 | `dotnet test` 168/168 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 | S4 | 2026-12-27 | `sakurai`、`rpg`、`fluentassertions` | 經濟與風險回報：新增 `EconomyRulesDef` 與 `EconomyBalanceHelper`；修正月底花光銀兩免付俸祿漏洞（導入 `SalaryArrears` 欠薪累計、月結聲望 -6 與修煉效率 -25%，可主動補發清償）；修正分舵過快回本與無條件設舵（階梯建造成本 480+120n、月維持費 15、回本約 8.7 月、品級上限、關係門檻 ≥10、交惡減半／盟友 +25% 進貢） | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 | S5 | 2026-12-27 | `game-feel`、`sakurai`、`godot-csharp` | 戰鬥表現層與即時介入回饋：新增 `BattleAudioSynth` 程序化優先序音效池與 `BattleEventPresenter` 分層事件演出；強化破韌碎盾、重創、引爆（閃光→爆炎→墨煙）、前排援護護盾與掌門絕學演出；新增 5 階傷害跳字、WCAG 限流畫面閃光、真實時間微縮放與團隊姿態光框／橫幅／快捷鍵（Q/W/E/R/F）；全面修復 VFX/浮字/Tween 擁有權與每幀 StyleBox 分配，並通過連戰零殘留檢查 | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA + 連戰衛生檢查通過 |
+| S6 | 2026-12-27 | `game-ui-ux`、`godot-ui-control`、`sakurai`、`fluentassertions` | UI/UX 資訊層級、減點擊與 Godot Control 體檢：支援已穿戴裝備直接強化／洗詞條（免先卸下）；新增頂部雙列 `TopCampaignBar`（全域快捷推進旬結算、資源膠囊與欠薪補發）；升級 `DecadeSummaryModal` 一鍵全體破境／補發／前往療傷；重構 `SectMountainView` KPI 與精簡建造卡、抽出 `SectWorkshopPanel` 與 `DiscipleEquipmentPanel`、升級 `DiscipleCultivationView` 優先度名冊卡；新增 `BattlePrepBriefBar` 戰前摘要條、置頂 `PrepInspectorPanel` 破綻警告、強化 `ResultBreakdownPanel` 敗因診斷主卡與戰敗直達養成；統一 `ThemeHelper` Focus/Disabled/Tooltip/OptionButton 主題與 `ApplyFullRect` | `dotnet test` 175/175 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 16 張 1920x1080 截圖 + 連戰衛生檢查通過 |
 
 ---
 
@@ -130,3 +131,34 @@
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
 - Godot 4.8 headless smoke（`--quit-after 150`）：**exit 0，0 `SCRIPT ERROR` / `ERROR:` / `WARNING:`**。
 - Godot 4.8 Vulkan `--visual-qa`：**16 張 1920x1080 截圖 `err=Ok`**，`Multi-battle hygiene check PASSED (after B1: fx=0, labels=0; after B2: fx=0, labels=0)`，並已透過 `read_file` 檢視 `07_battle_live_polished.png` 與修正後的 `07b_battle_intervention.png`，確認無文字重疊或裁切。
+
+---
+
+## Round S6 詳細檢核（2026-12-27）
+
+### UI 流程與資訊層級改善前後對照
+
+| 項目 | 改善前（Before） | 改善後（After） | 效益 / 依據 |
+| --- | --- | --- | --- |
+| **穿戴中裝備強化／洗詞條** | 必須至弟子養成卸下 → 切回宗門排程工坊 → 下拉選取強化／洗煉 → 再切回弟子養成重新穿戴（≥ 6 次點擊＋跨頁來回） | `EconomyCraftingService` 支援直接檢索倉庫與弟子身上裝備；`DiscipleEquipmentPanel` 提供免卸下「直接強化」鈕，`SectWorkshopPanel` 統一列出 `[弟子·穿戴]` 與 `[倉庫]` 裝備並可就地強化／洗詞條（1～2 次點擊） | 消除多餘切換與點擊（`sakurai` #167） |
+| **強化費用顯示一致性** | `SectDashboardView` 硬編碼「強化(6礦+90銀)」，與 S3 階梯強化曲線不符 | `SectWorkshopPanel` 與 `DiscipleEquipmentPanel` 一律呼叫 `CampaignEngine.GetEnhanceCost`，動態顯示 `+N (X礦/Y銀)` 與精確缺口 | 單一真相來源（SSoT） |
+| **旬結算推進與破境／補發** | 須切回「2. 宗門排程」才能推進下旬；結算報告無法就地破境或補發欠薪；`前往弟子養成` 也不會選取可行動弟子 | 抽出雙列 `TopCampaignBar`：常駐「結束本旬 →」快捷推進鈕＋月結預覽 Tooltip；`DecadeSummaryModal` 內建「一鍵全體破境」、「立即補發」與「前往療傷 →」，並自動跳至首位可破境／負傷弟子 | 大幅減少跨頁往返 |
+| **全域資源與警報可讀性** | 頂部資源與導覽擠在同一行純文字，難以 3 秒掃視缺口或欠薪 | `TopCampaignBar` 拆為導覽列（作用分頁加 `▸` 與高亮金框）＋資源膠囊列（銀／礦／藥／殘卷／破境丹／聲望／弟子）；月結銀不足轉琥珀警告、缺破境丹加 `!`、欠薪顯示紅底警示膠囊與「補發」鈕 | 3 秒看出缺什麼資源（`game-ui-ux`） |
+| **山門建設資訊層級** | 頂部僅一行純文字回饋；建造按鈕內塞滿成本與缺口長文字易超框；月俸與分舵總額硬編碼 | 新增 KPI 標題列（核心堂口 `X/6`、旬銀／月俸與欠薪警示、風水羈絆數）；建造卡改為緊湊雙列（上列名稱＋`★+N風水`膠囊，下列成本／`✓資源充足`/`✗缺...`＋固定寬度「建造」鈕）；改讀 `GetMonthlySalaryBase` 與 `GetDiplomacySummary` | 3 秒掌握建設與經濟態勢 |
+| **宗門排程三欄排版** | 右欄工坊＋自創＋招募＋記事擠在同一 `VBoxContainer`，記事容易被壓縮 | 右欄改為上方 `ScrollContainer`（工坊／自創／招募）＋下方獨立高度 `宗門記事` 框；三欄採 `0.95 : 1.00 : 1.15` 比例並補上欠薪警告橫幅與「補發欠薪」鈕 | 消除裁切與留白失衡（`godot-ui-control`） |
+| **弟子養成「該練誰」** | 左欄為純文字多行按鈕，破境／負傷／缺裝不明顯；中欄無捲動容器在低高度可能裁切 | 左欄改為優先度卡片：姓名／境界／戰力＋彩色狀態膠囊（`✦可破境`、`▲待破境丹`、`✚負傷`、`★可自創`、`◇缺裝備`、`潛質`）＋6px 修為進度條與頂部優先摘要；中欄加入 `ScrollContainer` 且將「境界突破」置於屬性卡上方；空槽隱藏無效的「卸下」列 | 3 秒看出該練誰 |
+| **江湖地圖分舵資訊一致性** | `WorldFactionsView` 硬編碼設舵 `300 銀` 與 `+95銀/+8聲望/月`，與 S4 經濟規則脫節 | 新增 `CampaignEngine.GetBranchEstablishStatus`，動態顯示品級上限、遞增建舵成本、關係門檻與淨貢／維持費 Tooltip | 消除誤導數值（SSoT） |
+| **戰前準備與破綻警告** | `_forecastLabel`／`_battleInsightLabel` 為兩行純文字；`PrepInspectorPanel` 警告藏在面板最底端且無捲動 | 新增 `BattlePrepBriefBar` 結構化雙欄摘要條（左側彩色勝率裁決膠囊＋戰力／均時／高危；右側陣型檢核＋威脅對策）；`PrepInspectorPanel` 加 `ScrollContainer`、將配招破綻警告置頂於選單上方、並獨立呈現 `開戰首攻目標` 條 | 3 秒看出陣型風險與對策 |
+| **戰後結算敗因診斷** | 勝負共用相同外觀的扁平提示條；單行 `ClipText` 易截斷敵方最強招式；戰敗無直達養成入口 | `ResultBreakdownPanel` 升級為「敗因診斷」紅框主卡（顯示退場人數＋主因，並避免與下方建議重複），啟用 `WordSmart` 換行、補上 `護盾吸收` 統計、戰敗新增「前往弟子養成」按鈕並安全限縮彈窗尺寸 | 3 秒看出為什麼打輸 |
+| **主題與焦點／無障礙** | `ThemeHelper` 缺 `focus`、`OptionButton`、`LineEdit`、`PopupMenu`、`Tooltip` 樣式；`CreateAccentButton` 預設 `FocusMode.None` | 補齊完整 `Theme` 元件樣式與高對比青色焦點框（與 hover 明確區分）、提高 `TextMuted` 對比度（`#A9B5C7`）、新增 `ApplyFullRect` 與 `CreateBadgePill`；主標題與三步開宗、奇遇／終局彈窗全面補齊延遲聚焦與文字自動換行 | 符合 `godot-ui-control` 與 `game-ui-ux` 規範 |
+
+### 新增檔案與測試
+- 新增客戶端元件：`TopCampaignBar.cs`、`SectWorkshopPanel.cs`、`DiscipleEquipmentPanel.cs`、`BattlePrepBriefBar.cs`。
+- 新增 `Game.Core` API：`EconomyCraftingService.FindEquipmentItem`（支援已穿戴裝備強化／洗煉）、`AttemptAllReadyBreakthroughs`、`WorldDiplomacyService.GetBranchEstablishStatus`、`CampaignEngine.GetMonthlySalaryBase`。
+- 新增 `tests/Game.Tests/EquipmentProgressionFeedbackTests.cs` 3 項 FluentAssertions 單元測試（已穿戴裝備直接強化與洗煉零飄移、一鍵破境尊重破境丹與重傷、分舵狀態與 `EstablishBranch` 一致性）。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**175 / 175 通過**（601 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+- Godot 4.8 headless smoke（`--quit-after 150`）：**exit 0，0 `SCRIPT ERROR` / `ERROR:` / `WARNING:`**。
+- Godot 4.8 Vulkan `--visual-qa`：**16 張 1920x1080 截圖 `err=Ok`**，`Multi-battle hygiene check PASSED (after B1: fx=0, labels=0; after B2: fx=0, labels=0)`，並已透過 `read_file` 實機檢視 `00_title_screen.png`、`02_opening_guided_start.png`、`02b_sect_mountain_built.png`、`03_sect_dashboard.png`、`03b_decade_summary_modal.png`、`04_disciple_cultivation.png`、`05_world_map.png`、`05b_qiyu_result_modal.png`、`06_campaign_battle_prep.png`、`08_result_breakdown.png`（含二次微調後的 `04` 與 `08` 複驗），確認無文字重疊、裁切或留白失衡。

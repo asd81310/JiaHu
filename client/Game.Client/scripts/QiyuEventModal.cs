@@ -21,21 +21,17 @@ public partial class QiyuEventModal : ColorRect
     public override void _Ready()
     {
         Color = new Color(0.03f, 0.04f, 0.06f, 0.80f);
-        AnchorsPreset = (int)LayoutPreset.FullRect;
-        AnchorRight = 1;
-        AnchorBottom = 1;
+        ThemeHelper.ApplyFullRect(this);
         Visible = false;
         ZIndex = 60;
 
-        var center = new CenterContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var center = new CenterContainer();
+        ThemeHelper.ApplyFullRect(center);
         AddChild(center);
 
-        var card = new PanelContainer { CustomMinimumSize = new Vector2(760, 0) };
+        var vpW = GetViewportRect().Size.X;
+        var cardW = vpW > 0 ? Math.Min(760f, Math.Max(520f, vpW - 64f)) : 760f;
+        var card = new PanelContainer { CustomMinimumSize = new Vector2(cardW, 0) };
         card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelBg, ThemeHelper.GoldAccent, 2, 12, 24));
         center.AddChild(card);
 
@@ -88,6 +84,7 @@ public partial class QiyuEventModal : ColorRect
             child.QueueFree();
         }
 
+        Button? firstEnabled = null;
         for (var i = 0; i < ev.Choices.Count; i++)
         {
             var choice = ev.Choices[i];
@@ -110,7 +107,8 @@ public partial class QiyuEventModal : ColorRect
                 Text = canPick ? displayLabel : $"{displayLabel}（{failReason}）",
                 Disabled = !canPick,
                 TooltipText = canPick ? traitAttr : (failReason ?? ""),
-                CustomMinimumSize = new Vector2(0, 44)
+                CustomMinimumSize = new Vector2(0, 44),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             btn.AddThemeFontSizeOverride("font_size", 15);
             if (!string.IsNullOrEmpty(choice.Requirement.RequiredTraitId) && canPick)
@@ -125,9 +123,19 @@ public partial class QiyuEventModal : ColorRect
                 ShowOutcome(choice.Outcome, res);
             };
             _choicesBox.AddChild(btn);
+            if (canPick && firstEnabled is null) firstEnabled = btn;
         }
 
         Visible = true;
+        if (firstEnabled is not null)
+        {
+            var target = firstEnabled;
+            Callable.From(() =>
+            {
+                if (IsInstanceValid(target) && target.IsInsideTree() && target.Visible && !target.Disabled)
+                    target.GrabFocus();
+            }).CallDeferred();
+        }
     }
 
     public void ShowOutcome(QiyuChoiceOutcomeDef o, CampaignActionResult res)
@@ -183,6 +191,7 @@ public partial class QiyuEventModal : ColorRect
         }
 
         var doneBtn = ThemeHelper.CreateAccentButton("收下並繼續", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 15);
+        doneBtn.FocusMode = FocusModeEnum.All;
         doneBtn.CustomMinimumSize = new Vector2(0, 44);
         doneBtn.Pressed += () =>
         {
@@ -190,6 +199,11 @@ public partial class QiyuEventModal : ColorRect
             ChoiceResolved?.Invoke(res);
         };
         _choicesBox.AddChild(doneBtn);
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(doneBtn) && doneBtn.IsInsideTree() && doneBtn.Visible)
+                doneBtn.GrabFocus();
+        }).CallDeferred();
     }
 
     private static string BuildChoiceHintTag(QiyuChoiceDef choice, GameState state)

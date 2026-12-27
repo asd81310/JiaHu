@@ -63,6 +63,18 @@ public sealed record FactionManualExchangeStatus(
     string? DisabledReason,
     int SilverCost = 100);
 
+public sealed record BranchEstablishStatus(
+    bool HasBranch,
+    bool CanEstablish,
+    int SilverCost,
+    int CurrentBranches,
+    int MaxBranches,
+    int ExpectedNetSilver,
+    int ExpectedNetRep,
+    int MonthlyUpkeep,
+    string? StatusTag,
+    string? DisabledReason);
+
 public sealed record GuideObjective(
     string StepId,
     int StepNumber,

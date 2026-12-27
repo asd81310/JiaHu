@@ -11,6 +11,7 @@ public partial class ResultBreakdownPanel : ColorRect
     public event Action? RematchRequested;
     public event Action? NextStageRequested;
     public event Action? ReturnToWorldRequested;
+    public event Action? GoToCultivationRequested;
 
     private PanelContainer _card = null!;
     private Label _headlineLabel = null!;
@@ -22,6 +23,7 @@ public partial class ResultBreakdownPanel : ColorRect
     private Label _gearBannerLabel = null!;
     private Label _campaignSummaryLabel = null!;
     private PanelContainer _coachingPanel = null!;
+    private Label _diagnosisTitleLabel = null!;
     private Label _mvpLabel = null!;
     private Label _threatLabel = null!;
     private HSeparator _coachingSeparator = null!;
@@ -33,6 +35,8 @@ public partial class ResultBreakdownPanel : ColorRect
     private Label _rightTitleLabel = null!;
     private VBoxContainer _unitRows = null!;
     private VBoxContainer _skillRows = null!;
+    private Button _rematchBtn = null!;
+    private Button _goCultBtn = null!;
     private Button _nextBtn = null!;
     private Button _returnWorldBtn = null!;
 
@@ -43,18 +47,12 @@ public partial class ResultBreakdownPanel : ColorRect
     public override void _Ready()
     {
         Color = new Color(0.04f, 0.05f, 0.07f, 0.82f);
-        AnchorsPreset = (int)LayoutPreset.FullRect;
-        AnchorRight = 1;
-        AnchorBottom = 1;
+        ThemeHelper.ApplyFullRect(this);
         Visible = false;
         ZIndex = 50;
 
-        var center = new CenterContainer
-        {
-            AnchorsPreset = (int)LayoutPreset.FullRect,
-            AnchorRight = 1,
-            AnchorBottom = 1
-        };
+        var center = new CenterContainer();
+        ThemeHelper.ApplyFullRect(center);
         AddChild(center);
 
         _card = new PanelContainer();
@@ -114,19 +112,35 @@ public partial class ResultBreakdownPanel : ColorRect
         _coachingPanel = new PanelContainer();
         _coachingPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 8, 10));
         var coachingVBox = new VBoxContainer();
-        coachingVBox.AddThemeConstantOverride("separation", 3);
+        coachingVBox.AddThemeConstantOverride("separation", 4);
         _coachingPanel.AddChild(coachingVBox);
+
+        _diagnosisTitleLabel = new Label { Text = "✦ 戰果亮點" };
+        _diagnosisTitleLabel.AddThemeFontSizeOverride("font_size", 15);
+        _diagnosisTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        coachingVBox.AddChild(_diagnosisTitleLabel);
 
         var insightTopRow = new HBoxContainer();
         insightTopRow.AddThemeConstantOverride("separation", 16);
         coachingVBox.AddChild(insightTopRow);
 
-        _mvpLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
+        _mvpLabel = new Label
+        {
+            Text = "",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
         _mvpLabel.AddThemeFontSizeOverride("font_size", 13);
         _mvpLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         insightTopRow.AddChild(_mvpLabel);
 
-        _threatLabel = new Label { Text = "", SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalAlignment = HorizontalAlignment.Right, ClipText = true };
+        _threatLabel = new Label
+        {
+            Text = "",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
         _threatLabel.AddThemeFontSizeOverride("font_size", 13);
         _threatLabel.AddThemeColorOverride("font_color", ThemeHelper.EnemyAccent);
         insightTopRow.AddChild(_threatLabel);
@@ -219,15 +233,26 @@ public partial class ResultBreakdownPanel : ColorRect
         footer.AddThemeConstantOverride("separation", 12);
         root.AddChild(footer);
 
-        var rematchBtn = ThemeHelper.CreateAccentButton("調整配招再戰", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 16);
-        rematchBtn.Pressed += () =>
+        _rematchBtn = ThemeHelper.CreateAccentButton("調整配招再戰", ThemeHelper.PlayerAccent, Color.FromHtml("#1D383A"), 16);
+        _rematchBtn.FocusMode = FocusModeEnum.All;
+        _rematchBtn.Pressed += () =>
         {
             Visible = false;
             RematchRequested?.Invoke();
         };
-        footer.AddChild(rematchBtn);
+        footer.AddChild(_rematchBtn);
+
+        _goCultBtn = ThemeHelper.CreateAccentButton("前往弟子養成", ThemeHelper.WarnAmber, Color.FromHtml("#3D2B19"), 16);
+        _goCultBtn.Visible = false;
+        _goCultBtn.Pressed += () =>
+        {
+            Visible = false;
+            GoToCultivationRequested?.Invoke();
+        };
+        footer.AddChild(_goCultBtn);
 
         _nextBtn = ThemeHelper.CreateAccentButton("挑戰下一關", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 16);
+        _nextBtn.FocusMode = FocusModeEnum.All;
         _nextBtn.Pressed += () =>
         {
             Visible = false;
@@ -236,6 +261,7 @@ public partial class ResultBreakdownPanel : ColorRect
         footer.AddChild(_nextBtn);
 
         _returnWorldBtn = ThemeHelper.CreateAccentButton("返回江湖地圖", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 16);
+        _returnWorldBtn.FocusMode = FocusModeEnum.All;
         _returnWorldBtn.Visible = false;
         _returnWorldBtn.Pressed += () =>
         {
@@ -258,9 +284,11 @@ public partial class ResultBreakdownPanel : ColorRect
         if (vp.X <= 0 || vp.Y <= 0)
             vp = new Vector2(1920, 1080);
 
+        var maxW = Math.Max(640f, vp.X - 64f);
+        var maxH = Math.Max(520f, vp.Y - 64f);
         _card.CustomMinimumSize = new Vector2(
-            Math.Clamp(vp.X - 96f, 1140f, 1520f),
-            Math.Clamp(vp.Y - 84f, 640f, 920f));
+            Math.Clamp(maxW, Math.Min(960f, maxW), 1560f),
+            Math.Clamp(maxH, Math.Min(620f, maxH), 940f));
     }
 
     public void ShowResult(
@@ -283,6 +311,31 @@ public partial class ResultBreakdownPanel : ColorRect
         _metaLabel.Text = $"歷時 {result.DurationSeconds:F1}s  |  總 Tick {result.TotalTicks}  |  種子 {result.Seed}";
         _nextBtn.Visible = !isCampaignBattle && hasNextStage;
         _returnWorldBtn.Visible = isCampaignBattle;
+        _goCultBtn.Visible = isCampaignBattle && !playerWon;
+
+        // Style Diagnosis Hero Card based on Win / Loss
+        if (!playerWon)
+        {
+            var fallenCount = result.UnitReports.Count(u => u.Team == TeamSide.Player && !u.Alive);
+            var primaryReason = _lastInsight.CoachingTips.FirstOrDefault() ?? _lastInsight.TopEnemyThreat;
+            _coachingPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#26181C"), ThemeHelper.EnemyAccent, 2, 8, 10));
+            _diagnosisTitleLabel.Text = fallenCount > 0
+                ? $"⚠ 敗因診斷（我方 {fallenCount} 人退場）— {primaryReason}"
+                : $"⚠ 敗因診斷 — {primaryReason}";
+            _diagnosisTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.BleedRed);
+        }
+        else
+        {
+            _coachingPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.PlayerAccent, 1, 8, 10));
+            _diagnosisTitleLabel.Text = "✦ 戰果亮點與復盤建議";
+            _diagnosisTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
+        }
+        var primaryBtn = _returnWorldBtn.Visible ? _returnWorldBtn : (_nextBtn.Visible ? _nextBtn : _rematchBtn);
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(primaryBtn) && primaryBtn.IsInsideTree() && primaryBtn.Visible)
+                primaryBtn.GrabFocus();
+        }).CallDeferred();
 
         ClearChildren(_spoilsFlow);
         _spoilsFlow.Visible = false;
@@ -389,7 +442,8 @@ public partial class ResultBreakdownPanel : ColorRect
         _threatLabel.Text = _lastInsight.TopEnemyThreat;
 
         ClearChildren(_coachingTipsBox);
-        var tips = _lastInsight.CoachingTips.Take(4).ToList();
+        var rawTips = _lastInsight.CoachingTips.Take(4).ToList();
+        var tips = !playerWon && rawTips.Count > 0 ? rawTips.Skip(1).ToList() : rawTips;
         _coachingSeparator.Visible = tips.Count > 0;
         _coachingTipsBox.Visible = tips.Count > 0;
         if (tips.Count > 0)
@@ -507,9 +561,11 @@ public partial class ResultBreakdownPanel : ColorRect
             bar.Value = (u.DamageDealt / maxUnitDmg) * 100.0;
             v.AddChild(bar);
 
+            var shieldPart = u.ShieldAbsorbed >= 1.0 ? $" | 護盾吸收 {(int)u.ShieldAbsorbed}" : "";
             var detail = new Label
             {
-                Text = $"承傷 {(int)u.DamageTaken} | 援護 {(int)u.InterceptedDamage} | 治療 {(int)u.HealingDone} | 破韌 {u.GuardBreaksCaused} | 連攜 {u.SynergyTriggers}次"
+                Text = $"承傷 {(int)u.DamageTaken}{shieldPart} | 援護 {(int)u.InterceptedDamage} | 治療 {(int)u.HealingDone} | 破韌 {u.GuardBreaksCaused} | 連攜 {u.SynergyTriggers}次",
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             detail.AddThemeFontSizeOverride("font_size", 12);
             detail.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
@@ -555,7 +611,8 @@ public partial class ResultBreakdownPanel : ColorRect
 
             var meta = new Label
             {
-                Text = $"觸發 {s.TriggerCount} 次  |  削韌 {(int)s.TotalGuardDamage}  |  治療 {(int)s.TotalHealing}"
+                Text = $"觸發 {s.TriggerCount} 次  |  削韌 {(int)s.TotalGuardDamage}  |  治療 {(int)s.TotalHealing}",
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             meta.AddThemeFontSizeOverride("font_size", 12);
             meta.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
