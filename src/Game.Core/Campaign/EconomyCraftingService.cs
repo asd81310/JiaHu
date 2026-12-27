@@ -26,9 +26,11 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         var (silverGain, oreGain, herbGain) = ComputeDecadeIncome(state, mBonus);
         var (_, _, _, dutyRep, _) = ComputeHallDutyTotals(state);
         var isMonthEnd = state.Clock.Decade == 3;
-        var salary = isMonthEnd ? state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20 : 0;
-        var brSilver = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlySilver) : 0;
-        var brRep = isMonthEnd ? state.World.Branches.Sum(b => b.MonthlyReputation) : 0;
+        var rules = ctx.WorldCatalog.EconomyRules;
+        var salary = isMonthEnd ? EconomyBalanceHelper.ComputeTotalSalaryDue(state, rules) : 0;
+        var (brSilver, brRep, _, _) = isMonthEnd
+            ? EconomyBalanceHelper.ComputeAllBranchesMonthlyNet(state, rules)
+            : (0, 0, 0, 0);
         var synRep = isMonthEnd ? mBonus.MonthlyReputationBonus + ctx.GetActiveTalentModifiers(state).ExtraReputationMonthly : 0;
         var mainHallRep = isMonthEnd ? ComputeMainHallMonthlyReputationBonus(state) : 0;
         return new DecadeYieldPreview(silverGain, oreGain, herbGain, mBonus.ActiveLinks.Count, salary, brSilver, brRep, synRep, isMonthEnd, dutyRep, mainHallRep);
@@ -175,7 +177,8 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         var libHall = state.Sect.Halls["LibraryHall"];
         var mBonus = ctx.Mountain.EvaluateMountainBonuses(state);
         var tMods = ctx.GetActiveTalentModifiers(state);
-        var trainBaseExp = 55 + Math.Max(0, trainHall.Level - 1) * 28;
+        var arrearsMult = EconomyBalanceHelper.GetArrearsTrainingMultiplier(state, ctx.WorldCatalog.EconomyRules);
+        var trainBaseExp = (int)Math.Round((55 + Math.Max(0, trainHall.Level - 1) * 28) * arrearsMult);
         var trainHeadMult = ctx.GetHallHeadBonusMultiplier(state, "TrainingHall");
         var libHeadMult = ctx.GetHallHeadBonusMultiplier(state, "LibraryHall");
         var libMult = (1.0 + Math.Max(0, libHall.Level - 1) * 0.15 + mBonus.SkillExpBonusRate + tMods.SkillExpBonusRate) * libHeadMult;
@@ -944,6 +947,25 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         disc.Loadout.ActiveSkillId = customId;
 
         var msg = $"【{disc.Name}】融會貫通，自創宗門絕學《{finalName}》（直接小成第 3 層）！";
+        CampaignSharedContext.AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
+    }
+
+    public CampaignActionResult PaySalaryArrears(GameState state)
+    {
+        var arrears = Math.Max(0, state.Sect.Resources.SalaryArrears);
+        state.Sect.Resources.SalaryArrears = arrears;
+        if (arrears <= 0)
+            return CampaignActionResult.Fail("目前並無積欠弟子俸祿。");
+        if (state.Sect.Resources.Silver <= 0)
+            return CampaignActionResult.Fail($"銀兩不足（尚欠俸祿 {arrears} 銀兩）。");
+
+        var paid = Math.Min(state.Sect.Resources.Silver, arrears);
+        state.Sect.Resources.Silver -= paid;
+        state.Sect.Resources.SalaryArrears -= paid;
+        var msg = state.Sect.Resources.SalaryArrears == 0
+            ? $"已補發全部積欠俸祿 -{paid} 銀兩，門下修煉效率恢復 100%！"
+            : $"已補發部分積欠俸祿 -{paid} 銀兩（尚餘 {state.Sect.Resources.SalaryArrears} 銀兩未清）。";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }

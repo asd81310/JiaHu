@@ -696,17 +696,40 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
 
         if (wasMonthEnd)
         {
-            var salary = state.Disciples.Count(d => d.InjuryStatus != InjuryStatus.Dead) * 20;
-            state.Sect.Resources.Silver = Math.Max(0, state.Sect.Resources.Silver - salary);
-            logs.Add($"【月結】發放核心弟子俸祿 -{salary} 銀兩。");
+            var rules = ctx.WorldCatalog.EconomyRules;
+            var priorArrears = Math.Max(0, state.Sect.Resources.SalaryArrears);
+            var totalDue = EconomyBalanceHelper.ComputeTotalSalaryDue(state, rules);
+            var paid = Math.Min(state.Sect.Resources.Silver, totalDue);
+            state.Sect.Resources.Silver -= paid;
+            var shortfall = Math.Max(0, totalDue - paid);
+            state.Sect.Resources.SalaryArrears = shortfall;
+
+            if (shortfall > 0)
+            {
+                var repPenalty = Math.Min(state.Sect.Resources.Reputation, rules.ArrearsReputationPenaltyPerMonth);
+                state.Sect.Resources.Reputation -= repPenalty;
+                logs.Add($"【欠薪警示】月結應發俸祿 {totalDue} 銀兩，實發 {paid} 銀兩，積欠 {shortfall} 銀兩！（聲望 -{repPenalty}，下月修煉效率 -{(int)Math.Round(rules.ArrearsTrainingEfficiencyPenaltyRate * 100)}%）");
+            }
+            else if (priorArrears > 0)
+            {
+                logs.Add($"【月結】發放核心弟子俸祿並清償舊欠共 -{paid} 銀兩，門下士氣恢復！");
+            }
+            else
+            {
+                logs.Add($"【月結】發放核心弟子俸祿 -{paid} 銀兩。");
+            }
 
             if (state.World.Branches.Count > 0)
             {
-                var brSilver = state.World.Branches.Sum(b => b.MonthlySilver);
-                var brRep = state.World.Branches.Sum(b => b.MonthlyReputation);
+                var (brSilver, brRep, harassedCount, alliedCount) = EconomyBalanceHelper.ComputeAllBranchesMonthlyNet(state, rules);
                 state.Sect.Resources.Silver += brSilver;
                 state.Sect.Resources.Reputation += brRep;
-                logs.Add($"【分舵進貢】{state.World.Branches.Count} 處分舵上繳 +{brSilver} 銀兩、+{brRep} 聲望。");
+                var statusNote = harassedCount > 0
+                    ? $"（其中 {harassedCount} 處因交惡受阻減產）"
+                    : alliedCount > 0
+                        ? $"（含 {alliedCount} 處盟友護持增產）"
+                        : "";
+                logs.Add($"【分舵淨貢】{state.World.Branches.Count} 處分舵扣除維持費後淨入 +{brSilver} 銀兩、+{brRep} 聲望{statusNote}。");
             }
 
             if (mBonus.MonthlyReputationBonus > 0)

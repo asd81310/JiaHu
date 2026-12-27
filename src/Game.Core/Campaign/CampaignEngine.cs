@@ -104,6 +104,7 @@ public sealed class CampaignEngine
     public CampaignActionResult RefineBreakthroughPill(GameState state) => _economy.RefineBreakthroughPill(state);
     public CampaignActionResult UnlockManualFromScrolls(GameState state) => _economy.UnlockManualFromScrolls(state);
     public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId) => _economy.TreatInjuryWithHerbs(state, discipleId);
+    public CampaignActionResult PaySalaryArrears(GameState state) => _economy.PaySalaryArrears(state);
     public string PreviewCustomSkillFusion(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId) => _economy.PreviewCustomSkillFusion(state, discipleId, primaryActiveSkillId, secondarySkillId);
     public CampaignActionResult FuseCustomSkill(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId, string customName) => _economy.FuseCustomSkill(state, discipleId, primaryActiveSkillId, secondarySkillId, customName);
 
@@ -124,6 +125,8 @@ public sealed class CampaignEngine
     public (int Basic, int Advanced, int Master) GetLockedManualCountsByTier(GameState state) => _diplomacy.GetLockedManualCountsByTier(state);
     public FactionManualExchangeStatus GetFactionManualExchangeStatus(GameState state, string factionId) => _diplomacy.GetFactionManualExchangeStatus(state, factionId);
     public CampaignActionResult ExchangeManualWithFaction(GameState state, string factionId) => _diplomacy.ExchangeManualWithFaction(state, factionId);
+    public int GetBranchEstablishCost(GameState state) => _diplomacy.GetBranchEstablishCost(state);
+    public int GetMaxBranches(GameState state) => _diplomacy.GetMaxBranches(state);
     public CampaignActionResult EstablishBranch(GameState state, string factionId) => _diplomacy.EstablishBranch(state, factionId);
     public bool UpdateSectTier(GameState state) => _diplomacy.UpdateSectTier(state);
     public void RefreshMissionOffers(GameState state, Random rng) => _diplomacy.RefreshMissionOffers(state, rng);

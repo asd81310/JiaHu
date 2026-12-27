@@ -29,6 +29,7 @@ public sealed class SectResources
     public int BreakthroughPills { get; set; }
     public int Reputation { get; set; }
     public int OuterDisciples { get; set; }
+    public int SalaryArrears { get; set; }
 }
 
 public sealed class HallState

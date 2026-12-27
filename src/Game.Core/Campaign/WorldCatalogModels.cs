@@ -86,9 +86,32 @@ public sealed class EndgameCrisisDef
     public List<CrisisWaveDef> Waves { get; init; } = [];
 }
 
+public sealed class EconomyRulesDef
+{
+    public int BaseSalaryPerDisciple { get; init; } = 20;
+    public int ArrearsReputationPenaltyPerMonth { get; init; } = 6;
+    public double ArrearsTrainingEfficiencyPenaltyRate { get; init; } = 0.25;
+    public int BranchBaseEstablishSilverCost { get; init; } = 480;
+    public int BranchEscalatingSilverCostPerExisting { get; init; } = 120;
+    public int BranchBaseMonthlySilver { get; init; } = 70;
+    public int BranchBaseMonthlyReputation { get; init; } = 6;
+    public int BranchMonthlyUpkeepSilver { get; init; } = 15;
+    public int BranchMinRelationToEstablish { get; init; } = 10;
+    public int BranchHostileRelationThreshold { get; init; } = 0;
+    public double BranchHostileTributeMultiplier { get; init; } = 0.5;
+    public int BranchAllyRelationThreshold { get; init; } = 60;
+    public double BranchAllyTributeMultiplier { get; init; } = 1.25;
+    public int BranchCapUnranked { get; init; } = 0;
+    public int BranchCapThirdRate { get; init; } = 1;
+    public int BranchCapSecondRate { get; init; } = 2;
+    public int BranchCapFirstRate { get; init; } = 4;
+    public int BranchCapAllianceLeader { get; init; } = 8;
+}
+
 public sealed class WorldCatalog
 {
     public int SchemaVersion { get; init; } = 1;
+    public EconomyRulesDef EconomyRules { get; init; } = new();
     public List<HallDef> Halls { get; init; } = [];
     public List<FactionDef> Factions { get; init; } = [];
     public List<MissionTemplateDef> MissionTemplates { get; init; } = [];

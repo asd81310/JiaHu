@@ -306,8 +306,15 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public int GetBranchEstablishCost(GameState state) =>
+        EconomyBalanceHelper.GetBranchEstablishCost(state, ctx.WorldCatalog.EconomyRules);
+
+    public int GetMaxBranches(GameState state) =>
+        EconomyBalanceHelper.GetMaxBranchesForTier(state.Sect.Tier, ctx.WorldCatalog.EconomyRules);
+
     public CampaignActionResult EstablishBranch(GameState state, string factionId)
     {
+        var rules = ctx.WorldCatalog.EconomyRules;
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
         if (factionId == CampaignEngine.CrimsonAllianceFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
@@ -317,9 +324,16 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         if (state.Sect.Tier < SectTier.SecondRate && !fac.Defeated)
             return CampaignActionResult.Fail("需達【二流門派】或先擊破該派，方可設立分舵。");
 
-        const int silverCost = 300;
+        var maxBranches = GetMaxBranches(state);
+        if (state.World.Branches.Count >= maxBranches)
+            return CampaignActionResult.Fail($"分舵數量已達目前門派品級上限（{state.World.Branches.Count}/{maxBranches}）。");
+
+        if (!fac.Defeated && fac.Relation < rules.BranchMinRelationToEstablish)
+            return CampaignActionResult.Fail($"與【{fac.Name}】關係不足（目前 {fac.Relation}，需 ≥ {rules.BranchMinRelationToEstablish} 或先擊破該派方可設舵）。");
+
+        var silverCost = GetBranchEstablishCost(state);
         if (state.Sect.Resources.Silver < silverCost)
-            return CampaignActionResult.Fail($"銀兩不足（需 {silverCost}）。");
+            return CampaignActionResult.Fail($"銀兩不足（第 {state.World.Branches.Count + 1} 處分舵需 {silverCost} 銀兩）。");
 
         state.Sect.Resources.Silver -= silverCost;
         var branch = new BranchState
@@ -327,11 +341,12 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
             BranchId = $"br_{state.World.NextIdCounter++}",
             Name = $"{fac.Name}·分舵",
             FactionId = factionId,
-            MonthlySilver = 95,
-            MonthlyReputation = 8
+            MonthlySilver = rules.BranchBaseMonthlySilver,
+            MonthlyReputation = rules.BranchBaseMonthlyReputation
         };
         state.World.Branches.Add(branch);
-        var msg = $"設立【{branch.Name}】！往後每月自動進貢 +{branch.MonthlySilver} 銀兩、+{branch.MonthlyReputation} 聲望。";
+        var (netSilver, netRep, _) = EconomyBalanceHelper.ComputeBranchMonthlyNet(state, branch, rules);
+        var msg = $"消耗 {silverCost} 銀兩設立【{branch.Name}】！目前每月淨貢 +{netSilver} 銀兩、+{netRep} 聲望（維持費 {rules.BranchMonthlyUpkeepSilver} 銀）。";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }

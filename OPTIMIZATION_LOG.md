@@ -12,6 +12,7 @@
 | S1 | 2026-12-27 | `sakurai`、`game-feel`、`game-ui-ux`、`godot-ui-control`、`godot-csharp`、`rpg`、`save-systems`、`fluentassertions` | 原子存檔與 `.bak` 還原／獨立自動存檔／Schema 遷移骨架；`AutoEquip` 改用強化＋詞條實戰評分；戰鬥 Hit-Stop、Trauma 震動、暗墨描邊 VFX、預備→出招→收招與減震護眼切換；`expand` 延伸與彈窗焦點管理（含無警告延遲聚焦）；新增 6 項 FluentAssertions 單元測試 | `dotnet test` 158/158 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 15 張截圖 0 警告 / 0 錯誤 |
 | S2 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 戰鬥數值成長性：新增 `CombatScalingDef` 與 `BattleCombatFormulas`，讓流血／毒煞／內傷／引爆／護盾／治療／掌門絕學動態掛鉤境界倍率；修正 SuddenDeath 雙重乘算；修正護盾吸收傷害統計口徑並新增 `ShieldAbsorbed`；移除 `BattleInsightAnalyzer` 與開局抽角硬編碼技能／陣法 ID；調校六大流派同境界平衡（五毒／內傷護盾過強、破韌偏弱） | `dotnet test` 164/164 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 | S3 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 裝備與流派構築正回饋：新增 `EnhanceLevelConfig`（+1～+5 階梯強化成本與基礎／詞條雙重倍率）、詞條 `tags` 與品質升階加成；抽出 `EquipmentScoringHelper` 統一 `ComputeEffectiveStats`／`ComputeItemStatValues` 單一真相來源；`AutoEquipAvailableItems` 升級為兩階段（補空位＋遞迴換裝升級）並導入職業權重與流派標籤共鳴加分；修正裝備詞條導致的點穴隊 100% 永控問題 | `dotnet test` 168/168 通過；Godot C# 建置 0 警告 / 0 錯誤 |
+| S4 | 2026-12-27 | `sakurai`、`rpg`、`fluentassertions` | 經濟與風險回報：新增 `EconomyRulesDef` 與 `EconomyBalanceHelper`；修正月底花光銀兩免付俸祿漏洞（導入 `SalaryArrears` 欠薪累計、月結聲望 -6 與修煉效率 -25%，可主動補發清償）；修正分舵過快回本與無條件設舵（階梯建造成本 480+120n、月維持費 15、回本約 8.7 月、品級上限、關係門檻 ≥10、交惡減半／盟友 +25% 進貢） | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 
 ---
 
@@ -85,4 +86,23 @@
 
 ### 驗證結果
 - `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**168 / 168 通過**（560 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+
+---
+
+## Round S4 詳細檢核（2026-12-27）
+
+- **資料驅動經濟規則與單一真相來源（`sakurai` + `rpg`）**：
+  - `src/Game.Core/Campaign/WorldCatalogModels.cs` 新增 `EconomyRulesDef` 與 `WorldCatalog.EconomyRules`（含向下相容預設值），同步於 `data/slice02_04_world.json` 新增 `economyRules` 區塊。
+  - `src/Game.Core/Progression/GameStateModels.cs` 於 `SectResources` 新增 `SalaryArrears` 欄位。
+  - 新增 `src/Game.Core/Campaign/EconomyBalanceHelper.cs`，統一管理應付俸祿、欠薪修煉懲罰倍率、品級分舵上限、遞增建舵成本與外交淨貢計算。
+- **杜絕無腦最優解（風險／回報對稱）**：
+  - `CampaignTurnOrchestrator.AdvanceDecade` 移除 `Math.Max(0, Silver - salary)` 免付漏洞，改為累計 `SalaryArrears`、扣除聲望（`6` 點/月）並觸發下月修煉效率 `-25%` 懲罰。
+  - `EconomyCraftingService` 同步將欠薪倍率套用至 `ComputeDecadeTrainingRates`（預覽與實結算完全一致），`PreviewNextDecadeYield` 改走 `EconomyBalanceHelper` 單一真相來源，並新增 `PaySalaryArrears` 讓玩家可隨時補發清償避免軟鎖。
+  - `WorldDiplomacyService.EstablishBranch` 導入品級上限（不入流 0／三流 1／二流 2／一流 4／盟主 8）、關係門檻（`≥10` 或已擊破）、階梯成本（`480 + 120×既有數`）、月維持費 `15` 銀（首座淨利 +55 銀／+6 望，約 8.7 個月回本）及外交動態倍率（交惡減半／盟友 +25%）。
+- **`fluentassertions`**：
+  - 新增 `tests/Game.Tests/EconomyRiskRewardTests.cs`（4 項測試涵蓋月底零銀兩欠薪懲罰與補發清償、月結預覽與實結算完全一致、分舵遞增成本／關係／上限／回本期／外交倍率，以及六大流派 `realm_4` 終驗循環賽）。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**172 / 172 通過**（605 ms）。
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。

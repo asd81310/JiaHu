@@ -1,5 +1,25 @@
 {
   "schemaVersion": 1,
+  "economyRules": {
+    "baseSalaryPerDisciple": 20,
+    "arrearsReputationPenaltyPerMonth": 6,
+    "arrearsTrainingEfficiencyPenaltyRate": 0.25,
+    "branchBaseEstablishSilverCost": 480,
+    "branchEscalatingSilverCostPerExisting": 120,
+    "branchBaseMonthlySilver": 70,
+    "branchBaseMonthlyReputation": 6,
+    "branchMonthlyUpkeepSilver": 15,
+    "branchMinRelationToEstablish": 10,
+    "branchHostileRelationThreshold": 0,
+    "branchHostileTributeMultiplier": 0.5,
+    "branchAllyRelationThreshold": 60,
+    "branchAllyTributeMultiplier": 1.25,
+    "branchCapUnranked": 0,
+    "branchCapThirdRate": 1,
+    "branchCapSecondRate": 2,
+    "branchCapFirstRate": 4,
+    "branchCapAllianceLeader": 8
+  },
   "halls": [
     {
       "id": "MainHall",
