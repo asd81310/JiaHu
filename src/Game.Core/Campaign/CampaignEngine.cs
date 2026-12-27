@@ -1178,6 +1178,45 @@ public sealed class CampaignEngine(
         return chosen;
     }
 
+    public bool CanExploreQiyuThisDecade(GameState state, out string? disabledReason)
+    {
+        if (!string.IsNullOrEmpty(state.World.PendingQiyuEventId))
+        {
+            disabledReason = null;
+            return true;
+        }
+        if (state.World.ExploredThisDecade)
+        {
+            disabledReason = "本旬已探訪過江湖，請推進至下旬後再行出發。";
+            return false;
+        }
+        if (state.Clock.Phase == CampaignPhase.GameOver)
+        {
+            disabledReason = "本局已結束。";
+            return false;
+        }
+        disabledReason = null;
+        return true;
+    }
+
+    public QiyuEventDef? ExploreQiyuThisDecade(GameState state, NarrativeCatalog narrativeCatalog, Random rng)
+    {
+        if (narrativeCatalog.QiyuEvents.Count == 0) return null;
+        if (!string.IsNullOrEmpty(state.World.PendingQiyuEventId))
+        {
+            return narrativeCatalog.GetQiyuEvent(state.World.PendingQiyuEventId);
+        }
+        if (state.World.ExploredThisDecade || state.Clock.Phase == CampaignPhase.GameOver)
+            return null;
+
+        var triggered = TryTriggerRandomQiyu(state, narrativeCatalog, rng, force: false);
+        if (triggered is not null)
+        {
+            state.World.ExploredThisDecade = true;
+        }
+        return triggered;
+    }
+
     public bool CanSelectQiyuChoice(GameState state, QiyuChoiceDef choice, out string? failReason)
     {
         var req = choice.Requirement;
@@ -2646,6 +2685,7 @@ public sealed class CampaignEngine(
         }
 
         // Advance clock
+        state.World.ExploredThisDecade = false;
         state.Clock.Decade++;
         if (state.Clock.Decade > 3)
         {

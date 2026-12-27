@@ -428,4 +428,64 @@ public class NarrativeAndPolishTests
         var loaded = GameStateSerializer.Deserialize(GameStateSerializer.Serialize(state));
         loaded.Should().BeEquivalentTo(state);
     }
+
+    [Fact]
+    public void ExploreQiyuThisDecade_ShouldLimitToOncePerDecadeAndResetOnAdvanceDecade()
+    {
+        var (_, _, _, narrCat, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(707);
+
+        engine.CanExploreQiyuThisDecade(state, out var initReason).Should().BeTrue();
+        initReason.Should().BeNull();
+
+        var first = engine.ExploreQiyuThisDecade(state, narrCat, new Random(1));
+        first.Should().NotBeNull();
+        state.World.ExploredThisDecade.Should().BeTrue();
+        state.World.PendingQiyuEventId.Should().Be(first!.Id);
+
+        // Reopening while pending returns the exact same event without rerolling
+        engine.CanExploreQiyuThisDecade(state, out _).Should().BeTrue();
+        var reopened = engine.ExploreQiyuThisDecade(state, narrCat, new Random(9999));
+        reopened.Should().NotBeNull();
+        reopened!.Id.Should().Be(first.Id);
+
+        // Simulate resolving the pending event in the same decade
+        state.World.PendingQiyuEventId = null;
+        engine.CanExploreQiyuThisDecade(state, out var disabledReason).Should().BeFalse();
+        disabledReason.Should().Be("本旬已探訪過江湖，請推進至下旬後再行出發。");
+        engine.ExploreQiyuThisDecade(state, narrCat, new Random(2)).Should().BeNull();
+
+        // Advance to next decade -> ExploredThisDecade resets and exploration works again
+        engine.AdvanceDecade(state, null);
+        state.World.ExploredThisDecade.Should().BeFalse();
+        engine.CanExploreQiyuThisDecade(state, out var nextReason).Should().BeTrue();
+        nextReason.Should().BeNull();
+
+        var nextEv = engine.ExploreQiyuThisDecade(state, narrCat, new Random(3));
+        nextEv.Should().NotBeNull();
+        state.World.ExploredThisDecade.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ExploreQiyuThisDecade_NaturalDecadeQiyuShouldNotConsumeNextDecadeExploration()
+    {
+        var (_, _, _, narrCat, engine) = CreateFixture();
+        var state = engine.CreateNewCampaign(808);
+        state.World.ExploredThisDecade = true;
+
+        var triggeredNatural = false;
+        for (var i = 0; i < 20; i++)
+        {
+            state.World.PendingQiyuEventId = null;
+            engine.AdvanceDecade(state, narrCat);
+            if (!string.IsNullOrEmpty(state.World.PendingQiyuEventId))
+            {
+                triggeredNatural = true;
+                break;
+            }
+        }
+
+        triggeredNatural.Should().BeTrue("AdvanceDecade has a 60% natural Qiyu chance and should trigger within 20 decades");
+        state.World.ExploredThisDecade.Should().BeFalse();
+    }
 }

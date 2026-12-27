@@ -977,8 +977,17 @@ public partial class Main : Control
 
     private void TriggerRandomQiyuModal()
     {
-        var q = _campaignEngine.TryTriggerRandomQiyu(_gameState, _narrativeCatalog, new Random(), force: true);
-        if (q is not null) _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
+        var rng = new Random(_gameState.CampaignSeed + _gameState.Clock.Year * 131 + _gameState.Clock.Month * 47 + _gameState.Clock.Decade * 19 + _gameState.World.SeenQiyuEventIds.Count * 7);
+        var q = _campaignEngine.ExploreQiyuThisDecade(_gameState, _narrativeCatalog, rng);
+        if (q is not null)
+        {
+            _qiyuModal.ShowEvent(_campaignEngine, _narrativeCatalog, _gameState, q);
+            RefreshCampaignStateAcrossViews();
+        }
+        else if (!_campaignEngine.CanExploreQiyuThisDecade(_gameState, out var reason) && !string.IsNullOrEmpty(reason))
+        {
+            ShowToast(reason, ThemeHelper.TextMuted);
+        }
     }
 
     private void TryShowPendingQiyuModal()

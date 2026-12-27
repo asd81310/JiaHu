@@ -30,6 +30,7 @@ public partial class WorldFactionsView : Control
     private Label _crisisLabel = null!;
     private Button _crisisFightBtn = null!;
     private Button _crisisTriggerBtn = null!;
+    private Button _qiyuBtn = null!;
     private Label _feedbackLabel = null!;
 
     public override void _Ready()
@@ -103,9 +104,9 @@ public partial class WorldFactionsView : Control
         _feedbackLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         headerRow.AddChild(_feedbackLabel);
 
-        var qiyuBtn = ThemeHelper.CreateAccentButton("江湖探訪（奇遇）", ThemeHelper.GoldAccent, Color.FromHtml("#3A2F1D"), 13);
-        qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
-        headerRow.AddChild(qiyuBtn);
+        _qiyuBtn = ThemeHelper.CreateAccentButton("江湖探訪（奇遇）", ThemeHelper.GoldAccent, Color.FromHtml("#3A2F1D"), 13);
+        _qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
+        headerRow.AddChild(_qiyuBtn);
 
         var cols = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         cols.AddThemeConstantOverride("separation", 12);
@@ -199,6 +200,25 @@ public partial class WorldFactionsView : Control
 
         _mapCanvas.Bind(_narrativeCatalog, _state, _selectedNodeId);
         RefreshSelectedNodePanel();
+
+        if (!string.IsNullOrEmpty(_state.World.PendingQiyuEventId))
+        {
+            _qiyuBtn.Text = "待處理奇遇（開啟）";
+            _qiyuBtn.Disabled = false;
+            _qiyuBtn.TooltipText = "目前有尚未決斷的江湖奇遇，點擊重新開啟（不會重新抽取）。";
+        }
+        else if (_state.World.ExploredThisDecade)
+        {
+            _qiyuBtn.Text = "本旬已探訪";
+            _qiyuBtn.Disabled = true;
+            _qiyuBtn.TooltipText = "本旬已探訪過江湖，推進至下旬後可再次出發。";
+        }
+        else
+        {
+            _qiyuBtn.Text = "江湖探訪（奇遇）";
+            _qiyuBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
+            _qiyuBtn.TooltipText = "派遣弟子探訪九州江湖（每旬限 1 次）";
+        }
 
         var hasAliveDisciples = _state.Disciples.Any(d => d.InjuryStatus != InjuryStatus.Dead);
         var squadPower = _state.Disciples

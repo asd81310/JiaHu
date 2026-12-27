@@ -188,6 +188,7 @@ public sealed class WorldState
     public List<BranchState> Branches { get; set; } = [];
     public EndgameCrisisState? Crisis { get; set; }
     public string? PendingQiyuEventId { get; set; }
+    public bool ExploredThisDecade { get; set; }
     public List<string> SeenQiyuEventIds { get; set; } = [];
     public List<string> ChronicleLog { get; set; } = [];
     public int CompletedMissionsCount { get; set; }

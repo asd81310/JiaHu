@@ -38,6 +38,7 @@ public partial class SectDashboardView : Control
     private readonly List<string> _fusionSecondaryIds = [];
     private Label _statusBanner = null!;
     private Button _autoAssignHallHeadsBtn = null!;
+    private Button _qiyuBtn = null!;
     private Button _advanceBtn = null!;
     private Button _craftBtn = null!;
     private Button _legBtn = null!;
@@ -95,9 +96,9 @@ public partial class SectDashboardView : Control
         _statusBanner.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
         stripRow.AddChild(_statusBanner);
 
-        var qiyuBtn = new Button { Text = "江湖探訪（奇遇）" };
-        qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
-        stripRow.AddChild(qiyuBtn);
+        _qiyuBtn = new Button { Text = "江湖探訪（奇遇）" };
+        _qiyuBtn.Pressed += () => TriggerQiyuRequested?.Invoke();
+        stripRow.AddChild(_qiyuBtn);
 
         var saveBtn = new Button { Text = "儲存進度" };
         saveBtn.Pressed += () => SaveRequested?.Invoke();
@@ -321,6 +322,25 @@ public partial class SectDashboardView : Control
     {
         if (_state is null) return;
         _advanceBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
+
+        if (!string.IsNullOrEmpty(_state.World.PendingQiyuEventId))
+        {
+            _qiyuBtn.Text = "待處理奇遇（開啟）";
+            _qiyuBtn.Disabled = false;
+            _qiyuBtn.TooltipText = "目前有尚未決斷的江湖奇遇，點擊重新開啟（不會重新抽取）。";
+        }
+        else if (_state.World.ExploredThisDecade)
+        {
+            _qiyuBtn.Text = "本旬已探訪";
+            _qiyuBtn.Disabled = true;
+            _qiyuBtn.TooltipText = "本旬已探訪過江湖，推進至下旬後可再次出發。";
+        }
+        else
+        {
+            _qiyuBtn.Text = "江湖探訪（奇遇）";
+            _qiyuBtn.Disabled = _state.Clock.Phase == CampaignPhase.GameOver;
+            _qiyuBtn.TooltipText = "派遣弟子探訪九州江湖（每旬限 1 次）";
+        }
 
         var res = _state.Sect.Resources;
         var aliveCount = _state.Disciples.Count(x => x.InjuryStatus != InjuryStatus.Dead);
