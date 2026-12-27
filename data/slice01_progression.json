@@ -103,7 +103,7 @@
       "description": "穿戴裝備提供的屬性加成額外 +25%，工坊堂口效率 +20%。",
       "category": "百藝",
       "statBonus": {},
-      "progressionMod": { "equipmentStatBonusRate": 0.25, "hallOutputBonusRate": 0.2 },
+      "progressionMod": { "equipmentStatBonusRate": 0.25, "hallOutputBonusRate": 0.2, "boostsCraftDoubleAffixWhenHallHead": true },
       "combatRule": null
     },
     {
@@ -121,7 +121,7 @@
       "description": "每秒自動回血 8 點，擔任醫館堂主時療傷效率 +25%。",
       "category": "輔助",
       "statBonus": { "hp": 40 },
-      "progressionMod": { "hallOutputBonusRate": 0.25 },
+      "progressionMod": { "hallOutputBonusRate": 0.25, "extraHallHeadInjuryRecovery": 1 },
       "combatRule": {
         "id": "trait_rule_healer",
         "name": "懸壺濟世",

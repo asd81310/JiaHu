@@ -118,6 +118,7 @@
       "targetRule": "lowestHp",
       "damageMultiplier": 1.45,
       "guardDamage": 16,
+      "bonusDamageWhenGuardBroken": 0.35,
       "isAoE": false,
       "effects": []
     },

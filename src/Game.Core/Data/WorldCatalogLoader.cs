@@ -41,6 +41,10 @@ public static class WorldCatalogLoader
         var factionIds = catalog.Factions.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
         var traitIds = progCatalog.Traits.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var formationIds = battleCatalog.Formations.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        var skillIds = battleCatalog.ActiveSkills.Select(x => x.Id)
+            .Concat(battleCatalog.InternalArts.Select(x => x.Id))
+            .Concat(battleCatalog.PassiveRules.Select(x => x.Id))
+            .ToHashSet(StringComparer.Ordinal);
 
         if (catalog.Halls.Count != 6)
         {
@@ -55,6 +59,17 @@ public static class WorldCatalogLoader
             }
         }
 
+        foreach (var f in catalog.Factions)
+        {
+            foreach (var manualId in f.SignatureManualIds)
+            {
+                if (!skillIds.Contains(manualId))
+                {
+                    throw new InvalidDataException($"Faction '{f.Id}'.SignatureManualIds 含無效武學 ID：'{manualId}'。");
+                }
+            }
+        }
+
         foreach (var m in catalog.MissionTemplates)
         {
             if (!factionIds.Contains(m.FactionId))
@@ -65,6 +80,11 @@ public static class WorldCatalogLoader
             {
                 throw new InvalidDataException($"Mission '{m.Id}' 陣法 ID 無效：'{m.EnemyTeam.FormationId}'。");
             }
+        }
+
+        if (!string.IsNullOrEmpty(catalog.EndgameCrisis.FactionId) && !factionIds.Contains(catalog.EndgameCrisis.FactionId))
+        {
+            throw new InvalidDataException($"EndgameCrisis.FactionId 無效：'{catalog.EndgameCrisis.FactionId}'。");
         }
 
         if (catalog.EndgameCrisis.Waves.Count == 0)

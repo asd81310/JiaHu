@@ -594,12 +594,14 @@ public sealed class BattleAdapter(
             Id = raw.Id,
             Name = raw.Name,
             Description = raw.Description,
+            Tier = raw.Tier,
             Tags = [.. raw.Tags],
             QiCost = raw.QiCost,
             CooldownSeconds = Math.Max(0.8, raw.CooldownSeconds + delta),
             TargetRule = raw.TargetRule,
             DamageMultiplier = raw.DamageMultiplier,
             GuardDamage = raw.GuardDamage,
+            BonusDamageWhenGuardBroken = raw.BonusDamageWhenGuardBroken,
             IsAoE = raw.IsAoE,
             Effects = [.. raw.Effects]
         };

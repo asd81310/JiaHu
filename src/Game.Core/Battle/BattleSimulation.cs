@@ -477,9 +477,9 @@ public sealed class BattleSimulation
                 if (!target.IsAlive) continue;
 
                 var dmgMult = skill.DamageMultiplier * actor.ActiveSkillPowerMult;
-                if (skill.Id == "act_rapid_sword" && target.IsGuardBroken)
+                if (skill.BonusDamageWhenGuardBroken > 0 && target.IsGuardBroken)
                 {
-                    dmgMult += 0.35;
+                    dmgMult += skill.BonusDamageWhenGuardBroken;
                 }
 
                 ApplyDirectDamage(

@@ -31,6 +31,8 @@ public sealed class TraitProgressionMod
     public double EquipmentStatBonusRate { get; init; }
     public double HallOutputBonusRate { get; init; }
     public int InjuryReductionDecades { get; init; }
+    public bool BoostsCraftDoubleAffixWhenHallHead { get; init; }
+    public int ExtraHallHeadInjuryRecovery { get; init; }
 }
 
 public sealed class TraitDef

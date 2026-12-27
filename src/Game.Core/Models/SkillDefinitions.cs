@@ -20,6 +20,7 @@ public sealed class ActiveSkillDef
     public TargetRule TargetRule { get; init; } = TargetRule.FrontlineFirst;
     public double DamageMultiplier { get; init; } = 1.0;
     public double GuardDamage { get; init; }
+    public double BonusDamageWhenGuardBroken { get; init; }
     public bool IsAoE { get; init; }
     public List<EffectDef> Effects { get; init; } = [];
 }

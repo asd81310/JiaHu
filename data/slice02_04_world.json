@@ -69,14 +69,14 @@
     }
   ],
   "factions": [
-    { "id": "fac_iron_bandits", "name": "鐵衣山寨", "alignment": "邪道", "tier": "thirdRate", "styleTag": "反震", "initialRelation": -25, "basePower": 2600, "description": "盤踞黑風谷的綠林悍匪，前排皮厚。" },
-    { "id": "fac_qingcheng", "name": "青城劍派", "alignment": "正道", "tier": "secondRate", "styleTag": "破韌", "initialRelation": 15, "basePower": 3600, "description": "講究快慢相間的劍法世家，善於結交。" },
-    { "id": "fac_blood_cult", "name": "血影魔堂", "alignment": "魔道", "tier": "secondRate", "styleTag": "流血", "initialRelation": -40, "basePower": 4100, "description": "以流血引爆聞名的陰鷙魔派。" },
-    { "id": "fac_shaolin_branch", "name": "嵩山別院", "alignment": "正道", "tier": "firstRate", "styleTag": "援護", "initialRelation": 10, "basePower": 4800, "description": "鐵壁守禦之師，注重護體內功。" },
-    { "id": "fac_tang_clan", "name": "蜀中唐門", "alignment": "中立", "tier": "secondRate", "styleTag": "暗器", "initialRelation": 0, "basePower": 3900, "description": "專精暗器偷襲後排，重利輕義。" },
-    { "id": "fac_five_peaks", "name": "五嶽劍盟", "alignment": "正道", "tier": "firstRate", "styleTag": "連擊", "initialRelation": 5, "basePower": 5300, "description": "中原正道執牛耳者，弟子人才濟濟。" },
-    { "id": "fac_imperial_guard", "name": "錦衣鎮撫司", "alignment": "朝廷", "tier": "firstRate", "styleTag": "破韌", "initialRelation": -10, "basePower": 5600, "description": "朝廷鷹犬，行事強硬，掌控軍需。" },
-    { "id": "fac_crimson_alliance", "name": "赤血教總壇", "alignment": "魔道", "tier": "allianceLeader", "styleTag": "引爆", "initialRelation": -75, "basePower": 6400, "description": "掀起動亂與血煞浩劫的幕後魁首。" }
+    { "id": "fac_iron_bandits", "name": "鐵衣山寨", "alignment": "邪道", "tier": "thirdRate", "styleTag": "反震", "initialRelation": -25, "basePower": 2600, "description": "盤踞黑風谷的綠林悍匪，前排皮厚。", "signatureManualIds": ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"] },
+    { "id": "fac_qingcheng", "name": "青城劍派", "alignment": "正道", "tier": "secondRate", "styleTag": "破韌", "initialRelation": 15, "basePower": 3600, "description": "講究快慢相間的劍法世家，善於結交。", "signatureManualIds": ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"] },
+    { "id": "fac_blood_cult", "name": "血影魔堂", "alignment": "魔道", "tier": "secondRate", "styleTag": "流血", "initialRelation": -40, "basePower": 4100, "description": "以流血引爆聞名的陰鷙魔派。", "signatureManualIds": ["act_cold_palm", "act_soul_finger", "int_xuanming_sutra", "pas_internal_burst", "pas_qi_burn"] },
+    { "id": "fac_shaolin_branch", "name": "嵩山別院", "alignment": "正道", "tier": "firstRate", "styleTag": "援護", "initialRelation": 10, "basePower": 4800, "description": "鐵壁守禦之師，注重護體內功。", "signatureManualIds": ["act_golden_bell", "act_heaven_shield", "int_diamond_sutra", "pas_shield_slam", "pas_bulwark_vow"] },
+    { "id": "fac_tang_clan", "name": "蜀中唐門", "alignment": "中立", "tier": "secondRate", "styleTag": "暗器", "initialRelation": 0, "basePower": 3900, "description": "專精暗器偷襲後排，重利輕義。", "signatureManualIds": ["act_tang_venom", "act_plague_rain", "int_venom_classic", "pas_venom_burst", "pas_venom_spread"] },
+    { "id": "fac_five_peaks", "name": "五嶽劍盟", "alignment": "正道", "tier": "firstRate", "styleTag": "連擊", "initialRelation": 5, "basePower": 5300, "description": "中原正道執牛耳者，弟子人才濟濟。", "signatureManualIds": ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"] },
+    { "id": "fac_imperial_guard", "name": "錦衣鎮撫司", "alignment": "朝廷", "tier": "firstRate", "styleTag": "破韌", "initialRelation": -10, "basePower": 5600, "description": "朝廷鷹犬，行事強硬，掌控軍需。", "signatureManualIds": ["act_finger_seal", "act_orchid_hand", "int_yiyang_classic", "pas_stun_execute", "pas_seal_breaker"] },
+    { "id": "fac_crimson_alliance", "name": "赤血教總壇", "alignment": "魔道", "tier": "allianceLeader", "styleTag": "引爆", "initialRelation": -75, "basePower": 6400, "description": "掀起動亂與血煞浩劫的幕後魁首。", "signatureManualIds": [] }
   ],
   "missionTemplates": [
     {
@@ -297,6 +297,7 @@
     "id": "crisis_crimson_tide",
     "name": "血煞浩劫",
     "description": "赤血教總壇集結魔眾席捲中原！倒數結束前擊破三波魔軍，方可成為武林盟主。",
+    "factionId": "fac_crimson_alliance",
     "triggerReputation": 200,
     "triggerYear": 3,
     "waveCountdownDecades": 6,

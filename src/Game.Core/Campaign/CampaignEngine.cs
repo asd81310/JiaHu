@@ -1,5 +1,6 @@
 using JiaHu.Core.Battle;
 using JiaHu.Core.Bridge;
+using JiaHu.Core.Common;
 using JiaHu.Core.Models;
 using JiaHu.Core.Progression;
 
@@ -208,10 +209,9 @@ public sealed class CampaignEngine(
             Victory = false
         };
 
-        var rng = new Random(state.CampaignSeed);
         InitializeMountainGrid(state);
-        RefreshMissionOffers(state, rng);
-        RefreshRecruitCandidates(state, rng);
+        RefreshMissionOffers(state, DeterministicSeed.CreateRng(state.CampaignSeed, "init_missions"));
+        RefreshRecruitCandidates(state, DeterministicSeed.CreateRng(state.CampaignSeed, "init_recruits"));
         AddChronicle(state, $"第 1 年 1 月上旬：【{state.Sect.Name}】開宗立派，誓要在武林中闖出名堂！");
         return state;
     }
@@ -704,8 +704,8 @@ public sealed class CampaignEngine(
             "TrainingHall" => $"堂主生效：修為/演練倍率 ×{mult:F2}",
             "LibraryHall" => $"堂主生效：演練熟練倍率 ×{mult:F2}",
             "CommerceHall" => $"堂主生效：銀兩產出倍率 ×{mult:F2}",
-            "WorkshopHall" => $"堂主生效：礦材產出倍率 ×{mult:F2}" + (HasHallHeadWithTrait(state, "WorkshopHall", "trt_artisan") ? " · 雙詞條機率提升" : ""),
-            "InfirmaryHall" => $"堂主生效：藥材產出倍率 ×{mult:F2}" + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? " · 療傷 +1旬" : ""),
+            "WorkshopHall" => $"堂主生效：礦材產出倍率 ×{mult:F2}" + (HallHeadHasCraftDoubleAffixBonus(state, "WorkshopHall") ? " · 雙詞條機率提升" : ""),
+            "InfirmaryHall" => $"堂主生效：藥材產出倍率 ×{mult:F2}" + (GetHallHeadExtraInjuryRecovery(state, "InfirmaryHall") > 0 ? $" · 療傷 +{GetHallHeadExtraInjuryRecovery(state, "InfirmaryHall")}旬" : ""),
             _ => $"堂主生效：效率倍率 ×{mult:F2}"
         };
     }
@@ -781,7 +781,7 @@ public sealed class CampaignEngine(
             {
                 if (disc.InjuryStatus == InjuryStatus.Healthy)
                     return new DiscipleSchedulePreview("⚠ 無傷勢（療傷無收益）", IsWarning: true);
-                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus + 1;
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + GetHallHeadExtraInjuryRecovery(state, "InfirmaryHall") + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus + 1;
                 return new DiscipleSchedulePreview($"療傷 -{recovery}旬");
             }
             default:
@@ -923,7 +923,7 @@ public sealed class CampaignEngine(
     public IReadOnlyList<DiscipleState> GenerateStarterDisciplePool(int seed, int count = StarterDraftPoolSize)
     {
         if (count <= 0) return [];
-        var rng = new Random(seed);
+        var rng = DeterministicSeed.CreateRng(seed, "starter_draft");
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<DiscipleState>(count);
 
@@ -1691,9 +1691,11 @@ public sealed class CampaignEngine(
 
         if (_equipmentExpansion is not null && _equipmentExpansion.Affixes.Count > 0)
         {
-            var rng = new Random(seedOverride ?? (state.CampaignSeed + state.World.NextIdCounter * 17));
+            var rng = seedOverride.HasValue
+                ? new Random(seedOverride.Value)
+                : DeterministicSeed.CreateRng(state.CampaignSeed, "craft", state.World.NextIdCounter);
             var workLv = state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 1;
-            var hasArtisan = HasHallHeadWithTrait(state, "WorkshopHall", "trt_artisan");
+            var hasArtisan = HallHeadHasCraftDoubleAffixBonus(state, "WorkshopHall");
             var doubleAffixChance = 40 + GetActiveTalentModifiers(state).ExtraAffixChancePercent;
             var affixCount = (workLv >= 2 || hasArtisan || rng.Next(100) < doubleAffixChance) ? 2 : 1;
             if (affixCount >= 2 && instance.RolledRarity < ItemRarity.Rare) instance.RolledRarity = ItemRarity.Rare;
@@ -1747,7 +1749,9 @@ public sealed class CampaignEngine(
         state.Sect.Resources.Ore -= oreCost;
         state.Sect.Resources.Silver -= silverCost;
         var def = progCatalog.GetEquipment(item.EquipmentDefId);
-        var rng = new Random(seedOverride ?? (state.CampaignSeed + state.World.NextIdCounter++ * 29));
+        var rng = seedOverride.HasValue
+            ? new Random(seedOverride.Value)
+            : DeterministicSeed.CreateRng(state.CampaignSeed, "reforge", state.World.NextIdCounter++);
         var count = Math.Max(1, item.AffixIds.Count);
         var rolled = _equipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(count).ToList();
         item.AffixIds = rolled.Select(a => a.Id).ToList();
@@ -1975,6 +1979,7 @@ public sealed class CampaignEngine(
             TargetRule = baseActive.TargetRule,
             DamageMultiplier = Math.Round(baseActive.DamageMultiplier * 1.22, 2),
             GuardDamage = Math.Round(baseActive.GuardDamage * 1.18, 1),
+            BonusDamageWhenGuardBroken = baseActive.BonusDamageWhenGuardBroken,
             IsAoE = baseActive.IsAoE,
             Effects = mergedEffects
         };
@@ -2037,19 +2042,11 @@ public sealed class CampaignEngine(
     public string GetFormationDisplayName(string formationId) =>
         battleCatalog.Formations.FirstOrDefault(f => f.Id == formationId)?.Name ?? formationId;
 
-    public string[] GetFactionManualPool(string factionId) =>
-        factionId switch
-        {
-            "fac_tang_clan" => ["act_tang_venom", "act_plague_rain", "int_venom_classic", "pas_venom_burst", "pas_venom_spread"],
-            "fac_shaolin_branch" => ["act_golden_bell", "act_heaven_shield", "int_diamond_sutra", "pas_shield_slam", "pas_bulwark_vow"],
-            "fac_imperial_guard" => ["act_finger_seal", "act_orchid_hand", "int_yiyang_classic", "pas_stun_execute", "pas_seal_breaker"],
-            "fac_blood_cult" => ["act_cold_palm", "act_soul_finger", "int_xuanming_sutra", "pas_internal_burst", "pas_qi_burn"],
-            "fac_qingcheng" => ["act_taiji_sword", "act_cloud_pierce", "pas_swift_combo", "pas_breaker_frenzy"],
-            "fac_five_peaks" => ["act_thunder_bell", "int_jiuyang_sutra", "pas_battle_trance", "pas_swift_combo"],
-            "fac_iron_bandits" => ["act_toxic_palm", "int_beiming_sutra", "pas_execute_bleed"],
-            "fac_crimson_alliance" => [],
-            _ => []
-        };
+    public string[] GetFactionManualPool(string factionId)
+    {
+        var fac = worldCatalog.Factions.FirstOrDefault(f => f.Id == factionId);
+        return fac is not null ? fac.SignatureManualIds.ToArray() : [];
+    }
 
     public static string FormatMissionRewardSummary(MissionRewardSpec reward)
     {
@@ -2330,7 +2327,7 @@ public sealed class CampaignEngine(
     {
         var offer = state.World.MissionOffers.FirstOrDefault(m => m.OfferId == offerId)
                     ?? throw new InvalidOperationException($"找不到委託：{offerId}");
-        var seed = seedOverride ?? (state.CampaignSeed + state.Clock.Year * 100 + state.Clock.Month * 10 + state.Clock.Decade);
+        var seed = seedOverride ?? DeterministicSeed.Derive(state.CampaignSeed, "mission_battle", state.Clock.Year, state.Clock.Month, state.Clock.Decade);
         var setup = battleAdapter.CompileSetup(state, picks, playerFormationId, offer.EnemyTeam, seed);
         var result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
         var outcome = battleAdapter.ApplyOutcome(state, picks, result, offer.Reward, offer.FactionId, offer.IsLethal, new Random(seed), offer.VictoryRelationDelta, offer.DefeatRelationDelta, offer.RecommendedPower);
@@ -2515,7 +2512,7 @@ public sealed class CampaignEngine(
         if (!crisis.Active || crisis.Resolved) throw new InvalidOperationException("目前無進行中的終局危機。");
 
         var waveDef = worldCatalog.EndgameCrisis.Waves.First(w => w.WaveNumber == crisis.CurrentWave);
-        var seed = seedOverride ?? (state.CampaignSeed + 7000 + crisis.CurrentWave * 31);
+        var seed = seedOverride ?? DeterministicSeed.Derive(state.CampaignSeed, "crisis_battle", crisis.CurrentWave);
         BattleResult result;
         if (liveResult is not null)
         {
@@ -2527,7 +2524,10 @@ public sealed class CampaignEngine(
             result = new BattleSimulation(battleCatalog, setup).RunToCompletion();
         }
 
-        var outcome = battleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, "fac_crimson_alliance", waveDef.IsLethal, new Random(seed), recommendedPower: waveDef.RecommendedPower);
+        var crisisFactionId = string.IsNullOrEmpty(worldCatalog.EndgameCrisis.FactionId)
+            ? CrimsonAllianceFactionId
+            : worldCatalog.EndgameCrisis.FactionId;
+        var outcome = battleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, crisisFactionId, waveDef.IsLethal, new Random(seed), recommendedPower: waveDef.RecommendedPower);
         if (outcome.Victory)
         {
             if (crisis.CurrentWave >= crisis.MaxWaves)
@@ -2557,8 +2557,6 @@ public sealed class CampaignEngine(
     public DecadeResolutionReport AdvanceDecade(GameState state, NarrativeCatalog? narrativeCatalog = null)
     {
         var logs = new List<string>();
-        var rng = new Random(state.CampaignSeed + state.Clock.Year * 37 + state.Clock.Month * 13 + state.Clock.Decade * 5);
-
         var infHall = state.Sect.Halls["InfirmaryHall"];
 
         var mBonus = EvaluateMountainBonuses(state);
@@ -2571,7 +2569,7 @@ public sealed class CampaignEngine(
         {
             if (disc.InjuryStatus != InjuryStatus.Healthy)
             {
-                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + (HasHallHeadWithTrait(state, "InfirmaryHall", "trt_healer") ? 1 : 0) + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus;
+                var recovery = 1 + (infHall.Level >= 2 ? 1 : 0) + GetHallHeadExtraInjuryRecovery(state, "InfirmaryHall") + mBonus.ExtraInjuryRecovery + tMods.InjuryRecoveryBonus;
                 if (disc.ScheduledActivity == DiscipleActivity.Recuperate) recovery++;
                 disc.InjuryDecadesLeft = Math.Max(0, disc.InjuryDecadesLeft - recovery);
                 if (disc.InjuryDecadesLeft <= 0)
@@ -2654,15 +2652,22 @@ public sealed class CampaignEngine(
                 logs.Add($"【議事殿堂主】掌理宗務得宜，本月額外聲望 +{mainHallRep}。");
             }
 
-            AdvanceLivingWorldMonth(state, new Random(state.CampaignSeed + state.Clock.Year * 101 + state.Clock.Month * 31), logs);
+            AdvanceLivingWorldMonth(
+                state,
+                DeterministicSeed.CreateRng(state.CampaignSeed, "living_world", state.Clock.Year, state.Clock.Month),
+                logs);
 
             if (UpdateSectTier(state))
             {
                 logs.Add($"【門派晉升】恭喜！【{state.Sect.Name}】晉升為【{GetSectTierDisplayName(state.Sect.Tier)}】！");
             }
 
-            RefreshMissionOffers(state, rng);
-            RefreshRecruitCandidates(state, rng);
+            RefreshMissionOffers(
+                state,
+                DeterministicSeed.CreateRng(state.CampaignSeed, "missions", state.Clock.Year, state.Clock.Month, state.Clock.Decade));
+            RefreshRecruitCandidates(
+                state,
+                DeterministicSeed.CreateRng(state.CampaignSeed, "recruits", state.Clock.Year, state.Clock.Month, state.Clock.Decade));
             logs.Add("江湖委託板與招募名冊已於月初刷新。");
         }
 
@@ -2700,13 +2705,14 @@ public sealed class CampaignEngine(
 
         foreach (var l in logs) AddChronicle(state, l);
 
-        // Slice 7: 60% chance to trigger a branching Qiyu event each decade
+        // Slice 7: 60% chance to trigger a branching Qiyu event each decade (isolated sub-stream)
         string? triggeredQiyuTitle = null;
         if (narrativeCatalog is not null && state.Clock.Phase != CampaignPhase.GameOver && state.World.PendingQiyuEventId is null)
         {
-            if (rng.Next(0, 100) < 60)
+            var qiyuRng = DeterministicSeed.CreateRng(state.CampaignSeed, "qiyu_decade", finishedYear, finishedMonth, finishedDecade);
+            if (qiyuRng.Next(0, 100) < 60)
             {
-                var qiyu = TryTriggerRandomQiyu(state, narrativeCatalog, rng);
+                var qiyu = TryTriggerRandomQiyu(state, narrativeCatalog, qiyuRng);
                 if (qiyu is not null)
                 {
                     triggeredQiyuTitle = qiyu.Title;
@@ -2896,6 +2902,25 @@ public sealed class CampaignEngine(
         if (head is null || head.InjuryStatus == InjuryStatus.Dead) return 1.0;
         var bonus = GetMatchingHallHeadTraitBonus(hallId, head);
         return 1.0 + 0.1 + bonus; // +10% base head bonus + matching preferred trait bonus
+    }
+
+    private bool HallHeadHasCraftDoubleAffixBonus(GameState state, string hallId)
+    {
+        var headId = state.Sect.Halls.GetValueOrDefault(hallId)?.HeadDiscipleId;
+        if (headId is null) return false;
+        var head = state.Disciples.FirstOrDefault(d => d.Id == headId);
+        return head is not null
+               && head.InjuryStatus != InjuryStatus.Dead
+               && head.TraitIds.Any(tid => progCatalog.GetTrait(tid).ProgressionMod.BoostsCraftDoubleAffixWhenHallHead);
+    }
+
+    private int GetHallHeadExtraInjuryRecovery(GameState state, string hallId)
+    {
+        var headId = state.Sect.Halls.GetValueOrDefault(hallId)?.HeadDiscipleId;
+        if (headId is null) return 0;
+        var head = state.Disciples.FirstOrDefault(d => d.Id == headId);
+        if (head is null || head.InjuryStatus == InjuryStatus.Dead) return 0;
+        return head.TraitIds.Sum(tid => progCatalog.GetTrait(tid).ProgressionMod.ExtraHallHeadInjuryRecovery);
     }
 
     private bool HasHallHeadWithTrait(GameState state, string hallId, string traitId)

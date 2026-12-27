@@ -27,6 +27,7 @@ public sealed class FactionDef
     public int InitialRelation { get; init; }
     public int BasePower { get; init; }
     public string Description { get; init; } = "";
+    public List<string> SignatureManualIds { get; init; } = [];
 }
 
 public sealed class MissionTemplateDef
@@ -78,6 +79,7 @@ public sealed class EndgameCrisisDef
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+    public string FactionId { get; init; } = "fac_crimson_alliance";
     public int TriggerReputation { get; init; } = 200;
     public int TriggerYear { get; init; } = 3;
     public int WaveCountdownDecades { get; init; } = 6;
