@@ -23,17 +23,25 @@
 
 - **目標長度**：單一 `.cs` 檔案 **≤ 400 行**。
 - **拆分門檻**：超過 **600 行** 禁止再塞入新子系統，必須先抽出獨立 Service / Controller / Modal / Partial。
-- **已完成拆分（階段一＋Round S8 核心瘦身）**：
-  - `CampaignEngine.cs`（原 2,944 行 → Facade，已拆出 `MountainConstructionService`、`SectHallScheduleService`、`SectManagementService`、`EquipmentCraftingService`、`AlchemyAndManualService`、`WorldDiplomacyService`、`QiyuEventService`、`CampaignTurnOrchestrator`、`GameStateReconciler`）。
-  - `Main.cs`（原 2,130 行 → 684 行，已抽離 `BattleArenaController`、`CampaignSaveManager`、`BattleVfxHelper`、`VisualQaRunner`）。
-  - `BattleArenaController.cs`（原 1,507 行 → 573 行，已拆出 `BattleCommanderHud`、`BattlePrepCoordinator`、`BattlePlaybackDriver`）。
-  - `BattleSimulation.cs`（原 1,279 行 → 567 行，已拆出 `BattleCommandService`、`BattleEffectExecutor`、並將被動觸發併入 `RuleEvaluator`）。
-  - `EconomyCraftingService.cs`（原 1,023 行 → 已移除，拆為 4 個 ≤ 315 行之專責 Service）。
-- **待拆分清單（階段二目標，未來修改只能往外抽離）**：
-  - `client/Game.Client/scripts/TitleAndCreationView.cs`（1,291 行）→ 依背景繪製與三步開宗儀軌拆分子面板。
-  - `src/Game.Core/Progression/DiscipleProgressionService.cs`（1,105 行）→ 屬性計算、裝備詞條／穿脫、武學熟練與融會預覽分離。
-  - `src/Game.Core/Campaign/CampaignTurnOrchestrator.cs`（846 行）→ 抽出新戰役開局選秀與委託／大劫戰鬥結算，專心負責旬／月推進。
-  - 低優先微超標：`client/Game.Client/scripts/Main.cs`（684 行）、`client/Game.Client/scripts/SectDashboardView.cs`（618 行）。
+- **已完成拆分（階段一＋階段二＋Round S8/S9 核心瘦身）**：
+  - `CampaignEngine.cs`（原 2,944 行 → Facade，214 行）
+  - `Main.cs`（原 2,130 行 → 684 行）
+  - `BattleArenaController.cs`（原 1,507 行 → 573 行）
+  - `TitleAndCreationView.cs`（原 1,291 行 → 264 行，已移至 `scripts/Title/` 並拆出 `TitleBackgroundCanvas`、`CreationOriginStepPanel`、`CreationTalentStepPanel`、`CreationDiscipleStepPanel`、`CreationThemePalettes`）
+  - `BattleSimulation.cs`（原 1,279 行 → 567 行）
+  - `DiscipleProgressionService.cs`（原 1,105 行 → 333 行，已拆出 `DiscipleStatCalculator`、`DiscipleEquipmentService`、`DiscipleBuildAnalyzer`）
+  - `EconomyCraftingService.cs`（原 1,023 行 → 已移除，拆為 4 個 ≤ 315 行之專責 Service）
+  - `CampaignTurnOrchestrator.cs`（原 846 行 → 205 行，已拆出 `CampaignCreationService`、`CampaignBattleAndGuideService`）
+  - `client/Game.Client/scripts/` 已依功能劃分為 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`、`Title/` 子目錄（`Main.cs`、`ThemeHelper.cs`、`CampaignSaveManager.cs`、`VisualQaRunner.cs` 留於根層以維持 `Main.tscn` 引用）。
+- **既有微超標觀察名單（套用第 9.1 節棘輪規則，未來只減不增）**：
+  - `client/Game.Client/scripts/Battle/UnitCardView.cs`（1,087 行）
+  - `client/Game.Client/scripts/Disciple/DiscipleCultivationView.cs`（798 行）
+  - `src/Game.Core/Battle/BattleInsightAnalyzer.cs`（707 行）
+  - `client/Game.Client/scripts/Main.cs`（684 行）
+  - `client/Game.Client/scripts/Battle/ResultBreakdownPanel.cs`（633 行）
+  - `client/Game.Client/scripts/Sect/SectWorkshopPanel.cs`（630 行）
+  - `client/Game.Client/scripts/Sect/SectDashboardView.cs`（618 行）
+  - `src/Game.Core/Bridge/BattleAdapter.cs`（611 行）
 
 > **重構原則**：拆分巨型檔案時，**保留原本公開 API 當 Facade**，確保現有測試與 UI 零痛切換；不要在同一個 commit 同時做大搬家與改玩法數值。
 
@@ -129,14 +137,13 @@
 
 ---
 
-## 8. 重構優先序（階段二清單）
+## 8. 重構優先序（已完成紀錄）
 
-> 階段一與 Round S8 核心瘦身已完成（`DeterministicSeed` 子流隔離、5 項 Hardcode 清除、`CampaignEngine` / `Main` / `EconomyCraftingService` / `BattleSimulation` / `BattleArenaController` 拆分與 `main` 主幹對齊）。
-
-1. **拆分 `TitleAndCreationView.cs`（1,291 行）**：依背景繪製與三步開宗儀軌面板抽離。
-2. **拆分 `DiscipleProgressionService.cs`（1,105 行）**：分離屬性計算、裝備詞條／穿脫、武學熟練與融會預覽。
-3. **拆分 `CampaignTurnOrchestrator.cs`（846 行）**：抽離新戰役開局選秀與委託／大劫戰鬥結算。
-4. **整理 `client/Game.Client/scripts/` 子目錄**：依功能劃分 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`（同步更新 `Main.tscn` 腳本引用）。
+> **階段一、Round S8 核心瘦身與階段二（Round S9）已全部完成**：
+> - `DeterministicSeed` 子流隔離、5 項 Hardcode 清除、`main` 主幹對齊。
+> - `CampaignEngine` / `Main` / `EconomyCraftingService` / `BattleSimulation` / `BattleArenaController` / `CampaignTurnOrchestrator` / `DiscipleProgressionService` / `TitleAndCreationView` 全部拆解完畢，且每個新檔皆 ≤ 400 行。
+> - `client/Game.Client/scripts/` 已完成 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`、`Title/` 目錄歸位。
+> - 後續新增功能與 UI 調整，請依第 9.1 節棘輪規則漸進瘦身觀察名單檔案（優先 `UnitCardView.cs` 與 `DiscipleCultivationView.cs`）。
 
 
 ## 9.架構防跑偏硬性護欄（Architectural Guardrails）
@@ -164,4 +171,15 @@
 1. **超標檔案檢查**（確認本次異動的新檔 ≤ 400 行，且沒有任何非 Model/Test 檔案因本次修改突破 600 行）：
    ```powershell
    git diff --name-only -- "*.cs" | ForEach-Object { if (Test-Path $_) { $c = (Get-Content $_).Count; Write-Output "$c`t$_" } }
+   ```
+2. **硬編碼資料 ID 掃描**（確認新增或修改的業務程式碼未出現寫死 ID；`tests/`、`*Models.cs` 與 `GameStateMigrationPipeline.cs` 除外）：
+   ```powershell
+   git diff --name-only -- "src/Game.Core/*.cs" "client/Game.Client/scripts/*.cs" |
+     Where-Object { $_ -notmatch 'Models\.cs$|GameStateMigrationPipeline\.cs$' -and (Test-Path $_) } |
+     ForEach-Object { Select-String -Path $_ -Pattern '"(act_|int_|pas_|fac_|bld_|trt_|tal_|ori_|eq_|qiyu_)' }
+   ```
+3. **自動化驗證全綠**（`dotnet test` 100% 通過、`Game.Client.csproj` 0 警告 / 0 錯誤）：
+   ```powershell
+   dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal; if ($LASTEXITCODE -eq 0) { dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal }
+   ```
 

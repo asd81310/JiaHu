@@ -17,6 +17,7 @@
 | S6 | 2026-12-27 | `game-ui-ux`、`godot-ui-control`、`sakurai`、`fluentassertions` | UI/UX 資訊層級、減點擊與 Godot Control 體檢：支援已穿戴裝備直接強化／洗詞條（免先卸下）；新增頂部雙列 `TopCampaignBar`（全域快捷推進旬結算、資源膠囊與欠薪補發）；升級 `DecadeSummaryModal` 一鍵全體破境／補發／前往療傷；重構 `SectMountainView` KPI 與精簡建造卡、抽出 `SectWorkshopPanel` 與 `DiscipleEquipmentPanel`、升級 `DiscipleCultivationView` 優先度名冊卡；新增 `BattlePrepBriefBar` 戰前摘要條、置頂 `PrepInspectorPanel` 破綻警告、強化 `ResultBreakdownPanel` 敗因診斷主卡與戰敗直達養成；統一 `ThemeHelper` Focus/Disabled/Tooltip/OptionButton 主題與 `ApplyFullRect` | `dotnet test` 175/175 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 16 張 1920x1080 截圖 + 連戰衛生檢查通過 |
 | S7 | 2026-12-27 | `save-systems`、`fluentassertions` | 存檔系統健壯性升級：`CoreInfo.SchemaVersion` 升至 `2`，實作 `GameStateMigrationPipeline`（`v1→v2` 逐步遷移管線與 `UnsupportedSchemaVersionException` 未來版本拒絕）；強化 `GameStateModels.Normalize` 與 `GameStateReconciler`（缺欄位預設、雙向堂主關聯修復、舊檔無 `MountainGrid` 重建與未知建築／武學／詞綴／裝備優雅降級）；升級 `SaveFileStore`（唯一同目錄 `.tmp` + `Flush(true)` 原子取代、3 層 `.bak/.bak.1/.bak.2` 輪替備份且絕不以毀檔覆寫健康備份、`SaveLoadResult` 與 `TryLoadOrDegrade`）；客戶端 `CampaignSaveManager`／`Main.cs` 串接結構化載入提示 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 | S8 | 2026-12-27 | — | 核心瘦身與架構對齊：拆解 `EconomyCraftingService`（1,023 行→4 個專責 Service）、`BattleSimulation`（1,279 行→567 行＋`BattleCommandService`/`BattleEffectExecutor`/`RuleEvaluator`）與 `BattleArenaController`（1,507 行→573 行＋`BattleCommanderHud`/`BattlePrepCoordinator`/`BattlePlaybackDriver`）；徹底移除 `CrimsonAllianceFactionId` 硬編碼改讀 `worldCatalog.EndgameCrisis.FactionId`；同步更新 `AGENTS.md` 現行行數與階段二目標 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
+| S9 | 2026-12-27 | — | 階段二收尾與護欄補齊：拆解 `CampaignTurnOrchestrator`（846→205 行＋2 個 Service）、`DiscipleProgressionService`（1,105→333 行＋3 個 Service）、`TitleAndCreationView`（1,291→264 行＋5 個元件，並清除 `ShortSkillName`/`GetOriginAccentColor` 硬編碼）；完成 `client/Game.Client/scripts/` 6 大功能子目錄歸位；補齊 `AGENTS.md` 第 9.4 節機械式自檢 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 
 ---
 
@@ -205,4 +206,23 @@
 
 ### 驗證結果
 - `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**194 / 194 通過**（565 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+
+---
+
+## Round S9 詳細檢核（2026-12-27）
+
+- **1. 拆分 `CampaignTurnOrchestrator.cs`（846 行 → 205 行）**：
+  - 抽出 `CampaignCreationService.cs`（367 行：開局、淵源／天賦套用、弟子選秀池與客製開宗）、`CampaignBattleAndGuideService.cs`（247 行：委託／大劫戰鬥結算、7 步開宗指引與危機觸發），`CampaignTurnOrchestrator.cs` 專注旬／月推進；同步更新 `QiyuEventService.cs` 呼叫 `ctx.BattleGuide.CheckCrisisTrigger`。
+- **2. 拆分 `DiscipleProgressionService.cs`（1,105 行 → 333 行）**：
+  - 抽出 `DiscipleStatCalculator.cs`（178 行：有效屬性、境界突破預覽與經驗估算）、`DiscipleEquipmentService.cs`（240 行：裝備穿脫、評分、自動配裝與屬性差值摘要）、`DiscipleBuildAnalyzer.cs`（392 行：流派標籤分析、融會預覽與中文顯示輔助），完整保留 `DiscipleProgressionService` 公開 API 與巢狀 record。
+- **3. `client/Game.Client/scripts/` 目錄歸位與拆分 `TitleAndCreationView.cs`（1,291 行 → 264 行）**：
+  - 依功能劃分 `Battle/`（12 檔）、`Sect/`（5 檔）、`Disciple/`（2 檔）、`World/`（2 檔）、`Modals/`（3 檔）、`Title/`（6 檔），保留 `Main.cs`、`ThemeHelper.cs`、`CampaignSaveManager.cs`、`VisualQaRunner.cs` 於根層維持 `Main.tscn` 引用。
+  - 將 `TitleAndCreationView.cs` 拆出 `CreationThemePalettes.cs`（69 行）、`TitleBackgroundCanvas.cs`（295 行）、`CreationOriginStepPanel.cs`（177 行）、`CreationTalentStepPanel.cs`（199 行）、`CreationDiscipleStepPanel.cs`（337 行），並移除原本硬編碼的 `ShortSkillName` 與 `GetOriginAccentColor(originId)`（改走 `CampaignEngine.GetSkillDisplayName` 與 `SectOriginDef` 屬性驅動）。
+- **4. 補齊 `AGENTS.md` 第 9.4 節 Pre-Commit Gate**：
+  - 補上第 1 項結尾程式碼圍欄，以及第 2 項硬編碼資料 ID 掃描、第 3 項測試與客戶端建置指令，並同步更新第 2、8 節實測行數與觀察名單。
+
+### 驗證結果
+- 所有新建檔案皆 **≤ 400 行**（最大為 `DiscipleBuildAnalyzer.cs` 392 行），新拆分檔案硬編碼 ID 掃描 **0 筆**。
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**194 / 194 通過**（580 ms）。
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
