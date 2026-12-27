@@ -16,6 +16,7 @@
 | S5 | 2026-12-27 | `game-feel`、`sakurai`、`godot-csharp` | 戰鬥表現層與即時介入回饋：新增 `BattleAudioSynth` 程序化優先序音效池與 `BattleEventPresenter` 分層事件演出；強化破韌碎盾、重創、引爆（閃光→爆炎→墨煙）、前排援護護盾與掌門絕學演出；新增 5 階傷害跳字、WCAG 限流畫面閃光、真實時間微縮放與團隊姿態光框／橫幅／快捷鍵（Q/W/E/R/F）；全面修復 VFX/浮字/Tween 擁有權與每幀 StyleBox 分配，並通過連戰零殘留檢查 | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA + 連戰衛生檢查通過 |
 | S6 | 2026-12-27 | `game-ui-ux`、`godot-ui-control`、`sakurai`、`fluentassertions` | UI/UX 資訊層級、減點擊與 Godot Control 體檢：支援已穿戴裝備直接強化／洗詞條（免先卸下）；新增頂部雙列 `TopCampaignBar`（全域快捷推進旬結算、資源膠囊與欠薪補發）；升級 `DecadeSummaryModal` 一鍵全體破境／補發／前往療傷；重構 `SectMountainView` KPI 與精簡建造卡、抽出 `SectWorkshopPanel` 與 `DiscipleEquipmentPanel`、升級 `DiscipleCultivationView` 優先度名冊卡；新增 `BattlePrepBriefBar` 戰前摘要條、置頂 `PrepInspectorPanel` 破綻警告、強化 `ResultBreakdownPanel` 敗因診斷主卡與戰敗直達養成；統一 `ThemeHelper` Focus/Disabled/Tooltip/OptionButton 主題與 `ApplyFullRect` | `dotnet test` 175/175 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 16 張 1920x1080 截圖 + 連戰衛生檢查通過 |
 | S7 | 2026-12-27 | `save-systems`、`fluentassertions` | 存檔系統健壯性升級：`CoreInfo.SchemaVersion` 升至 `2`，實作 `GameStateMigrationPipeline`（`v1→v2` 逐步遷移管線與 `UnsupportedSchemaVersionException` 未來版本拒絕）；強化 `GameStateModels.Normalize` 與 `GameStateReconciler`（缺欄位預設、雙向堂主關聯修復、舊檔無 `MountainGrid` 重建與未知建築／武學／詞綴／裝備優雅降級）；升級 `SaveFileStore`（唯一同目錄 `.tmp` + `Flush(true)` 原子取代、3 層 `.bak/.bak.1/.bak.2` 輪替備份且絕不以毀檔覆寫健康備份、`SaveLoadResult` 與 `TryLoadOrDegrade`）；客戶端 `CampaignSaveManager`／`Main.cs` 串接結構化載入提示 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
+| S8 | 2026-12-27 | — | 核心瘦身與架構對齊：拆解 `EconomyCraftingService`（1,023 行→4 個專責 Service）、`BattleSimulation`（1,279 行→567 行＋`BattleCommandService`/`BattleEffectExecutor`/`RuleEvaluator`）與 `BattleArenaController`（1,507 行→573 行＋`BattleCommanderHud`/`BattlePrepCoordinator`/`BattlePlaybackDriver`）；徹底移除 `CrimsonAllianceFactionId` 硬編碼改讀 `worldCatalog.EndgameCrisis.FactionId`；同步更新 `AGENTS.md` 現行行數與階段二目標 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 
 ---
 
@@ -186,4 +187,22 @@
 
 ### 驗證結果
 - `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**194 / 194 通過**（777 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+
+---
+
+## Round S8 詳細檢核（2026-12-27）
+
+- **1. 拆分 `EconomyCraftingService.cs`（1,023 行 → 移除）並清除 `CrimsonAllianceFactionId` 硬編碼**：
+  - 拆為 4 個專責內部 Service：`SectHallScheduleService.cs`（313 行）、`SectManagementService.cs`（300 行）、`EquipmentCraftingService.cs`（196 行）、`AlchemyAndManualService.cs`（223 行），由 `CampaignEngine` 保留原公開 API 作為相容 Facade。
+  - 移除 `CampaignEngine.CrimsonAllianceFactionId` 常數，於 `CampaignSharedContext` 與 `CampaignEngine` 新增 `CrisisFactionId` 屬性直接讀取 `WorldCatalog.EndgameCrisis.FactionId`，並同步更新 `WorldDiplomacyService`、`CampaignTurnOrchestrator`、`WorldFactionsView` 與 3 份測試。
+- **2. 拆分 `BattleSimulation.cs`（1,279 行 → 567 行）**：
+  - 抽出 `BattleCommandService.cs`（126 行：掌門絕學執行與預覽、陣勢／定位／戰術中文文案）、`BattleEffectExecutor.cs`（481 行：`BattleSimContext`、`SkillAccumulator`、傷害／護盾／治療／DoT／內傷反噬／援護與破韌），並將被動觸發執行（`EvaluateRules` / `ExecuteRule`）併入既有 `RuleEvaluator.cs`（225 行），確定性亂數與 tick 順序維持 100% 不變。
+- **3. 拆分 `BattleArenaController.cs`（1,507 行 → 573 行）**：
+  - 抽出 `BattleCommanderHud.cs`（361 行：倍速／暫停／跳過／陣勢／氣勢／掌門絕學／減震／靜音與快捷鍵輸入）、`BattlePrepCoordinator.cs`（495 行：戰前布陣、沙盒與戰役切換、換位換人、援護與目標預覽、勝率推演）、`BattlePlaybackDriver.cs`（265 行：演武模擬推進、跳過結算、戰果回傳與 HUD 同步），遵循 Godot 4.8 C# `AddChild` 後 `Initialize` 與 `_ExitTree` 清理規範。
+- **4. 同步 `AGENTS.md`**：
+  - 更新第 2 節實測行數與已完成／階段二目標清單、第 3 節標註已消除的 5 項反模式、補充 `fluentassertions` NuGet 自動產生說明，並將第 8 節推進為階段二優先序。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**194 / 194 通過**（565 ms）。
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。

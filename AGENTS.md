@@ -23,21 +23,17 @@
 
 - **目標長度**：單一 `.cs` 檔案 **≤ 400 行**。
 - **拆分門檻**：超過 **600 行** 禁止再塞入新子系統，必須先抽出獨立 Service / Controller / Modal / Partial。
-- **禁止繼續膨脹的現有巨型檔案**（未來修改只能**往外抽離**，不要再堆新功能進去）：
-  - `src/Game.Core/Campaign/CampaignEngine.cs`（2,944 行）→ 目標拆為 Facade +：
-    - `MountainConstructionService`（開墾、建造、升級、拆除、風水羈絆）
-    - `EconomyCraftingService`（堂口產出、打造、強化、洗煉、傳世鍛造、煉丹、殘卷研讀、自創絕學）
-    - `WorldDiplomacyService`（勢力關係、贈禮、換藝、分舵、活世界月結演進）
-    - `QiyuEventService`（奇遇條件檢核、探訪限制、結果套用）
-    - `CampaignTurnOrchestrator`（旬／月結算流程、開宗指引、大劫觸發）
-  - `client/Game.Client/scripts/Main.cs`（2,130 行）→ 目標抽離：
-    - `BattleArenaController`（戰鬥迴圈、HUD、VFX、指令列）
-    - `CampaignSaveManager`（存讀檔與自動存檔）
-    - `VisualQaRunner`（`--visual-qa` 截圖流程）
-  - `client/Game.Client/scripts/TitleAndCreationView.cs`（1,281 行）→ 依三步開宗儀軌拆分背景繪製與各步驟面板。
-  - `src/Game.Core/Battle/BattleSimulation.cs`（1,253 行）→ 技能效果執行、陣勢／掌門技、狀態結算可依職責抽出 helper。
-  - `client/Game.Client/scripts/SectDashboardView.cs`（1,130 行）→ 依堂口、排程、工坊、自創、招募區塊拆分子面板。
-  - `src/Game.Core/Progression/DiscipleProgressionService.cs`（1,097 行）→ 屬性計算、裝備詞條、武學熟練預覽分離。
+- **已完成拆分（階段一＋Round S8 核心瘦身）**：
+  - `CampaignEngine.cs`（原 2,944 行 → Facade，已拆出 `MountainConstructionService`、`SectHallScheduleService`、`SectManagementService`、`EquipmentCraftingService`、`AlchemyAndManualService`、`WorldDiplomacyService`、`QiyuEventService`、`CampaignTurnOrchestrator`、`GameStateReconciler`）。
+  - `Main.cs`（原 2,130 行 → 684 行，已抽離 `BattleArenaController`、`CampaignSaveManager`、`BattleVfxHelper`、`VisualQaRunner`）。
+  - `BattleArenaController.cs`（原 1,507 行 → 573 行，已拆出 `BattleCommanderHud`、`BattlePrepCoordinator`、`BattlePlaybackDriver`）。
+  - `BattleSimulation.cs`（原 1,279 行 → 567 行，已拆出 `BattleCommandService`、`BattleEffectExecutor`、並將被動觸發併入 `RuleEvaluator`）。
+  - `EconomyCraftingService.cs`（原 1,023 行 → 已移除，拆為 4 個 ≤ 315 行之專責 Service）。
+- **待拆分清單（階段二目標，未來修改只能往外抽離）**：
+  - `client/Game.Client/scripts/TitleAndCreationView.cs`（1,291 行）→ 依背景繪製與三步開宗儀軌拆分子面板。
+  - `src/Game.Core/Progression/DiscipleProgressionService.cs`（1,105 行）→ 屬性計算、裝備詞條／穿脫、武學熟練與融會預覽分離。
+  - `src/Game.Core/Campaign/CampaignTurnOrchestrator.cs`（846 行）→ 抽出新戰役開局選秀與委託／大劫戰鬥結算，專心負責旬／月推進。
+  - 低優先微超標：`client/Game.Client/scripts/Main.cs`（684 行）、`client/Game.Client/scripts/SectDashboardView.cs`（618 行）。
 
 > **重構原則**：拆分巨型檔案時，**保留原本公開 API 當 Facade**，確保現有測試與 UI 零痛切換；不要在同一個 commit 同時做大搬家與改玩法數值。
 
@@ -47,17 +43,12 @@
 
 所有會影響平衡、文案、掉落、技能行為或門派差異的規則，**一律從 `data/*.json` 讀取**，禁止在 C# 中用 `if (id == "...")` 或 `switch (factionId)` 寫死內容邏輯。
 
-### 目前已知、應優先消除的反模式
-- `BattleSimulation.cs`：`if (skill.Id == "act_rapid_sword" && target.IsGuardBroken)`
-  - **正確做法**：改寫為 JSON 技能特效欄位（例如條件式增傷 `bonusDamageWhenGuardBroken` 或 `EffectDef` 條件規則）。
-- `CampaignEngine.cs`：`ExchangeManualWithFaction` 中寫死 `"fac_tang_clan" => [...]` 等 8 個門派秘籍池。
-  - **正確做法**：移至 `data/slice02_04_world.json` 的 `factions[].signatureManualIds`。
-- `CampaignEngine.cs`：寫死 `"trt_artisan"`、`"trt_healer"` 判斷堂主額外效果。
-  - **正確做法**：在 `data/slice01_progression.json` 的 `traits[].progressionMod` 加上對應屬性旗標／數值。
-- `CampaignEngine.cs`：寫死 `"act_basic_sword"` / `"int_basic_breath"` 等入門武學 ID。
-  - **正確做法**：從 `GameCatalog` 以 `MartialTier.Basic` + `Role`／`Slot` 動態篩選，僅在資料驗證階段確保每類至少有一本入門武學。
-- `CampaignEngine.cs`：`ResolveCrisisWaveBattle` 內硬編 `"fac_crimson_alliance"`。
-  - **正確做法**：使用已定義的常數或從 `worldCatalog.EndgameCrisis.FactionId` 讀取。
+### 已消除的階段一反模式（保留作為防退步基準）
+- ~~`BattleSimulation.cs`：`if (skill.Id == "act_rapid_sword" && target.IsGuardBroken)`~~ → 已改為 JSON 欄位 `bonusDamageWhenGuardBroken`。
+- ~~`CampaignEngine.cs`：寫死 8 個門派秘籍池~~ → 已移至 `data/slice02_04_world.json` 的 `factions[].signatureManualIds`。
+- ~~`CampaignEngine.cs`：寫死 `"trt_artisan"`、`"trt_healer"` 堂主效果~~ → 已移至 `data/slice01_progression.json` 的 `traits[].progressionMod`。
+- ~~`CampaignEngine.cs`：寫死 `"act_basic_sword"` / `"int_basic_breath"` 等入門武學 ID~~ → 已改為 `MartialTier.Basic` + 職業／槽位動態篩選。
+- ~~`CampaignEngine.cs`：`CrimsonAllianceFactionId` 常數硬編碼~~ → 已移除，統一讀取 `worldCatalog.EndgameCrisis.FactionId`（透過 `CampaignSharedContext.CrisisFactionId` / `CampaignEngine.CrisisFactionId`）。
 
 ### JSON Schema 演進規則
 - 新增欄位一律提供**安全預設值**，確保舊存檔與既有測試 JSON 可向下相容反序列化。
@@ -133,14 +124,16 @@
 - 強化戰鬥演出、打擊感、破韌回饋、節奏與視覺提示時：先讀取 `game-feel`、`sakurai` 與 `godot-csharp` 技能。
 - 優化門派／弟子／江湖介面排版、操作流程與 Godot Theme 時：先讀取 `game-ui-ux` 與 `godot-ui-control` 技能。
 - 修改 `GameState` 欄位、存讀檔或版本升級時：必須先讀取 `save-systems` 技能並確保舊存檔可遷移。
-- 撰寫或修改 `tests/` 測試時：一律遵循 `fluentassertions` 技能規範。
+- 撰寫或修改 `tests/` 測試時：一律遵循 `fluentassertions` 技能規範（註：`.agents/skills/fluentassertions/SKILL.md` 由 `FluentAssertions` NuGet 套件建置時自動產生，並由該目錄 `.gitignore` 排除於版本控制外）。
 - 紅線：每輪優化前先讀 `OPTIMIZATION_LOG.md`，改完必須通過 `dotnet test` 與 Godot C# 建置才可宣告完成。
 
 ---
 
-## 8. 近期重構優先序（階段一清單）
+## 8. 重構優先序（階段二清單）
 
-1. **確定性種子子流**：新增純確定性 `DeterministicSeed` helper，拆開 `AdvanceDecade` 內的委託／招募／奇遇／活世界 RNG 子流。
-2. **消除核心 Hardcode**：把 `act_rapid_sword` 破韌增傷抽回 JSON 技能特效規則；把門派招牌秘籍池與堂主特質加旗標移入 JSON。
-3. **拆分 `CampaignEngine.cs`**：抽出 `MountainConstructionService`、`EconomyCraftingService`、`WorldDiplomacyService`、`QiyuEventService`、`CampaignTurnOrchestrator`，保留 `CampaignEngine` 為相容 Facade。
-4. **拆分 `Main.cs`**：抽出 `BattleArenaController`、`CampaignSaveManager`、`VisualQaRunner`。
+> 階段一與 Round S8 核心瘦身已完成（`DeterministicSeed` 子流隔離、5 項 Hardcode 清除、`CampaignEngine` / `Main` / `EconomyCraftingService` / `BattleSimulation` / `BattleArenaController` 拆分與 `main` 主幹對齊）。
+
+1. **拆分 `TitleAndCreationView.cs`（1,291 行）**：依背景繪製與三步開宗儀軌面板抽離。
+2. **拆分 `DiscipleProgressionService.cs`（1,105 行）**：分離屬性計算、裝備詞條／穿脫、武學熟練與融會預覽。
+3. **拆分 `CampaignTurnOrchestrator.cs`（846 行）**：抽離新戰役開局選秀與委託／大劫戰鬥結算。
+4. **整理 `client/Game.Client/scripts/` 子目錄**：依功能劃分 `Battle/`、`Sect/`、`Disciple/`、`World/`、`Modals/`（同步更新 `Main.tscn` 腳本引用）。
