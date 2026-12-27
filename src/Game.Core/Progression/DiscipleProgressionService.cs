@@ -396,11 +396,20 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         return ProgressionActionResult.Ok(msg, new EquipmentChangedEvent(disc.Id, slot, null, msg));
     }
 
+    public double ComputeItemScore(EquipmentItemState item) =>
+        EquipmentScoringHelper.ComputeItemScore(item, null, progCatalog, _equipmentExpansion, GetSkillTags);
+
+    public double ComputeItemScore(EquipmentItemState item, DiscipleState? disciple) =>
+        EquipmentScoringHelper.ComputeItemScore(item, disciple, progCatalog, _equipmentExpansion, GetSkillTags);
+
     public ProgressionActionResult AutoEquipAvailableItems(GameState state)
     {
         var equippedCount = 0;
-        var alive = state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+        var alive = state.Disciples
+            .Where(d => d.InjuryStatus != InjuryStatus.Dead)
+            .ToList();
 
+        // Phase 1: Fill empty slots in disciple order using role/synergy-aware scoring
         foreach (var disc in alive)
         {
             if (disc.WeaponInstance is null)
@@ -408,7 +417,7 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
                 var bestWeapon = state.Sect.InventoryItems
                     .Select(i => (Item: i, Def: progCatalog.GetEquipment(i.EquipmentDefId)))
                     .Where(x => x.Def.Slot == EquipmentSlot.Weapon)
-                    .OrderByDescending(x => x.Def.AtkBonus)
+                    .OrderByDescending(x => ComputeItemScore(x.Item, disc))
                     .FirstOrDefault();
                 if (bestWeapon.Item is not null && EquipItem(state, disc.Id, bestWeapon.Item.InstanceId).Success)
                     equippedCount++;
@@ -419,47 +428,55 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
                 var bestArmor = state.Sect.InventoryItems
                     .Select(i => (Item: i, Def: progCatalog.GetEquipment(i.EquipmentDefId)))
                     .Where(x => x.Def.Slot == EquipmentSlot.Armor)
-                    .OrderByDescending(x => x.Def.HpBonus + x.Def.DefBonus * 5)
+                    .OrderByDescending(x => ComputeItemScore(x.Item, disc))
                     .FirstOrDefault();
                 if (bestArmor.Item is not null && EquipItem(state, disc.Id, bestArmor.Item.InstanceId).Success)
                     equippedCount++;
             }
         }
 
+        // Phase 2: Upgrade already-equipped gear if inventory holds a strictly better piece
+        // (up to 2 passes so swapped-out gear cascades down to subsequent disciples)
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var changed = false;
+            foreach (var disc in alive)
+            {
+                foreach (var slot in new[] { EquipmentSlot.Weapon, EquipmentSlot.Armor })
+                {
+                    var current = slot == EquipmentSlot.Weapon ? disc.WeaponInstance : disc.ArmorInstance;
+                    if (current is null) continue;
+
+                    var curScore = ComputeItemScore(current, disc);
+                    var bestCandidate = state.Sect.InventoryItems
+                        .Select(i => (Item: i, Def: progCatalog.GetEquipment(i.EquipmentDefId), Score: ComputeItemScore(i, disc)))
+                        .Where(x => x.Def.Slot == slot && x.Score > curScore + 0.01)
+                        .OrderByDescending(x => x.Score)
+                        .FirstOrDefault();
+
+                    if (bestCandidate.Item is not null && EquipItem(state, disc.Id, bestCandidate.Item.InstanceId).Success)
+                    {
+                        equippedCount++;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) break;
+        }
+
         return equippedCount > 0
-            ? ProgressionActionResult.Ok($"已自動為門下弟子穿戴 {equippedCount} 件裝備。")
-            : ProgressionActionResult.Fail("目前無可自動穿戴的空閒裝備或弟子皆已著裝。");
+            ? ProgressionActionResult.Ok($"已自動為門下弟子穿戴／換裝升級 {equippedCount} 件裝備。")
+            : ProgressionActionResult.Fail("目前無更佳的空閒裝備可供換裝。");
     }
 
     public sealed record EquipmentStatValues(double Hp, double Atk, double Def, double Speed, double Guard);
 
-    private EquipmentStatValues ComputeItemStatValues(EquipmentItemState item, List<string>? specials = null)
-    {
-        var def = progCatalog.GetEquipment(item.EquipmentDefId);
-        var enhanceMult = 1.0 + item.EnhanceLevel * 0.12;
-        var hp = def.HpBonus * enhanceMult;
-        var atk = def.AtkBonus * enhanceMult;
-        var defVal = def.DefBonus * enhanceMult;
-        var spd = def.SpeedBonus * enhanceMult;
-        var guard = def.GuardBonus * enhanceMult;
-        if (def.CombatRule is not null) specials?.Add(def.CombatRule.Name);
-
-        if (_equipmentExpansion is not null)
-        {
-            foreach (var affId in item.AffixIds)
-            {
-                var aff = _equipmentExpansion.GetAffix(affId);
-                hp += aff.HpBonus;
-                atk += aff.AtkBonus;
-                defVal += aff.DefBonus;
-                spd += aff.SpeedBonus;
-                guard += aff.GuardBonus;
-                if (aff.CombatRule is not null) specials?.Add(aff.CombatRule.Name);
-            }
-        }
-
-        return new EquipmentStatValues(hp, atk, defVal, spd, guard);
-    }
+    private EquipmentStatValues ComputeItemStatValues(
+        EquipmentItemState item,
+        List<string>? specials = null,
+        List<CombatTag>? itemTags = null,
+        List<PassiveRuleDef>? extraRules = null) =>
+        EquipmentScoringHelper.ComputeItemStats(item, progCatalog, _equipmentExpansion, specials, itemTags, extraRules);
 
     public string GetItemStatSummary(EquipmentItemState item)
     {
@@ -628,7 +645,9 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             {
                 foreach (var affId in item.AffixIds)
                 {
-                    AddSource(_equipmentExpansion.GetAffix(affId).CombatRule?.Tags);
+                    var aff = _equipmentExpansion.GetAffix(affId);
+                    AddSource(aff.Tags);
+                    AddSource(aff.CombatRule?.Tags);
                 }
             }
         }
@@ -776,7 +795,9 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             {
                 foreach (var affId in item.AffixIds)
                 {
-                    var rule = _equipmentExpansion.GetAffix(affId).CombatRule;
+                    var aff = _equipmentExpansion.GetAffix(affId);
+                    foreach (var t in aff.Tags) buildTags.Add(t);
+                    var rule = aff.CombatRule;
                     if (rule is not null)
                     {
                         foreach (var t in rule.Tags) buildTags.Add(t);
@@ -900,29 +921,13 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         foreach (var item in new[] { disc.WeaponInstance, disc.ArmorInstance })
         {
             if (item is null) continue;
-            var def = progCatalog.GetEquipment(item.EquipmentDefId);
-            var enhanceMult = 1.0 + item.EnhanceLevel * 0.12;
-            var scale = enhanceMult * (1.0 + artisanBonus);
-            eqHp += def.HpBonus * scale;
-            eqAtk += def.AtkBonus * scale;
-            eqDef += def.DefBonus * scale;
-            eqSpd += def.SpeedBonus * scale;
-            eqGuard += def.GuardBonus * scale;
-            if (def.CombatRule is not null) extraRules.Add(def.CombatRule);
-
-            if (_equipmentExpansion is not null)
-            {
-                foreach (var affId in item.AffixIds)
-                {
-                    var aff = _equipmentExpansion.GetAffix(affId);
-                    eqHp += aff.HpBonus * (1.0 + artisanBonus);
-                    eqAtk += aff.AtkBonus * (1.0 + artisanBonus);
-                    eqDef += aff.DefBonus * (1.0 + artisanBonus);
-                    eqSpd += aff.SpeedBonus * (1.0 + artisanBonus);
-                    eqGuard += aff.GuardBonus * (1.0 + artisanBonus);
-                    if (aff.CombatRule is not null) extraRules.Add(aff.CombatRule);
-                }
-            }
+            var v = ComputeItemStatValues(item, extraRules: extraRules);
+            var artisanScale = 1.0 + artisanBonus;
+            eqHp += v.Hp * artisanScale;
+            eqAtk += v.Atk * artisanScale;
+            eqDef += v.Def * artisanScale;
+            eqSpd += v.Speed * artisanScale;
+            eqGuard += v.Guard * artisanScale;
         }
 
         var internalArt = battleCatalog.GetInternalArt(disc.Loadout.InternalArtId);

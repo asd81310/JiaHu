@@ -648,23 +648,30 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         return CampaignActionResult.Ok(msg, msg);
     }
 
+    public (int SilverCost, int OreCost) GetEnhanceCost(GameState state, EquipmentItemState item)
+    {
+        var (silverCost, oreCost) = EquipmentScoringHelper.GetEnhanceCost(item.EnhanceLevel, ctx.EquipmentExpansion);
+        if (silverCost <= 0 && oreCost <= 0) return (0, 0);
+        var mods = ctx.GetActiveTalentModifiers(state);
+        return (silverCost, Math.Max(1, oreCost - mods.CraftOreDiscount));
+    }
+
     public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId)
     {
         if ((state.Sect.Halls.GetValueOrDefault("WorkshopHall")?.Level ?? 0) < 1)
             return CampaignActionResult.Fail("請先於「山門建設」建造【工坊丹房】！");
         var item = state.Sect.InventoryItems.FirstOrDefault(i => i.InstanceId == itemInstanceId);
         if (item is null) return CampaignActionResult.Fail("倉庫中找不到該裝備（請先卸下再強化）。");
-        if (item.EnhanceLevel >= 5) return CampaignActionResult.Fail("裝備已達最高強化等級（+5）。");
+        if (item.EnhanceLevel >= EquipmentScoringHelper.MaxEnhanceLevel) return CampaignActionResult.Fail("裝備已達最高強化等級（+5）。");
 
-        const int oreCost = 6;
-        const int silverCost = 90;
+        var (silverCost, oreCost) = GetEnhanceCost(state, item);
         if (state.Sect.Resources.Ore < oreCost || state.Sect.Resources.Silver < silverCost)
             return CampaignActionResult.Fail($"強化資源不足（需 {silverCost} 銀兩、{oreCost} 礦材）。");
 
         state.Sect.Resources.Ore -= oreCost;
         state.Sect.Resources.Silver -= silverCost;
         item.EnhanceLevel++;
-        var msg = $"工坊強化成功：【{ctx.ProgService.GetItemDisplayName(item)}】！";
+        var msg = $"工坊強化成功：【{ctx.ProgService.GetItemDisplayName(item)}】（消耗 {silverCost} 銀兩、{oreCost} 礦材）！";
         CampaignSharedContext.AddChronicle(state, msg);
         return CampaignActionResult.Ok(msg, msg);
     }
@@ -688,8 +695,17 @@ internal sealed class EconomyCraftingService(CampaignSharedContext ctx)
         var rng = seedOverride.HasValue
             ? new Random(seedOverride.Value)
             : DeterministicSeed.CreateRng(state.CampaignSeed, "reforge", state.World.NextIdCounter++);
+        var prevSet = item.AffixIds.OrderBy(x => x, StringComparer.Ordinal).ToList();
         var count = Math.Max(1, item.AffixIds.Count);
         var rolled = ctx.EquipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(count).ToList();
+        if (prevSet.Count > 0 && ctx.EquipmentExpansion.Affixes.Count > count)
+        {
+            var newSet = rolled.Select(a => a.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            if (newSet.SequenceEqual(prevSet, StringComparer.Ordinal))
+            {
+                rolled = ctx.EquipmentExpansion.Affixes.OrderBy(_ => rng.Next()).Take(count).ToList();
+            }
+        }
         item.AffixIds = rolled.Select(a => a.Id).ToList();
         item.CustomName = $"{string.Join("·", rolled.Select(a => a.Prefix))} {def.Name}";
         if (count >= 1 && (item.RolledRarity is null || ctx.ProgService.GetItemRarity(item) == ItemRarity.Common))

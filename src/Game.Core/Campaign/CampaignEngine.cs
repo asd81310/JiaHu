@@ -95,6 +95,8 @@ public sealed class CampaignEngine
     public CampaignActionResult CoachDiscipleSkill(GameState state, string discipleId, string skillId) => _economy.CoachDiscipleSkill(state, discipleId, skillId);
     public CampaignActionResult HireRecruit(GameState state, string candidateId) => _economy.HireRecruit(state, candidateId);
     public static (int SilverCost, int OreCost) GetEquipmentCraftCost(ItemRarity rarity) => EconomyCraftingService.GetEquipmentCraftCost(rarity);
+    public (int SilverCost, int OreCost) GetEnhanceCost(GameState state, EquipmentItemState item) => _economy.GetEnhanceCost(state, item);
+    public (int SilverCost, int OreCost) GetEnhanceCost(int currentEnhanceLevel) => EquipmentScoringHelper.GetEnhanceCost(currentEnhanceLevel, _ctx.EquipmentExpansion);
     public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null) => _economy.CraftEquipment(state, equipDefId, seedOverride);
     public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId) => _economy.EnhanceEquipment(state, itemInstanceId);
     public CampaignActionResult ReforgeEquipmentAffixes(GameState state, string itemInstanceId, int? seedOverride = null) => _economy.ReforgeEquipmentAffixes(state, itemInstanceId, seedOverride);

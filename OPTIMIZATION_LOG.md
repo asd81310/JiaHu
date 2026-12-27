@@ -11,6 +11,7 @@
 | Baseline | `8a6c7e1` (2026-12-27) | — | 階段一重構完成：`DeterministicSeed` 子流隔離、移除核心 Hardcode、`CampaignEngine` 拆為 Facade + 5 Service、`Main.cs` 抽離 `BattleArenaController` / `CampaignSaveManager` / `BattleVfxHelper` / `VisualQaRunner` | `dotnet test` 152/152 通過；Godot C# 建置 0 警告 / 0 錯誤；Visual QA 通過 |
 | S1 | 2026-12-27 | `sakurai`、`game-feel`、`game-ui-ux`、`godot-ui-control`、`godot-csharp`、`rpg`、`save-systems`、`fluentassertions` | 原子存檔與 `.bak` 還原／獨立自動存檔／Schema 遷移骨架；`AutoEquip` 改用強化＋詞條實戰評分；戰鬥 Hit-Stop、Trauma 震動、暗墨描邊 VFX、預備→出招→收招與減震護眼切換；`expand` 延伸與彈窗焦點管理（含無警告延遲聚焦）；新增 6 項 FluentAssertions 單元測試 | `dotnet test` 158/158 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 15 張截圖 0 警告 / 0 錯誤 |
 | S2 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 戰鬥數值成長性：新增 `CombatScalingDef` 與 `BattleCombatFormulas`，讓流血／毒煞／內傷／引爆／護盾／治療／掌門絕學動態掛鉤境界倍率；修正 SuddenDeath 雙重乘算；修正護盾吸收傷害統計口徑並新增 `ShieldAbsorbed`；移除 `BattleInsightAnalyzer` 與開局抽角硬編碼技能／陣法 ID；調校六大流派同境界平衡（五毒／內傷護盾過強、破韌偏弱） | `dotnet test` 164/164 通過；Godot C# 建置 0 警告 / 0 錯誤 |
+| S3 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 裝備與流派構築正回饋：新增 `EnhanceLevelConfig`（+1～+5 階梯強化成本與基礎／詞條雙重倍率）、詞條 `tags` 與品質升階加成；抽出 `EquipmentScoringHelper` 統一 `ComputeEffectiveStats`／`ComputeItemStatValues` 單一真相來源；`AutoEquipAvailableItems` 升級為兩階段（補空位＋遞迴換裝升級）並導入職業權重與流派標籤共鳴加分；修正裝備詞條導致的點穴隊 100% 永控問題 | `dotnet test` 168/168 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 
 ---
 
@@ -63,4 +64,25 @@
 
 ### 驗證結果
 - `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**164 / 164 通過**（531 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+
+---
+
+## Round S3 詳細檢核（2026-12-27）
+
+- **階梯強化曲線與詞條成長（`rpg`）**：
+  - `src/Game.Core/Progression/EquipmentAffixModels.cs` 新增 `EnhanceLevelConfig`、`EquipmentExpansionCatalog.EnhancementLevels`、`RarityUpgradeStatBonusPerTier` 與 `EquipmentAffixDef.Tags`。
+  - `data/slice12_equipment.json` 配置 `+1`～`+5` 階梯成本（`60/4` → `90/6` → `135/9` → `195/13` → `270/18`）及雙重倍率（基礎 `1.15x`～`2.00x`、詞條 `1.10x`～`1.70x`），並為全部 10 條詞條補齊 `tags`。
+  - 新增 `src/Game.Core/Progression/EquipmentScoringHelper.cs` 作為裝備數值、強化倍率、階梯成本與職業／流派共鳴評分的單一真相來源。
+- **AutoEquip 升級與單一真相來源**：
+  - `src/Game.Core/Progression/DiscipleProgressionService.cs` 重構 `ComputeEffectiveStats` 與 `ComputeItemStatValues` 共用 `EquipmentScoringHelper.ComputeItemStats`，並將 `aff.Tags` 納入 `AnalyzeDiscipleBuild` 與 `GetSkillSynergyNote`。
+  - `AutoEquipAvailableItems` 升級為「第一階段：補齊空槽」＋「第二階段：遞迴換裝升級（最多 2 輪級聯）」，依角色定位權重與流派標籤共鳴（+36／標籤）評分。
+  - `src/Game.Core/Campaign/EconomyCraftingService.cs` 與 `CampaignEngine.cs` 新增 `GetEnhanceCost`，`EnhanceEquipment` 改讀階梯曲線，`ReforgeEquipmentAffixes` 若洗出相同詞條集合則確定性重骰一次。
+- **點穴＋詞條永控平衡調校**：
+  - 透過 `realm_4` 全流派 +3 詞條裝 90 場循環賽發現點穴封脈隊受 `aff_seal`／`aff_swift` 疊加達成 100% 勝率。適度調降 `data/slice12_equipment.json` 的 `aff_seal`（`0.8s→0.5s`、`CD 3.5s→4.5s`）、`aff_swift`（`速 +6→+4`），以及 `data/spike01_catalog.json` 的 `pas_stun_execute`（`1.3x→0.85x`、`CD 1.6s→2.4s`）、`act_finger_seal`（`1.4s→1.0s`）、`act_orchid_hand`（`1.2s→0.9s`）。
+- **`fluentassertions`**：
+  - 新增 `tests/Game.Tests/EquipmentProgressionFeedbackTests.cs`（4 項測試涵蓋強化成本單調遞增與扣款一致、詞條與品質升階成長、AutoEquip 升級與共鳴評分、六大流派 `realm_4` +3 詞條裝鏡像對戰與循環賽）。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**168 / 168 通過**（560 ms）。
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。

@@ -1,10 +1,19 @@
 {
   "schemaVersion": 1,
+  "rarityUpgradeStatBonusPerTier": 0.10,
+  "enhancementLevels": [
+    { "level": 1, "silverCost": 60, "oreCost": 4, "baseStatMultiplier": 1.15, "affixStatMultiplier": 1.10 },
+    { "level": 2, "silverCost": 90, "oreCost": 6, "baseStatMultiplier": 1.32, "affixStatMultiplier": 1.22 },
+    { "level": 3, "silverCost": 135, "oreCost": 9, "baseStatMultiplier": 1.52, "affixStatMultiplier": 1.36 },
+    { "level": 4, "silverCost": 195, "oreCost": 13, "baseStatMultiplier": 1.75, "affixStatMultiplier": 1.52 },
+    { "level": 5, "silverCost": 270, "oreCost": 18, "baseStatMultiplier": 2.00, "affixStatMultiplier": 1.70 }
+  ],
   "affixes": [
     {
       "id": "aff_bleed",
       "prefix": "嗜血",
       "description": "攻擊 +5；普攻 25% 機率附加 1 層流血。",
+      "tags": ["bleed"],
       "atkBonus": 5,
       "combatRule": {
         "id": "aff_rule_bleed",
@@ -22,6 +31,7 @@
       "id": "aff_poison",
       "prefix": "淬毒",
       "description": "攻擊 +4；普攻 28% 機率附加 1 層毒煞。",
+      "tags": ["poison"],
       "atkBonus": 4,
       "combatRule": {
         "id": "aff_rule_poison",
@@ -39,20 +49,23 @@
       "id": "aff_break",
       "prefix": "破嶽",
       "description": "攻擊 +8、韌性 +8。",
+      "tags": ["guardBreak", "burst"],
       "atkBonus": 8,
       "guardBonus": 8
     },
     {
       "id": "aff_swift",
       "prefix": "疾風",
-      "description": "身法 +6、攻擊 +3。",
-      "speedBonus": 6,
+      "description": "身法 +4、攻擊 +3。",
+      "tags": ["combo"],
+      "speedBonus": 4,
       "atkBonus": 3
     },
     {
       "id": "aff_bulwark",
       "prefix": "玄甲",
       "description": "氣血 +55、防禦 +6。",
+      "tags": ["guard", "shield"],
       "hpBonus": 55,
       "defBonus": 6
     },
@@ -60,6 +73,7 @@
       "id": "aff_iron",
       "prefix": "鎮脈",
       "description": "韌性 +18、防禦 +4。",
+      "tags": ["guard"],
       "guardBonus": 18,
       "defBonus": 4
     },
@@ -67,6 +81,7 @@
       "id": "aff_focus",
       "prefix": "聚氣",
       "description": "受擊時 35% 機率回復 6 真氣。",
+      "tags": ["sustain"],
       "hpBonus": 25,
       "combatRule": {
         "id": "aff_rule_focus",
@@ -84,6 +99,7 @@
       "id": "aff_thorn",
       "prefix": "反震",
       "description": "防禦 +4；受擊反震 25% 攻擊力。",
+      "tags": ["counter"],
       "defBonus": 4,
       "combatRule": {
         "id": "aff_rule_thorn",
@@ -100,17 +116,18 @@
     {
       "id": "aff_seal",
       "prefix": "封穴",
-      "description": "身法 +3；外功命中 20% 機率點穴 0.8s。",
-      "speedBonus": 3,
+      "description": "身法 +2；外功命中 18% 機率點穴 0.5s。",
+      "tags": ["stun"],
+      "speedBonus": 2,
       "combatRule": {
         "id": "aff_rule_seal",
         "name": "詞條·封穴",
-        "description": "外功命中 20% 機率點穴。",
+        "description": "外功命中 18% 機率點穴 0.5s。",
         "tags": ["stun"],
         "trigger": "onActiveSkillHit",
-        "condition": { "type": "probabilityPercent", "threshold": 20 },
-        "effect": { "type": "applyStun", "value": 0.8, "target": "attacker" },
-        "cooldownSeconds": 3.5,
+        "condition": { "type": "probabilityPercent", "threshold": 18 },
+        "effect": { "type": "applyStun", "value": 0.5, "target": "attacker" },
+        "cooldownSeconds": 4.5,
         "maxTriggersPerBattle": 0
       }
     },
@@ -118,6 +135,7 @@
       "id": "aff_chill",
       "prefix": "寒煞",
       "description": "攻擊 +4；外功命中附加 1 層內傷。",
+      "tags": ["internalInjury"],
       "atkBonus": 4,
       "combatRule": {
         "id": "aff_rule_chill",

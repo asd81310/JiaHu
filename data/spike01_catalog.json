@@ -217,7 +217,7 @@
     {
       "id": "act_finger_seal",
       "name": "一陽封脈指",
-      "description": "直取前排造成 125% 傷害，點穴定身 1.4 秒。",
+      "description": "直取前排造成 125% 傷害，點穴定身 1.0 秒。",
       "tier": "advanced",
       "tags": ["stun", "guardBreak"],
       "qiCost": 52,
@@ -227,13 +227,13 @@
       "guardDamage": 24,
       "isAoE": false,
       "effects": [
-        { "type": "applyStun", "value": 1.4, "target": "attacker" }
+        { "type": "applyStun", "value": 1.0, "target": "attacker" }
       ]
     },
     {
       "id": "act_orchid_hand",
       "name": "蘭花拂穴手",
-      "description": "點向後排要穴造成 105% 傷害，並點穴定身 1.2 秒。",
+      "description": "點向後排要穴造成 105% 傷害，並點穴定身 0.9 秒。",
       "tier": "advanced",
       "tags": ["stun"],
       "qiCost": 48,
@@ -243,7 +243,7 @@
       "guardDamage": 14,
       "isAoE": false,
       "effects": [
-        { "type": "applyStun", "value": 1.2, "target": "attacker" }
+        { "type": "applyStun", "value": 0.9, "target": "attacker" }
       ]
     },
     {
@@ -799,13 +799,13 @@
     {
       "id": "pas_stun_execute",
       "name": "點穴奪命訣",
-      "description": "攻擊處於點穴定身之敵時，追加一次 130% 攻擊力追擊。",
+      "description": "攻擊處於點穴定身之敵時，追加一次 85% 攻擊力追擊。",
       "tier": "master",
       "tags": ["stun", "combo"],
       "trigger": "onAnyHitDealt",
       "condition": { "type": "targetIsStunned", "threshold": 0 },
-      "effect": { "type": "bonusAttack", "value": 1.3, "target": "attacker" },
-      "cooldownSeconds": 1.6,
+      "effect": { "type": "bonusAttack", "value": 0.85, "target": "attacker" },
+      "cooldownSeconds": 2.4,
       "maxTriggersPerBattle": 0
     },
     {
