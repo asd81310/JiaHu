@@ -193,54 +193,42 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
             return fallback;
         }
 
+        CombatTag[] GetRoleTags(RoleTemplate role) => role switch
+        {
+            RoleTemplate.Vanguard => [CombatTag.Guard, CombatTag.GuardBreak, CombatTag.Counter, CombatTag.Shield],
+            RoleTemplate.Striker => [CombatTag.Combo, CombatTag.Burst, CombatTag.GuardBreak, CombatTag.Bleed],
+            RoleTemplate.Assassin => [CombatTag.Bleed, CombatTag.Poison, CombatTag.Combo, CombatTag.Burst],
+            _ => [CombatTag.Sustain, CombatTag.Guard, CombatTag.GuardBreak, CombatTag.Shield]
+        };
+
         string PickBasicActive(RoleTemplate role)
         {
-            string[] preferred = role switch
-            {
-                RoleTemplate.Vanguard => ["act_basic_spear", "act_basic_palm"],
-                RoleTemplate.Striker => ["act_basic_sword", "act_basic_blade"],
-                RoleTemplate.Assassin => ["act_basic_blade", "act_basic_sword"],
-                _ => ["act_basic_palm", "act_basic_spear"]
-            };
-            var valid = preferred
-                .Where(id => ctx.BattleCatalog.ActiveSkills.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
-                .ToList();
-            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
-            var anyBasic = ctx.BattleCatalog.ActiveSkills.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
-            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "act_basic_sword";
+            var preferredTags = GetRoleTags(role);
+            var basics = ctx.BattleCatalog.ActiveSkills.Where(s => s.Tier == MartialTier.Basic).ToList();
+            var matched = basics.Where(s => s.Tags.Any(preferredTags.Contains)).Select(s => s.Id).ToList();
+            if (matched.Count > 0) return matched[rng.Next(matched.Count)];
+            if (basics.Count > 0) return basics[rng.Next(basics.Count)].Id;
+            return ctx.BattleCatalog.ActiveSkills[0].Id;
         }
 
         string PickBasicInternal(RoleTemplate role)
         {
-            string[] preferred = role switch
-            {
-                RoleTemplate.Vanguard => ["int_basic_body"],
-                RoleTemplate.Support => ["int_basic_breath", "int_basic_body"],
-                _ => ["int_basic_breath"]
-            };
-            var valid = preferred
-                .Where(id => ctx.BattleCatalog.InternalArts.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
-                .ToList();
-            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
-            var anyBasic = ctx.BattleCatalog.InternalArts.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
-            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "int_basic_breath";
+            var preferredTags = GetRoleTags(role);
+            var basics = ctx.BattleCatalog.InternalArts.Where(s => s.Tier == MartialTier.Basic).ToList();
+            var matched = basics.Where(s => s.Tags.Any(preferredTags.Contains)).Select(s => s.Id).ToList();
+            if (matched.Count > 0) return matched[rng.Next(matched.Count)];
+            if (basics.Count > 0) return basics[rng.Next(basics.Count)].Id;
+            return ctx.BattleCatalog.InternalArts[0].Id;
         }
 
         string PickBasicPassive(RoleTemplate role)
         {
-            string[] preferred = role switch
-            {
-                RoleTemplate.Vanguard => ["pas_basic_focus"],
-                RoleTemplate.Striker => ["pas_basic_footwork", "pas_basic_focus"],
-                RoleTemplate.Assassin => ["pas_basic_footwork"],
-                _ => ["pas_basic_focus"]
-            };
-            var valid = preferred
-                .Where(id => ctx.BattleCatalog.PassiveRules.Any(s => s.Id == id && s.Tier == MartialTier.Basic))
-                .ToList();
-            if (valid.Count > 0) return valid[rng.Next(valid.Count)];
-            var anyBasic = ctx.BattleCatalog.PassiveRules.Where(s => s.Tier == MartialTier.Basic).Select(s => s.Id).ToList();
-            return anyBasic.Count > 0 ? anyBasic[rng.Next(anyBasic.Count)] : "pas_basic_footwork";
+            var preferredTags = GetRoleTags(role);
+            var basics = ctx.BattleCatalog.PassiveRules.Where(s => s.Tier == MartialTier.Basic).ToList();
+            var matched = basics.Where(s => s.Tags.Any(preferredTags.Contains)).Select(s => s.Id).ToList();
+            if (matched.Count > 0) return matched[rng.Next(matched.Count)];
+            if (basics.Count > 0) return basics[rng.Next(basics.Count)].Id;
+            return ctx.BattleCatalog.PassiveRules[0].Id;
         }
 
         string PickTitle(RoleTemplate role)
@@ -349,9 +337,15 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
             for (var i = 0; i < picked.Count; i++)
             {
                 var src = picked[i];
-                var actId = string.IsNullOrWhiteSpace(src.Loadout.ActiveSkillId) ? "act_basic_sword" : src.Loadout.ActiveSkillId;
-                var intId = string.IsNullOrWhiteSpace(src.Loadout.InternalArtId) ? "int_basic_breath" : src.Loadout.InternalArtId;
-                var pasId = string.IsNullOrWhiteSpace(src.Loadout.PassiveRuleId) ? "pas_basic_footwork" : src.Loadout.PassiveRuleId;
+                var defaultActive = ctx.BattleCatalog.ActiveSkills.FirstOrDefault(s => s.Tier == MartialTier.Basic)?.Id
+                                    ?? ctx.BattleCatalog.ActiveSkills[0].Id;
+                var defaultInternal = ctx.BattleCatalog.InternalArts.FirstOrDefault(s => s.Tier == MartialTier.Basic)?.Id
+                                      ?? ctx.BattleCatalog.InternalArts[0].Id;
+                var defaultPassive = ctx.BattleCatalog.PassiveRules.FirstOrDefault(s => s.Tier == MartialTier.Basic)?.Id
+                                     ?? ctx.BattleCatalog.PassiveRules[0].Id;
+                var actId = string.IsNullOrWhiteSpace(src.Loadout.ActiveSkillId) ? defaultActive : src.Loadout.ActiveSkillId;
+                var intId = string.IsNullOrWhiteSpace(src.Loadout.InternalArtId) ? defaultInternal : src.Loadout.InternalArtId;
+                var pasId = string.IsNullOrWhiteSpace(src.Loadout.PassiveRuleId) ? defaultPassive : src.Loadout.PassiveRuleId;
 
                 var clone = new DiscipleState
                 {

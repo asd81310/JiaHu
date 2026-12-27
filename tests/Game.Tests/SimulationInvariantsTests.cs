@@ -127,8 +127,8 @@ public class SimulationInvariantsTests(ITestOutputHelper output)
         }
 
         BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.TenThousandSwords)
-            .Should().Be("氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻）");
+            .Should().Be("氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻，隨境界成長）");
         BattleSimulation.GetCommanderSkillEffectSummary(CommanderSkillType.MountainBell)
-            .Should().Be("氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性");
+            .Should().Be("氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性（隨境界成長）");
     }
 }

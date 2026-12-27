@@ -10,7 +10,6 @@ public sealed class BattleSimulation
     private const double SuddenDeathStepBonus = 0.15;
     private const double GuardBreakDurationSeconds = 4.0;
     private const double GuardBreakVulnerabilityMult = 1.35;
-    private const double BleedDamagePerStack = 14.0;
     private const double StanceChangeCooldownSeconds = 5.0;
     private const double MaxMomentum = 100.0;
 
@@ -114,7 +113,9 @@ public sealed class BattleSimulation
 
         var events = emittedEvents ?? [];
         var skillName = skillType == CommanderSkillType.TenThousandSwords ? "萬劍歸宗" : "護山金鐘";
-        var sourceId = skillType == CommanderSkillType.TenThousandSwords ? "cmd_swords" : "cmd_bell";
+        var sourceId = skillType == CommanderSkillType.TenThousandSwords
+            ? BattleCombatFormulas.CommanderSwordsSourceId
+            : BattleCombatFormulas.CommanderBellSourceId;
         events.Add(new CommanderSkillEvent(_elapsedSeconds, team, skillType, skillName));
         GetOrCreateSkillStat(team, sourceId, skillName, "掌門").TriggerCount++;
 
@@ -123,16 +124,17 @@ public sealed class BattleSimulation
 
         if (skillType == CommanderSkillType.TenThousandSwords)
         {
+            var (cmdDmg, cmdGuardDmg) = BattleCombatFormulas.ComputeCommanderSwordsEffect(allies, _catalog.CombatScaling);
             foreach (var enemy in enemies.Where(u => u.IsAlive).ToList())
             {
                 ApplyDirectDamage(
                     attacker: null,
                     target: enemy,
-                    rawDamage: 120.0,
+                    rawDamage: cmdDmg,
                     isTrueDamage: false,
                     isAoE: true,
                     isCounter: false,
-                    guardDamage: 40.0,
+                    guardDamage: cmdGuardDmg,
                     sourceTeam: team,
                     sourceId: sourceId,
                     sourceName: skillName,
@@ -145,15 +147,29 @@ public sealed class BattleSimulation
         }
         else
         {
+            var (cmdHeal, cmdGuardRestore) = BattleCombatFormulas.ComputeCommanderBellEffect(allies, _catalog.CombatScaling);
             foreach (var ally in allies.Where(u => u.IsAlive).ToList())
             {
-                ApplyHeal(null, ally, 180.0, sourceId, skillName, "掌門", events);
-                RestoreGuard(ally, 60.0);
+                ApplyHeal(null, ally, cmdHeal, sourceId, skillName, "掌門", events, alreadyScaled: true);
+                RestoreGuard(ally, cmdGuardRestore);
             }
         }
 
         CheckBattleEnd(events);
         return true;
+    }
+
+    public string GetCommanderSkillPreview(TeamSide team, CommanderSkillType skillType)
+    {
+        var allies = GetTeamUnits(team);
+        if (skillType == CommanderSkillType.TenThousandSwords)
+        {
+            var (dmg, guardDmg) = BattleCombatFormulas.ComputeCommanderSwordsEffect(allies, _catalog.CombatScaling);
+            return $"氣勢 100% 施展：全體敵方 {dmg:0} 傷害與 {guardDmg:0} 削韌（群攻，隨境界成長）";
+        }
+
+        var (heal, guardRestore) = BattleCombatFormulas.ComputeCommanderBellEffect(allies, _catalog.CombatScaling);
+        return $"氣勢 100% 施展：全體我方回復 {heal:0} 氣血與 {guardRestore:0} 韌性（隨境界成長）";
     }
 
     public IReadOnlyList<BattleEvent> StepTick()
@@ -213,8 +229,9 @@ public sealed class BattleSimulation
                     var applier = unit.LastBleedApplier;
                     var applierTeam = applier?.Team ?? GetOpponentSide(unit.Team);
                     var formationBonus = GetFormation(applierTeam).BleedDamageBonus;
-                    var bleedDmg = unit.BleedStacks * BleedDamagePerStack * (1.0 + formationBonus) * GetSuddenDeathMultiplier();
-                    GetOrCreateSkillStat(applierTeam, "dot_bleed", "流血", "流血").TriggerCount++;
+                    var bleedDmg = BattleCombatFormulas.ComputeBleedTickDamage(
+                        unit.BleedStacks, applier, formationBonus, _catalog.CombatScaling);
+                    GetOrCreateSkillStat(applierTeam, BattleCombatFormulas.DotBleedSourceId, "流血", "流血").TriggerCount++;
                     ApplyDirectDamage(
                         attacker: applier,
                         target: unit,
@@ -224,7 +241,7 @@ public sealed class BattleSimulation
                         isCounter: false,
                         guardDamage: 0.0,
                         sourceTeam: applierTeam,
-                        sourceId: "dot_bleed",
+                        sourceId: BattleCombatFormulas.DotBleedSourceId,
                         sourceName: "流血",
                         sourceCategory: "流血",
                         tagLabel: "流血",
@@ -240,8 +257,9 @@ public sealed class BattleSimulation
                     var applier = unit.LastPoisonApplier;
                     var applierTeam = applier?.Team ?? GetOpponentSide(unit.Team);
                     var formBonus = GetFormation(applierTeam).PoisonDamageBonus;
-                    var poisonDmg = unit.PoisonStacks * 11.0 * (1.0 + formBonus) * GetSuddenDeathMultiplier();
-                    GetOrCreateSkillStat(applierTeam, "dot_poison", "毒煞", "毒煞").TriggerCount++;
+                    var poisonDmg = BattleCombatFormulas.ComputePoisonTickDamage(
+                        unit.PoisonStacks, applier, formBonus, _catalog.CombatScaling);
+                    GetOrCreateSkillStat(applierTeam, BattleCombatFormulas.DotPoisonSourceId, "毒煞", "毒煞").TriggerCount++;
                     ApplyDirectDamage(
                         attacker: applier,
                         target: unit,
@@ -251,7 +269,7 @@ public sealed class BattleSimulation
                         isCounter: false,
                         guardDamage: 0.0,
                         sourceTeam: applierTeam,
-                        sourceId: "dot_poison",
+                        sourceId: BattleCombatFormulas.DotPoisonSourceId,
                         sourceName: "毒煞",
                         sourceCategory: "毒煞",
                         tagLabel: "毒煞",
@@ -357,6 +375,7 @@ public sealed class BattleSimulation
                 EquippedInternal = s.InternalArt,
                 EquippedPassive = s.PassiveRule,
                 ActiveSkillPowerMult = Math.Max(0.5, s.ActiveSkillPowerMult),
+                PowerScale = Math.Max(1.0, s.PowerScale),
                 ExtraPassiveRules = s.ExtraPassiveRules is null ? [] : [.. s.ExtraPassiveRules],
                 Tactic = s.Tactic
             });
@@ -446,18 +465,18 @@ public sealed class BattleSimulation
                 var applier = actor.LastInternalInjuryApplier;
                 var applierTeam = applier?.Team ?? GetOpponentSide(actor.Team);
                 actor.InternalInjuryStacks = Math.Max(0, stacks - 1);
-                GetOrCreateSkillStat(applierTeam, "dot_internal", "內傷反噬", "內傷").TriggerCount++;
-                events.Add(new SynergyEvent(_elapsedSeconds, actor.RuntimeId, actor.Name, actor.RuntimeId, "dot_internal", "內傷反噬", $"內傷反噬 x{stacks}!"));
+                GetOrCreateSkillStat(applierTeam, BattleCombatFormulas.DotInternalSourceId, "內傷反噬", "內傷").TriggerCount++;
+                events.Add(new SynergyEvent(_elapsedSeconds, actor.RuntimeId, actor.Name, actor.RuntimeId, BattleCombatFormulas.DotInternalSourceId, "內傷反噬", $"內傷反噬 x{stacks}!"));
                 ApplyDirectDamage(
                     attacker: applier,
                     target: actor,
-                    rawDamage: stacks * 28.0 * GetSuddenDeathMultiplier(),
+                    rawDamage: BattleCombatFormulas.ComputeInternalInjuryBacklash(stacks, applier, _catalog.CombatScaling),
                     isTrueDamage: true,
                     isAoE: false,
                     isCounter: false,
                     guardDamage: 0.0,
                     sourceTeam: applierTeam,
-                    sourceId: "dot_internal",
+                    sourceId: BattleCombatFormulas.DotInternalSourceId,
                     sourceName: "內傷反噬",
                     sourceCategory: "內傷",
                     tagLabel: "內傷",
@@ -664,7 +683,7 @@ public sealed class BattleSimulation
                     var stacks = contextualTarget.PoisonStacks;
                     contextualTarget.PoisonStacks = 0;
                     var pBonus = GetFormation(owner.Team).PoisonDamageBonus;
-                    var burstDamage = stacks * rule.Effect.Value * (1.0 + pBonus);
+                    var burstDamage = BattleCombatFormulas.ComputeDetonateDamage(stacks, rule.Effect.Value, owner, pBonus, _catalog.CombatScaling);
                     events.Add(new SynergyEvent(_elapsedSeconds, owner.RuntimeId, owner.Name, contextualTarget.RuntimeId, rule.Id, rule.Name, $"萬毒引爆 x{stacks}!"));
                     ApplyDirectDamage(
                         attacker: owner,
@@ -691,7 +710,7 @@ public sealed class BattleSimulation
                     var stacks = contextualTarget.BleedStacks;
                     contextualTarget.BleedStacks = 0;
                     var bleedBonus = GetFormation(owner.Team).BleedDamageBonus;
-                    var burstDamage = stacks * rule.Effect.Value * (1.0 + bleedBonus);
+                    var burstDamage = BattleCombatFormulas.ComputeDetonateDamage(stacks, rule.Effect.Value, owner, bleedBonus, _catalog.CombatScaling);
 
                     events.Add(new SynergyEvent(_elapsedSeconds, owner.RuntimeId, owner.Name, contextualTarget.RuntimeId, rule.Id, rule.Name, $"血煞引爆 x{stacks}!"));
                     ApplyDirectDamage(
@@ -815,7 +834,7 @@ public sealed class BattleSimulation
     private void GrantShield(BattleUnit target, double amount)
     {
         if (!target.IsAlive || amount <= 0.0) return;
-        var scaled = amount * (1.0 + GetFormation(target.Team).ShieldBonus);
+        var scaled = BattleCombatFormulas.ComputeScaledShield(target, amount, GetFormation(target.Team).ShieldBonus, _catalog.CombatScaling);
         target.Shield = Math.Min(target.MaxHp * 0.65, target.Shield + scaled);
     }
 
@@ -888,15 +907,7 @@ public sealed class BattleSimulation
             damage *= 0.88;
         }
 
-        var finalDamage = Math.Max(1.0, Math.Round(damage, 2));
-
-        // Shield absorbs non-true damage before HP
-        if (!isTrueDamage && target.Shield > 0.0)
-        {
-            var absorbed = Math.Min(target.Shield, finalDamage);
-            target.Shield -= absorbed;
-            finalDamage = Math.Max(0.0, Math.Round(finalDamage - absorbed, 2));
-        }
+        var effectiveDamage = Math.Max(1.0, Math.Round(damage, 2));
 
         // Check same-column frontline intercept for backline allies
         BattleUnit? interceptor = null;
@@ -914,37 +925,23 @@ public sealed class BattleSimulation
             }
         }
 
+        // Credit effective damage before shield absorption so blocked hits stay accounted for
         var skillStat = GetOrCreateSkillStat(sourceTeam, sourceId, sourceName, sourceCategory);
-        if (attacker is not null) attacker.DamageDealt += finalDamage;
-        skillStat.TotalDamage += finalDamage;
+        if (attacker is not null) attacker.DamageDealt += effectiveDamage;
+        skillStat.TotalDamage += effectiveDamage;
 
         if (interceptor is not null && interceptRule is not null)
         {
             var interceptRatio = Math.Clamp(interceptRule.Effect.Value, 0.1, 0.9);
-            var interceptedAmt = Math.Round(finalDamage * interceptRatio, 2);
-            var remainingAmt = Math.Round(finalDamage - interceptedAmt, 2);
+            var interceptedAmt = Math.Round(effectiveDamage * interceptRatio, 2);
+            var remainingAmt = Math.Round(effectiveDamage - interceptedAmt, 2);
 
-            interceptor.Hp = Math.Max(0.0, interceptor.Hp - interceptedAmt);
-            interceptor.DamageTaken += interceptedAmt;
-            interceptor.InterceptedDamage += interceptedAmt;
+            ApplyUnitDamage(interceptor, interceptedAmt, isTrueDamage, attacker, sourceId, sourceName, sourceCategory, "援護", isIntercept: true, events);
             AddMomentum(interceptor.Team, 4.0);
 
-            target.Hp = Math.Max(0.0, target.Hp - remainingAmt);
-            target.DamageTaken += remainingAmt;
-
-            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, interceptor.RuntimeId, interceptedAmt, isTrueDamage, sourceId, sourceName, sourceCategory, "援護"));
             if (remainingAmt > 0)
             {
-                events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, target.RuntimeId, remainingAmt, isTrueDamage, sourceId, sourceName, sourceCategory, tagLabel));
-            }
-
-            if (!interceptor.IsAlive)
-            {
-                events.Add(new UnitDefeatedEvent(_elapsedSeconds, interceptor.RuntimeId, interceptor.Name, interceptor.Team, attacker?.RuntimeId));
-            }
-            if (!target.IsAlive)
-            {
-                events.Add(new UnitDefeatedEvent(_elapsedSeconds, target.RuntimeId, target.Name, target.Team, attacker?.RuntimeId));
+                ApplyUnitDamage(target, remainingAmt, isTrueDamage, attacker, sourceId, sourceName, sourceCategory, tagLabel, isIntercept: false, events);
             }
 
             // Trigger intercept counterattack
@@ -977,47 +974,24 @@ public sealed class BattleSimulation
         else if (interceptor is not null && interceptor.Role == RoleTemplate.Vanguard && !isAoE)
         {
             const double InnateVanguardCoverRatio = 0.35;
-            var interceptedAmt = Math.Round(finalDamage * InnateVanguardCoverRatio, 2);
-            var remainingAmt = Math.Round(finalDamage - interceptedAmt, 2);
+            var interceptedAmt = Math.Round(effectiveDamage * InnateVanguardCoverRatio, 2);
+            var remainingAmt = Math.Round(effectiveDamage - interceptedAmt, 2);
 
-            interceptor.Hp = Math.Max(0.0, interceptor.Hp - interceptedAmt);
-            interceptor.DamageTaken += interceptedAmt;
-            interceptor.InterceptedDamage += interceptedAmt;
+            ApplyUnitDamage(interceptor, interceptedAmt, isTrueDamage, attacker, sourceId, sourceName, sourceCategory, "援護", isIntercept: true, events);
             AddMomentum(interceptor.Team, 2.0);
-
-            target.Hp = Math.Max(0.0, target.Hp - remainingAmt);
-            target.DamageTaken += remainingAmt;
-
             GetOrCreateSkillStat(interceptor.Team, "innate_vanguard_cover", "前排擋護", "援護").TriggerCount++;
 
-            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, interceptor.RuntimeId, interceptedAmt, isTrueDamage, sourceId, sourceName, sourceCategory, "援護"));
             if (remainingAmt > 0)
             {
-                events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, target.RuntimeId, remainingAmt, isTrueDamage, sourceId, sourceName, sourceCategory, tagLabel));
-            }
-
-            if (!interceptor.IsAlive)
-            {
-                events.Add(new UnitDefeatedEvent(_elapsedSeconds, interceptor.RuntimeId, interceptor.Name, interceptor.Team, attacker?.RuntimeId));
-            }
-            if (!target.IsAlive)
-            {
-                events.Add(new UnitDefeatedEvent(_elapsedSeconds, target.RuntimeId, target.Name, target.Team, attacker?.RuntimeId));
+                ApplyUnitDamage(target, remainingAmt, isTrueDamage, attacker, sourceId, sourceName, sourceCategory, tagLabel, isIntercept: false, events);
             }
         }
         else
         {
-            target.Hp = Math.Max(0.0, target.Hp - finalDamage);
-            target.DamageTaken += finalDamage;
+            ApplyUnitDamage(target, effectiveDamage, isTrueDamage, attacker, sourceId, sourceName, sourceCategory, tagLabel, isIntercept: false, events);
             AddMomentum(target.Team, 4.0);
 
-            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, target.RuntimeId, finalDamage, isTrueDamage, sourceId, sourceName, sourceCategory, tagLabel));
-
-            if (!target.IsAlive)
-            {
-                events.Add(new UnitDefeatedEvent(_elapsedSeconds, target.RuntimeId, target.Name, target.Team, attacker?.RuntimeId));
-            }
-            else if (attacker is not null && !isCounter)
+            if (target.IsAlive && attacker is not null && !isCounter)
             {
                 EvaluateRules(target, TriggerType.OnTakingDamage, attacker, triggerDepth + 1, events);
             }
@@ -1045,6 +1019,53 @@ public sealed class BattleSimulation
         }
     }
 
+    private void ApplyUnitDamage(
+        BattleUnit receiver,
+        double incomingDamage,
+        bool isTrueDamage,
+        BattleUnit? attacker,
+        string sourceId,
+        string sourceName,
+        string sourceCategory,
+        string tagLabel,
+        bool isIntercept,
+        List<BattleEvent> events)
+    {
+        if (incomingDamage <= 0.0) return;
+
+        receiver.DamageTaken += incomingDamage;
+        if (isIntercept)
+        {
+            receiver.InterceptedDamage += incomingDamage;
+        }
+
+        double absorbed = 0.0;
+        var hpDamage = incomingDamage;
+        if (!isTrueDamage && receiver.Shield > 0.0)
+        {
+            absorbed = Math.Min(receiver.Shield, incomingDamage);
+            receiver.Shield -= absorbed;
+            receiver.ShieldAbsorbed += absorbed;
+            hpDamage = Math.Max(0.0, Math.Round(incomingDamage - absorbed, 2));
+        }
+
+        receiver.Hp = Math.Max(0.0, receiver.Hp - hpDamage);
+
+        if (hpDamage > 0.0)
+        {
+            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, receiver.RuntimeId, hpDamage, isTrueDamage, sourceId, sourceName, sourceCategory, tagLabel));
+        }
+        else if (absorbed > 0.0)
+        {
+            events.Add(new DamageEvent(_elapsedSeconds, attacker?.RuntimeId, receiver.RuntimeId, absorbed, isTrueDamage, sourceId, sourceName, sourceCategory, "護盾吸收"));
+        }
+
+        if (!receiver.IsAlive)
+        {
+            events.Add(new UnitDefeatedEvent(_elapsedSeconds, receiver.RuntimeId, receiver.Name, receiver.Team, attacker?.RuntimeId));
+        }
+    }
+
     private void ApplyHeal(
         BattleUnit? source,
         BattleUnit target,
@@ -1052,11 +1073,15 @@ public sealed class BattleSimulation
         string sourceId,
         string sourceName,
         string sourceCategory,
-        List<BattleEvent> events)
+        List<BattleEvent> events,
+        bool alreadyScaled = false)
     {
         if (!target.IsAlive || amount <= 0.0) return;
 
-        var actual = Math.Round(Math.Min(target.MaxHp - target.Hp, amount), 2);
+        var scaledAmount = alreadyScaled
+            ? amount
+            : BattleCombatFormulas.ComputeScaledHeal(source, target, amount, _catalog.CombatScaling);
+        var actual = Math.Round(Math.Min(target.MaxHp - target.Hp, scaledAmount), 2);
         if (actual <= 0.0) return;
 
         target.Hp += actual;
@@ -1120,7 +1145,8 @@ public sealed class BattleSimulation
                 Math.Round(u.InterceptedDamage, 1),
                 Math.Round(u.HealingDone, 1),
                 u.GuardBreaksCaused,
-                u.SynergyTriggers))
+                u.SynergyTriggers,
+                Math.Round(u.ShieldAbsorbed, 1)))
             .ToList();
 
         var totalDamageByTeam = new Dictionary<TeamSide, double>
@@ -1203,8 +1229,8 @@ public sealed class BattleSimulation
 
     public static string GetCommanderSkillEffectSummary(CommanderSkillType skillType) => skillType switch
     {
-        CommanderSkillType.TenThousandSwords => "氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻）",
-        CommanderSkillType.MountainBell => "氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性",
+        CommanderSkillType.TenThousandSwords => "氣勢 100% 施展：全體敵方 120 傷害與 40 削韌（群攻，隨境界成長）",
+        CommanderSkillType.MountainBell => "氣勢 100% 施展：全體我方回復 180 氣血與 60 韌性（隨境界成長）",
         _ => string.Empty
     };
 

@@ -20,6 +20,12 @@ public static class BattleInsightAnalyzer
 {
     public const string GuardInterceptPassiveId = "pas_guard_counter";
 
+    private static bool HasGuardInterceptPassive(GameCatalog catalog, SlotAssignment slot) =>
+        !string.IsNullOrEmpty(slot.PassiveRuleId)
+        && TryGetPassive(catalog, slot.PassiveRuleId, out var pas)
+        && pas.Trigger == TriggerType.OnAllyBacklineAttacked
+        && pas.Effect.Type == EffectType.InterceptAndCounter;
+
     public static string RecommendBestFormationId(
         GameCatalog catalog,
         IReadOnlyList<SlotAssignment> playerSlots)
@@ -43,12 +49,9 @@ public static class BattleInsightAnalyzer
                 ? 0
                 : slotTagSets.Count(tags => tags.Any(t => fTags.Contains(t)));
 
-            var tieRank = f.Id switch
-            {
-                "frm_spearhead" => 0,
-                "frm_tortoise" => 1,
-                _ => 2 + i
-            };
+            var tieRank = fTags.Contains(CombatTag.GuardBreak) ? 0
+                : fTags.Contains(CombatTag.Guard) ? 1
+                : 2 + i;
 
             if (score > bestScore || (score == bestScore && tieRank < bestTieRank))
             {
@@ -108,7 +111,7 @@ public static class BattleInsightAnalyzer
         var frontVanguardByCol = new Dictionary<int, List<SlotAssignment>>();
         foreach (var front in playerSlots.Where(s => s.Row == 0))
         {
-            if (front.PassiveRuleId == GuardInterceptPassiveId)
+            if (HasGuardInterceptPassive(catalog, front))
             {
                 if (!frontGuardByCol.TryGetValue(front.Col, out var list))
                 {
@@ -243,12 +246,12 @@ public static class BattleInsightAnalyzer
         if (!string.IsNullOrEmpty(slot.PassiveRuleId) && TryGetPassive(catalog, slot.PassiveRuleId, out var pas))
         {
             // 1. Guard intercept placement
-            if (slot.PassiveRuleId == GuardInterceptPassiveId)
+            if (HasGuardInterceptPassive(catalog, slot))
             {
                 var hasBacklineAlly = allPlayerSlots.Any(a => a.Row == 1 && a.Col == slot.Col && !ReferenceEquals(a, slot));
                 if (slot.Row == 1 || !hasBacklineAlly)
                 {
-                    warnings.Add("金剛護體訣無法觸發（需置於前排且同列有後排隊友）");
+                    warnings.Add($"{pas.Name}無法觸發（需置於前排且同列有後排隊友）");
                 }
             }
 
@@ -256,7 +259,7 @@ public static class BattleInsightAnalyzer
             if (slot.Row == 1 && pas.Trigger == TriggerType.OnTakingDamage)
             {
                 var hasFrontGuard = allPlayerSlots.Any(a =>
-                    a.Row == 0 && a.Col == slot.Col && a.PassiveRuleId == GuardInterceptPassiveId);
+                    a.Row == 0 && a.Col == slot.Col && HasGuardInterceptPassive(catalog, a));
                 if (hasFrontGuard)
                 {
                     warnings.Add("受前排援護難以受擊觸發，建議換裝輸出心法或移至無援護列");

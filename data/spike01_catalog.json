@@ -1,5 +1,19 @@
 {
   "schemaVersion": 1,
+  "combatScaling": {
+    "bleedBasePerStack": 15.5,
+    "poisonBasePerStack": 7.5,
+    "internalInjuryBasePerStack": 18.0,
+    "commanderSwordsBaseDamage": 120.0,
+    "commanderSwordsBaseGuardDamage": 40.0,
+    "commanderBellBaseHeal": 180.0,
+    "commanderBellBaseGuardRestore": 60.0,
+    "referenceAtk": 68.0,
+    "referenceMaxHp": 650.0,
+    "dotAtkScalingWeight": 0.75,
+    "healShieldHpScalingWeight": 0.75,
+    "commanderPowerScalingWeight": 1.0
+  },
   "activeSkills": [
     {
       "id": "act_basic_sword",
@@ -96,27 +110,27 @@
     {
       "id": "act_shatter_palm",
       "name": "震嶽碎骨掌",
-      "description": "專破護體真氣，造成 125% 傷害並造成高額 48 點削韌。",
+      "description": "專破護體真氣，造成 142% 傷害並造成高額 60 點削韌。",
       "tier": "advanced",
       "tags": ["guardBreak"],
       "qiCost": 50,
       "cooldownSeconds": 3.2,
       "targetRule": "frontlineFirst",
-      "damageMultiplier": 1.25,
-      "guardDamage": 48,
+      "damageMultiplier": 1.42,
+      "guardDamage": 60,
       "isAoE": false,
       "effects": []
     },
     {
       "id": "act_rapid_sword",
       "name": "疾風連環劍",
-      "description": "直取氣血最低之敵，造成 145% 傷害；對破韌目標額外追傷 35%。",
+      "description": "直取氣血最低之敵，造成 156% 傷害；對破韌目標額外追傷 35%。",
       "tier": "advanced",
       "tags": ["combo", "burst"],
       "qiCost": 55,
       "cooldownSeconds": 2.8,
       "targetRule": "lowestHp",
-      "damageMultiplier": 1.45,
+      "damageMultiplier": 1.56,
       "guardDamage": 16,
       "bonusDamageWhenGuardBroken": 0.35,
       "isAoE": false,
@@ -141,13 +155,13 @@
     {
       "id": "act_cloud_pierce",
       "name": "穿雲破陣槍",
-      "description": "貫穿敵方整排，造成 105% 傷害並造成 32 點範圍削韌。",
+      "description": "貫穿敵方整排，造成 122% 傷害並造成 32 點範圍削韌。",
       "tier": "master",
       "tags": ["guardBreak", "burst"],
       "qiCost": 60,
       "cooldownSeconds": 3.8,
       "targetRule": "enemyRow",
-      "damageMultiplier": 1.05,
+      "damageMultiplier": 1.22,
       "guardDamage": 32,
       "isAoE": true,
       "effects": []
@@ -171,7 +185,7 @@
     {
       "id": "act_toxic_palm",
       "name": "五毒腐心掌",
-      "description": "重掌拍擊前排造成 120% 傷害，附加 3 層毒煞。",
+      "description": "重掌拍擊前排造成 120% 傷害，附加 2 層毒煞。",
       "tier": "advanced",
       "tags": ["poison", "burst"],
       "qiCost": 52,
@@ -181,13 +195,13 @@
       "guardDamage": 16,
       "isAoE": false,
       "effects": [
-        { "type": "applyPoison", "value": 3, "target": "attacker" }
+        { "type": "applyPoison", "value": 2, "target": "attacker" }
       ]
     },
     {
       "id": "act_plague_rain",
       "name": "暴雨梨花毒針",
-      "description": "橫掃敵方整排造成 90% 傷害，全排各附加 2 層毒煞。",
+      "description": "橫掃敵方整排造成 90% 傷害，全排各附加 1 層毒煞。",
       "tier": "master",
       "tags": ["poison"],
       "qiCost": 58,
@@ -197,7 +211,7 @@
       "guardDamage": 12,
       "isAoE": true,
       "effects": [
-        { "type": "applyPoison", "value": 2, "target": "attacker" }
+        { "type": "applyPoison", "value": 1, "target": "attacker" }
       ]
     },
     {
@@ -332,7 +346,7 @@
     {
       "id": "act_heaven_shield",
       "name": "北冥玄罡盾",
-      "description": "橫掃敵方前排造成 82% 傷害，全隊獲得 75 點護盾。",
+      "description": "橫掃敵方前排造成 82% 傷害，全隊獲得 45 點護盾。",
       "tier": "master",
       "tags": ["shield", "sustain"],
       "qiCost": 60,
@@ -342,7 +356,7 @@
       "guardDamage": 12,
       "isAoE": true,
       "effects": [
-        { "type": "grantShield", "value": 75, "target": "allAllies" }
+        { "type": "grantShield", "value": 45, "target": "allAllies" }
       ]
     }
   ],
@@ -466,9 +480,9 @@
       "description": "身法靈動；提升攻擊與速度，破韌時立刻回復 25 點真氣。",
       "tier": "advanced",
       "tags": ["guardBreak", "combo"],
-      "hpBonus": 20,
-      "atkBonus": 8,
-      "defBonus": 0,
+      "hpBonus": 80,
+      "atkBonus": 14,
+      "defBonus": 6,
       "speedBonus": 12,
       "qiPerSecond": 10.0,
       "rules": [
@@ -600,11 +614,11 @@
         {
           "id": "int_diamond_r1",
           "name": "金剛·護罡",
-          "description": "每秒獲得 16 點護盾。",
+          "description": "每秒獲得 11 點護盾。",
           "tags": ["shield"],
           "trigger": "onTickSecond",
           "condition": { "type": "none", "threshold": 0 },
-          "effect": { "type": "grantShield", "value": 16, "target": "self" },
+          "effect": { "type": "grantShield", "value": 11, "target": "self" },
           "cooldownSeconds": 0.0,
           "maxTriggersPerBattle": 0
         }
@@ -650,11 +664,11 @@
         {
           "id": "int_beiming_r1",
           "name": "北冥·聚氣盾",
-          "description": "每秒獲得 12 點護盾。",
+          "description": "每秒獲得 8 點護盾。",
           "tags": ["shield"],
           "trigger": "onTickSecond",
           "condition": { "type": "none", "threshold": 0 },
-          "effect": { "type": "grantShield", "value": 12, "target": "self" },
+          "effect": { "type": "grantShield", "value": 8, "target": "self" },
           "cooldownSeconds": 0.0,
           "maxTriggersPerBattle": 0
         }
@@ -701,12 +715,12 @@
     {
       "id": "pas_combo_chase",
       "name": "追星逐月訣",
-      "description": "擊破敵方韌性時，立刻追加一次 135% 攻擊力的追擊。",
+      "description": "擊破敵方韌性時，立刻追加一次 165% 攻擊力的追擊。",
       "tier": "advanced",
       "tags": ["guardBreak", "combo"],
       "trigger": "onTargetGuardBroken",
       "condition": { "type": "none", "threshold": 0 },
-      "effect": { "type": "bonusAttack", "value": 1.35, "target": "attacker" },
+      "effect": { "type": "bonusAttack", "value": 1.65, "target": "attacker" },
       "cooldownSeconds": 1.4,
       "maxTriggersPerBattle": 0
     },
@@ -749,24 +763,24 @@
     {
       "id": "pas_breaker_frenzy",
       "name": "破勢連擊訣",
-      "description": "外功命中已破韌目標時，追加一次 110% 攻擊力的連擊。",
+      "description": "外功命中已破韌目標時，追加一次 135% 攻擊力的連擊。",
       "tier": "advanced",
       "tags": ["combo", "burst"],
       "trigger": "onActiveSkillHit",
       "condition": { "type": "targetIsGuardBroken", "threshold": 0 },
-      "effect": { "type": "bonusAttack", "value": 1.1, "target": "attacker" },
+      "effect": { "type": "bonusAttack", "value": 1.35, "target": "attacker" },
       "cooldownSeconds": 1.8,
       "maxTriggersPerBattle": 0
     },
     {
       "id": "pas_venom_burst",
       "name": "萬毒蝕骨訣",
-      "description": "目標毒煞達 4 層時引爆全部毒層，每層造成 46 點真實傷害。",
+      "description": "目標毒煞達 4 層時引爆全部毒層，每層造成 32 點真實傷害。",
       "tier": "master",
       "tags": ["poison", "detonate"],
       "trigger": "onActiveSkillHit",
       "condition": { "type": "targetPoisonAtLeast", "threshold": 4 },
-      "effect": { "type": "detonatePoison", "value": 46, "target": "attacker" },
+      "effect": { "type": "detonatePoison", "value": 32, "target": "attacker" },
       "cooldownSeconds": 2.0,
       "maxTriggersPerBattle": 0
     },
@@ -895,11 +909,11 @@
     {
       "id": "frm_spearhead",
       "name": "鋒矢破陣",
-      "description": "前排削韌效果 +35%；後排所有傷害 +18%。",
+      "description": "前排削韌效果 +35%；後排所有傷害 +22%。",
       "tags": ["guardBreak", "combo"],
       "frontRowDamageReduction": 0.0,
       "frontRowGuardDamageBonus": 0.35,
-      "backRowDamageBonus": 0.18,
+      "backRowDamageBonus": 0.22,
       "bleedDamageBonus": 0.0,
       "counterDamageBonus": 0.0,
       "onDetonateTeamQiGain": 0
@@ -919,10 +933,10 @@
     {
       "id": "frm_venom_mist",
       "name": "五毒迷霧陣",
-      "description": "毒煞持續與引爆傷害 +35%；後排傷害 +10%。",
+      "description": "毒煞持續與引爆傷害 +20%；後排傷害 +10%。",
       "tags": ["poison", "detonate"],
       "backRowDamageBonus": 0.1,
-      "poisonDamageBonus": 0.35
+      "poisonDamageBonus": 0.2
     },
     {
       "id": "frm_seal_array",
@@ -935,10 +949,10 @@
     {
       "id": "frm_diamond_lotus",
       "name": "金剛蓮華陣",
-      "description": "全隊護盾效果 +40%；前排承受傷害 -12%。",
+      "description": "全隊護盾效果 +25%；前排承受傷害 -12%。",
       "tags": ["shield", "guard"],
       "frontRowDamageReduction": 0.12,
-      "shieldBonus": 0.4
+      "shieldBonus": 0.25
     }
   ],
   "disciples": [

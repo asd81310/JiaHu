@@ -18,7 +18,8 @@ public sealed record CustomBattleUnitSpec(
     PassiveRuleDef PassiveRule,
     double ActiveSkillPowerMult = 1.0,
     IReadOnlyList<PassiveRuleDef>? ExtraPassiveRules = null,
-    TacticCondition Tactic = TacticCondition.Default);
+    TacticCondition Tactic = TacticCondition.Default,
+    double PowerScale = 1.0);
 
 public sealed class BattleSetup
 {
@@ -44,7 +45,8 @@ public sealed record UnitStatsReport(
     double InterceptedDamage,
     double HealingDone,
     int GuardBreaksCaused,
-    int SynergyTriggers);
+    int SynergyTriggers,
+    double ShieldAbsorbed = 0.0);
 
 public sealed record SkillContributionReport(
     string SourceId,

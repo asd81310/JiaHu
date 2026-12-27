@@ -60,9 +60,26 @@ public sealed class StageDef
     public TeamPresetDef EnemyTeam { get; init; } = new();
 }
 
+public sealed class CombatScalingDef
+{
+    public double BleedBasePerStack { get; init; } = 14.0;
+    public double PoisonBasePerStack { get; init; } = 11.0;
+    public double InternalInjuryBasePerStack { get; init; } = 28.0;
+    public double CommanderSwordsBaseDamage { get; init; } = 120.0;
+    public double CommanderSwordsBaseGuardDamage { get; init; } = 40.0;
+    public double CommanderBellBaseHeal { get; init; } = 180.0;
+    public double CommanderBellBaseGuardRestore { get; init; } = 60.0;
+    public double ReferenceAtk { get; init; } = 68.0;
+    public double ReferenceMaxHp { get; init; } = 650.0;
+    public double DotAtkScalingWeight { get; init; } = 0.75;
+    public double HealShieldHpScalingWeight { get; init; } = 0.75;
+    public double CommanderPowerScalingWeight { get; init; } = 1.0;
+}
+
 public sealed class GameCatalog
 {
     public int SchemaVersion { get; init; } = 1;
+    public CombatScalingDef CombatScaling { get; init; } = new();
     public List<ActiveSkillDef> ActiveSkills { get; init; } = [];
     public List<InternalArtDef> InternalArts { get; init; } = [];
     public List<PassiveRuleDef> PassiveRules { get; init; } = [];

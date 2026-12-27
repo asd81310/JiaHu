@@ -1,0 +1,66 @@
+# OPTIMIZATION_LOG.md — JiaHu（江湖錄）優化紀錄
+
+每輪優化前先讀取本檔，改完必須通過 `dotnet test` 與 Godot C# 建置才可宣告完成。
+
+---
+
+## 紀錄總表
+
+| 輪次 | 基準 / 日期 | 套用 Skill | 主要改善 | 驗證結果 |
+| --- | --- | --- | --- | --- |
+| Baseline | `8a6c7e1` (2026-12-27) | — | 階段一重構完成：`DeterministicSeed` 子流隔離、移除核心 Hardcode、`CampaignEngine` 拆為 Facade + 5 Service、`Main.cs` 抽離 `BattleArenaController` / `CampaignSaveManager` / `BattleVfxHelper` / `VisualQaRunner` | `dotnet test` 152/152 通過；Godot C# 建置 0 警告 / 0 錯誤；Visual QA 通過 |
+| S1 | 2026-12-27 | `sakurai`、`game-feel`、`game-ui-ux`、`godot-ui-control`、`godot-csharp`、`rpg`、`save-systems`、`fluentassertions` | 原子存檔與 `.bak` 還原／獨立自動存檔／Schema 遷移骨架；`AutoEquip` 改用強化＋詞條實戰評分；戰鬥 Hit-Stop、Trauma 震動、暗墨描邊 VFX、預備→出招→收招與減震護眼切換；`expand` 延伸與彈窗焦點管理（含無警告延遲聚焦）；新增 6 項 FluentAssertions 單元測試 | `dotnet test` 158/158 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 15 張截圖 0 警告 / 0 錯誤 |
+| S2 | 2026-12-27 | `rpg`、`sakurai`、`fluentassertions` | 戰鬥數值成長性：新增 `CombatScalingDef` 與 `BattleCombatFormulas`，讓流血／毒煞／內傷／引爆／護盾／治療／掌門絕學動態掛鉤境界倍率；修正 SuddenDeath 雙重乘算；修正護盾吸收傷害統計口徑並新增 `ShieldAbsorbed`；移除 `BattleInsightAnalyzer` 與開局抽角硬編碼技能／陣法 ID；調校六大流派同境界平衡（五毒／內傷護盾過強、破韌偏弱） | `dotnet test` 164/164 通過；Godot C# 建置 0 警告 / 0 錯誤 |
+
+---
+
+## Round S1 詳細檢核（2026-12-27）
+
+- **`save-systems`**：
+  - 新增 `src/Game.Core/Data/SaveFileStore.cs`（`.tmp` + `Flush(true)` + `.bak` 備份 + `File.Move` 原子取代，讀取失敗自動回退 `.bak`）。
+  - 升級 `src/Game.Core/Data/GameStateSerializer.cs`（解析 `JsonObject` 檢核 `schemaVersion`、拒絕未來版本、預留 `MigrateSchema` 遷移迴圈、載入後正規化負數資源與空集合）。
+  - 升級 `client/Game.Client/scripts/CampaignSaveManager.cs`（手動存檔 `campaign_slot1.json` 與自動存檔 `campaign_autosave.json` 分流，自動挑選較新且可讀的存檔並標示【手動／自動存檔】及（備份還原））。
+- **`rpg`**：
+  - `src/Game.Core/Progression/DiscipleProgressionService.cs` 新增 `ComputeItemScore`，`AutoEquipAvailableItems` 改依強化等級、詞條加成與特殊效果綜合評分挑選裝備。
+- **`sakurai` + `game-feel` + `godot-csharp`**：
+  - 新增 `client/Game.Client/scripts/BattleFeedbackController.cs`（真實時間 `Time.GetTicksUsec()` Hit-Stop 頓幀與 Trauma 鏡頭震動、依強度切換垂直／雙軸模式、支援 2x 減半與 4x 略過、`_ExitTree()` 自動復位）。
+  - 升級 `client/Game.Client/scripts/BattleVfxHelper.cs`（劍氣弧線與爆點加入暗墨描邊提升明暗背景辨識度，新增 4 向火花與 KO 退場衝擊波 `SpawnDefeatBurst`）。
+  - 升級 `client/Game.Client/scripts/UnitCardView.cs`（攻擊「預備→出招→收招」緩動、受擊縮放擠壓與分級閃光、`_ExitTree()` 清理 Tween 與狀態復位）。
+  - 升級 `client/Game.Client/scripts/BattleArenaController.cs`（指揮列新增「減震護眼」切換鈕；戰前推演與實戰種子改用 `DeterministicSeed.Derive`）。
+- **`godot-ui-control` + `game-ui-ux`**：
+  - `client/Game.Client/project.godot` 加上 `window/stretch/aspect="expand"`。
+  - `Main.cs` 加入 `SyncModalFocusTrap()`（彈窗開啟時停用 `_appRoot` 的 `FocusBehaviorRecursive` / `MouseBehaviorRecursive`）、`Esc` 關閉戰果面板，以及奇遇探索改用 `DeterministicSeed.Derive`。
+  - `DecadeSummaryModal`、`QiyuEventModal`、`ResultBreakdownPanel`、`CampaignEndingModal` 啟用主按鈕 `FocusModeEnum.All` 並以安全 `Callable.From(...).CallDeferred()` 聚焦（實機 Visual QA 驗證 0 警告 / 0 錯誤）。
+- **`fluentassertions`**：
+  - 新增 `tests/Game.Tests/SkillDrivenPolishTests.cs`（6 項測試涵蓋 `.bak` 損毀還原、未來 Schema 拒絕與負數正規化、全裝備穿脫零飄移、`AutoEquip` 強化／詞條優先、高防禦不免疫與境界戰力單調遞增）。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**158 / 158 通過**（492 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
+- Godot 4.8 headless smoke（`--quit-after 120`）：**exit 0，0 `SCRIPT ERROR` / `ERROR:`**。
+- Godot 4.8 Vulkan `--visual-qa`：**15 張 1920x1080 截圖 `err=Ok`，0 警告 / 0 錯誤**，已實際檢視 `02_opening_guided_start.png`、`05b_qiyu_result_modal.png`、`06_campaign_battle_prep.png`、`07_battle_live_polished.png`、`08_result_breakdown.png`。
+
+---
+
+## Round S2 詳細檢核（2026-12-27）
+
+- **資料驅動戰鬥成長（`rpg` + `sakurai`）**：
+  - `src/Game.Core/Models/CatalogModels.cs` 新增 `CombatScalingDef` 與 `GameCatalog.CombatScaling`（含向下相容預設值），同步於 `data/spike01_catalog.json` 新增 `combatScaling` 區塊。
+  - `src/Game.Core/Models/BattleModels.cs` 與 `src/Game.Core/Battle/BattleUnit.cs` 新增 `PowerScale` 與 `ShieldAbsorbed`。
+  - `src/Game.Core/Bridge/BattleAdapter.cs` 傳入玩家境界倍率與敵方 `StatScale` 至 `PowerScale`。
+  - 新增 `src/Game.Core/Battle/BattleCombatFormulas.cs`，統一流血、毒煞、內傷、引爆、護盾、治療與掌門絕學（萬劍歸宗／護山金鐘）之動態倍率公式與 source ID 常數。
+- **護盾吸收統計與 SuddenDeath 修正**：
+  - `src/Game.Core/Battle/BattleSimulation.cs` 移除 DoT 與內傷反噬呼叫端重複乘算 `GetSuddenDeathMultiplier()` 的問題。
+  - 抽出 `ApplyUnitDamage`，先以護盾吸收前之 `effectiveDamage` 計入 `DamageDealt`／`TotalDamage`／`DamageTaken`，並獨立累計 `ShieldAbsorbed`；全額被護盾吸收時發出「護盾吸收」事件避免零傷幽靈事件。
+  - 新增 `BattleSimulation.GetCommanderSkillPreview` 提供即時動態倍率預覽。
+- **移除硬編碼 ID**：
+  - `src/Game.Core/Campaign/CampaignTurnOrchestrator.cs` 改以 `MartialTier.Basic` + 職業 `CombatTag` 親和性動態挑選開山入門武學。
+  - `src/Game.Core/Battle/BattleInsightAnalyzer.cs` 內部改以 `EffectType.InterceptAndCounter` 與陣法標籤判斷，不再依賴寫死的 `pas_guard_counter`／`frm_spearhead`／`frm_tortoise`。
+- **六大流派同境界對戰調校（`data/spike01_catalog.json`）**：
+  - 透過 `realm_1` 與 `realm_5` 90 場循環賽發現五毒消耗隊護盾與毒爆過強（100% 勝率）、破韌連擊隊偏弱（0%～3.3%）。調整 `poisonBasePerStack`（11→7.5）、`internalInjuryBasePerStack`（28→18）、`bleedBasePerStack`（14→15.5）、`pas_venom_burst`（46→32）、`act_toxic_palm`（3→2 層毒）、`act_plague_rain`（2→1 層毒）、`frm_venom_mist`（35%→20%）、護盾數值適度下修，並強化 `act_shatter_palm`／`act_cloud_pierce`／`act_rapid_sword`／`pas_combo_chase`／`pas_breaker_frenzy`／`int_gale_sutra`。
+- **`fluentassertions`**：
+  - 新增 `tests/Game.Tests/CombatScalingBalanceTests.cs`（6 項測試涵蓋境界倍率成長、無雙重 SuddenDeath、掌門絕學動態預覽、護盾吸收守恆、反硬編碼與六大流派 `realm_1`/`realm_5` 循環對戰）。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**164 / 164 通過**（531 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。

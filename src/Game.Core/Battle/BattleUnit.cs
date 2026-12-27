@@ -43,11 +43,13 @@ public sealed class BattleUnit
     public required InternalArtDef EquippedInternal { get; init; }
     public required PassiveRuleDef EquippedPassive { get; init; }
     public double ActiveSkillPowerMult { get; init; } = 1.0;
+    public double PowerScale { get; init; } = 1.0;
     public List<PassiveRuleDef> ExtraPassiveRules { get; init; } = [];
 
     // Per-unit combat telemetry
     public double DamageDealt { get; set; }
     public double DamageTaken { get; set; }
+    public double ShieldAbsorbed { get; set; }
     public double InterceptedDamage { get; set; }
     public double HealingDone { get; set; }
     public int GuardBreaksCaused { get; set; }

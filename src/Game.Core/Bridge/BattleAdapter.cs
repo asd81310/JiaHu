@@ -169,7 +169,8 @@ public sealed class BattleAdapter(
                 PassiveRule: passiveRule,
                 ActiveSkillPowerMult: eff.ActiveSkillPowerMult,
                 ExtraPassiveRules: eff.ExtraCombatRules,
-                Tactic: disc.Loadout.Tactic));
+                Tactic: disc.Loadout.Tactic,
+                PowerScale: progCatalog.GetRealm(disc.RealmId).StatMultiplier));
         }
 
         List<CustomBattleUnitSpec>? customEnemies = null;
@@ -203,7 +204,8 @@ public sealed class BattleAdapter(
                     PassiveRule: pas,
                     ActiveSkillPowerMult: skillMult,
                     ExtraPassiveRules: [],
-                    Tactic: es.Tactic));
+                    Tactic: es.Tactic,
+                    PowerScale: sc));
             }
         }
 
