@@ -12,6 +12,7 @@ public partial class ResultBreakdownPanel : ColorRect
     public event Action? NextStageRequested;
     public event Action? ReturnToWorldRequested;
 
+    private PanelContainer _card = null!;
     private Label _headlineLabel = null!;
     private Label _metaLabel = null!;
     private HFlowContainer _spoilsFlow = null!;
@@ -23,9 +24,11 @@ public partial class ResultBreakdownPanel : ColorRect
     private PanelContainer _coachingPanel = null!;
     private Label _mvpLabel = null!;
     private Label _threatLabel = null!;
-    private Label _coachingTipsLabel = null!;
+    private HSeparator _coachingSeparator = null!;
+    private VBoxContainer _coachingTipsBox = null!;
     private Button _playerViewBtn = null!;
     private Button _enemyViewBtn = null!;
+    private Label _toggleCountLabel = null!;
     private Label _leftTitleLabel = null!;
     private Label _rightTitleLabel = null!;
     private VBoxContainer _unitRows = null!;
@@ -54,16 +57,17 @@ public partial class ResultBreakdownPanel : ColorRect
         };
         AddChild(center);
 
-        var card = new PanelContainer
-        {
-            CustomMinimumSize = new Vector2(1260, 720)
-        };
-        card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelBg, ThemeHelper.GoldAccent, 2, 12, 18));
-        center.AddChild(card);
+        _card = new PanelContainer();
+        _card.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelBg, ThemeHelper.GoldAccent, 2, 12, 16));
+        center.AddChild(_card);
+        UpdateCardSize();
+
+        if (GetViewport() is { } viewport)
+            viewport.SizeChanged += UpdateCardSize;
 
         var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 12);
-        card.AddChild(root);
+        root.AddThemeConstantOverride("separation", 8);
+        _card.AddChild(root);
 
         var header = new HBoxContainer();
         root.AddChild(header);
@@ -127,10 +131,17 @@ public partial class ResultBreakdownPanel : ColorRect
         _threatLabel.AddThemeColorOverride("font_color", ThemeHelper.EnemyAccent);
         insightTopRow.AddChild(_threatLabel);
 
-        _coachingTipsLabel = new Label { Text = "", AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        _coachingTipsLabel.AddThemeFontSizeOverride("font_size", 12);
-        _coachingTipsLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
-        coachingVBox.AddChild(_coachingTipsLabel);
+        _coachingSeparator = new HSeparator { Visible = false };
+        _coachingSeparator.AddThemeStyleboxOverride("separator", new StyleBoxLine
+        {
+            Color = ThemeHelper.BorderSubtle with { A = 0.45f },
+            Thickness = 1
+        });
+        coachingVBox.AddChild(_coachingSeparator);
+
+        _coachingTipsBox = new VBoxContainer { Visible = false };
+        _coachingTipsBox.AddThemeConstantOverride("separation", 2);
+        coachingVBox.AddChild(_coachingTipsBox);
         root.AddChild(_coachingPanel);
 
         var toggleBar = new HBoxContainer();
@@ -145,38 +156,63 @@ public partial class ResultBreakdownPanel : ColorRect
         _enemyViewBtn.Pressed += () => SwitchBreakdownTeam(TeamSide.Enemy);
         toggleBar.AddChild(_enemyViewBtn);
 
+        _toggleCountLabel = new Label
+        {
+            Text = "",
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _toggleCountLabel.AddThemeFontSizeOverride("font_size", 12);
+        _toggleCountLabel.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+        toggleBar.AddChild(_toggleCountLabel);
+
         var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         columns.AddThemeConstantOverride("separation", 16);
         root.AddChild(columns);
 
         // Left: unit stats
         var leftPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        leftPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#171C24"), ThemeHelper.BorderSubtle, 1, 8, 10));
         columns.AddChild(leftPanel);
         var leftVBox = new VBoxContainer();
+        leftVBox.AddThemeConstantOverride("separation", 6);
         leftPanel.AddChild(leftVBox);
         _leftTitleLabel = new Label { Text = "我方弟子戰績統計" };
         _leftTitleLabel.AddThemeFontSizeOverride("font_size", 18);
         _leftTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.PlayerAccent);
         leftVBox.AddChild(_leftTitleLabel);
-        var leftScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var leftScroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+        };
         leftVBox.AddChild(leftScroll);
         _unitRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _unitRows.AddThemeConstantOverride("separation", 6);
+        _unitRows.AddThemeConstantOverride("separation", 5);
         leftScroll.AddChild(_unitRows);
 
         // Right: skill & synergy contribution
         var rightPanel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rightPanel.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(Color.FromHtml("#171C24"), ThemeHelper.BorderSubtle, 1, 8, 10));
         columns.AddChild(rightPanel);
         var rightVBox = new VBoxContainer();
+        rightVBox.AddThemeConstantOverride("separation", 6);
         rightPanel.AddChild(rightVBox);
         _rightTitleLabel = new Label { Text = "我方武學／心法觸發與貢獻佔比" };
         _rightTitleLabel.AddThemeFontSizeOverride("font_size", 18);
         _rightTitleLabel.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
         rightVBox.AddChild(_rightTitleLabel);
-        var rightScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var rightScroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+        };
         rightVBox.AddChild(rightScroll);
         _skillRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _skillRows.AddThemeConstantOverride("separation", 6);
+        _skillRows.AddThemeConstantOverride("separation", 5);
         rightScroll.AddChild(_skillRows);
 
         var footer = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
@@ -209,6 +245,24 @@ public partial class ResultBreakdownPanel : ColorRect
         footer.AddChild(_returnWorldBtn);
     }
 
+    public override void _ExitTree()
+    {
+        if (GetViewport() is { } viewport)
+            viewport.SizeChanged -= UpdateCardSize;
+    }
+
+    private void UpdateCardSize()
+    {
+        if (_card is null || !IsInstanceValid(_card)) return;
+        var vp = GetViewportRect().Size;
+        if (vp.X <= 0 || vp.Y <= 0)
+            vp = new Vector2(1920, 1080);
+
+        _card.CustomMinimumSize = new Vector2(
+            Math.Clamp(vp.X - 96f, 1140f, 1520f),
+            Math.Clamp(vp.Y - 84f, 640f, 920f));
+    }
+
     public void ShowResult(
         BattleResult result,
         bool hasNextStage,
@@ -218,6 +272,7 @@ public partial class ResultBreakdownPanel : ColorRect
         GameCatalog? catalog = null,
         BattleCampaignOutcome? campaignOutcome = null)
     {
+        UpdateCardSize();
         _lastResult = result;
         _lastInsight = BattleInsightAnalyzer.AnalyzeResult(result, playerSlots, catalog);
         _viewTeam = TeamSide.Player;
@@ -332,7 +387,46 @@ public partial class ResultBreakdownPanel : ColorRect
 
         _mvpLabel.Text = _lastInsight.MvpSummary;
         _threatLabel.Text = _lastInsight.TopEnemyThreat;
-        _coachingTipsLabel.Text = "復盤建議：" + string.Join("  |  ", _lastInsight.CoachingTips);
+
+        ClearChildren(_coachingTipsBox);
+        var tips = _lastInsight.CoachingTips.Take(4).ToList();
+        _coachingSeparator.Visible = tips.Count > 0;
+        _coachingTipsBox.Visible = tips.Count > 0;
+        if (tips.Count > 0)
+        {
+            var tipHeader = new Label { Text = "復盤建議" };
+            tipHeader.AddThemeFontSizeOverride("font_size", 11);
+            tipHeader.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
+            _coachingTipsBox.AddChild(tipHeader);
+
+            foreach (var tip in tips)
+            {
+                var isHighlight = tip.Contains("未觸發心法", StringComparison.Ordinal)
+                    || tip.Contains("破韌", StringComparison.Ordinal)
+                    || tip.Contains("高危", StringComparison.Ordinal);
+
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 4);
+
+                var bullet = new Label { Text = "•" };
+                bullet.AddThemeFontSizeOverride("font_size", 12);
+                bullet.AddThemeColorOverride("font_color", isHighlight ? ThemeHelper.GoldAccent : ThemeHelper.PlayerAccent);
+                bullet.VerticalAlignment = VerticalAlignment.Top;
+                row.AddChild(bullet);
+
+                var textLbl = new Label
+                {
+                    Text = tip,
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart
+                };
+                textLbl.AddThemeFontSizeOverride("font_size", 12);
+                textLbl.AddThemeColorOverride("font_color", ThemeHelper.TextMain with { A = 0.88f });
+                row.AddChild(textLbl);
+
+                _coachingTipsBox.AddChild(row);
+            }
+        }
 
         RenderTeamBreakdown();
         Visible = true;
@@ -365,20 +459,57 @@ public partial class ResultBreakdownPanel : ColorRect
             ? _lastResult.UnitReports.Where(x => x.Team == TeamSide.Player).OrderByDescending(x => x.DamageDealt).ToList()
             : (_lastInsight?.EnemyUnits ?? _lastResult.UnitReports.Where(x => x.Team == TeamSide.Enemy).OrderByDescending(x => x.DamageDealt).ToList());
 
+        var skills = isPlayer
+            ? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Player).ToList()
+            : (_lastInsight?.EnemySkills ?? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Enemy).OrderByDescending(x => x.TotalDamage).ToList());
+
+        _toggleCountLabel.Text = $"共 {units.Count} 名單位 · {skills.Count} 項武學／心法貢獻";
+
+        var maxUnitDmg = units.Count > 0 ? Math.Max(1.0, units.Max(x => x.DamageDealt)) : 1.0;
+        var softGreen = Color.FromHtml("#68D391");
+
         foreach (var u in units)
         {
             var box = new PanelContainer();
-            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 6));
             var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 3);
             box.AddChild(v);
 
-            var top = new Label { Text = $"{u.Name}  ({(u.Alive ? $"餘血 {(int)u.RemainingHp}" : "退場")})" };
-            top.AddThemeFontSizeOverride("font_size", 15);
-            v.AddChild(top);
+            var topRow = new HBoxContainer();
+            topRow.AddThemeConstantOverride("separation", 8);
+            v.AddChild(topRow);
+
+            var nameLbl = new Label { Text = u.Name };
+            nameLbl.AddThemeFontSizeOverride("font_size", 14);
+            nameLbl.AddThemeColorOverride("font_color", u.Alive ? ThemeHelper.TextMain : ThemeHelper.EnemyAccent);
+            topRow.AddChild(nameLbl);
+
+            var hpRatio = u.MaxHp > 0 ? u.RemainingHp / u.MaxHp : 1.0;
+            var statusLbl = new Label
+            {
+                Text = u.Alive ? $"餘血 {(int)u.RemainingHp}" : "退場",
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            statusLbl.AddThemeFontSizeOverride("font_size", 12);
+            statusLbl.AddThemeColorOverride("font_color", !u.Alive
+                ? ThemeHelper.EnemyAccent
+                : (hpRatio >= 0.5 ? softGreen : ThemeHelper.GoldAccent));
+            topRow.AddChild(statusLbl);
+
+            var dmgLbl = new Label { Text = $"輸出 {(int)u.DamageDealt}" };
+            dmgLbl.AddThemeFontSizeOverride("font_size", 13);
+            dmgLbl.AddThemeColorOverride("font_color", isPlayer ? ThemeHelper.GoldAccent : ThemeHelper.EnemyAccent);
+            topRow.AddChild(dmgLbl);
+
+            var bar = ThemeHelper.CreateBar(isPlayer ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent, 5, 100);
+            bar.Value = (u.DamageDealt / maxUnitDmg) * 100.0;
+            v.AddChild(bar);
 
             var detail = new Label
             {
-                Text = $"輸出 {(int)u.DamageDealt} | 承傷 {(int)u.DamageTaken} | 援護 {(int)u.InterceptedDamage} | 治療 {(int)u.HealingDone} | 破韌 {u.GuardBreaksCaused} | 連攜 {u.SynergyTriggers}次"
+                Text = $"承傷 {(int)u.DamageTaken} | 援護 {(int)u.InterceptedDamage} | 治療 {(int)u.HealingDone} | 破韌 {u.GuardBreaksCaused} | 連攜 {u.SynergyTriggers}次"
             };
             detail.AddThemeFontSizeOverride("font_size", 12);
             detail.AddThemeColorOverride("font_color", ThemeHelper.TextMuted);
@@ -387,14 +518,10 @@ public partial class ResultBreakdownPanel : ColorRect
             _unitRows.AddChild(box);
         }
 
-        var skills = isPlayer
-            ? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Player).ToList()
-            : (_lastInsight?.EnemySkills ?? _lastResult.SkillReports.Where(x => x.Team == TeamSide.Enemy).OrderByDescending(x => x.TotalDamage).ToList());
-
         foreach (var s in skills)
         {
             var box = new PanelContainer();
-            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 8));
+            box.AddThemeStyleboxOverride("panel", ThemeHelper.MakeBox(ThemeHelper.PanelAlt, ThemeHelper.BorderSubtle, 1, 6, 6));
             var v = new VBoxContainer();
             v.AddThemeConstantOverride("separation", 3);
             box.AddChild(v);
@@ -422,7 +549,7 @@ public partial class ResultBreakdownPanel : ColorRect
                 "掌門" => Color.FromHtml("#B794F4"),
                 _ => isPlayer ? ThemeHelper.PlayerAccent : ThemeHelper.EnemyAccent
             };
-            var bar = ThemeHelper.CreateBar(barColor, 8, 100);
+            var bar = ThemeHelper.CreateBar(barColor, 6, 100);
             bar.Value = s.DamageSharePercent;
             v.AddChild(bar);
 
