@@ -128,6 +128,16 @@
 
 ---
 
+## Skill 使用規範
+- 調整武學、境界、經濟、流派數值與任務循環時：先讀取 `rpg` 與 `sakurai` 技能。
+- 強化戰鬥演出、打擊感、破韌回饋、節奏與視覺提示時：先讀取 `game-feel`、`sakurai` 與 `godot-csharp` 技能。
+- 優化門派／弟子／江湖介面排版、操作流程與 Godot Theme 時：先讀取 `game-ui-ux` 與 `godot-ui-control` 技能。
+- 修改 `GameState` 欄位、存讀檔或版本升級時：必須先讀取 `save-systems` 技能並確保舊存檔可遷移。
+- 撰寫或修改 `tests/` 測試時：一律遵循 `fluentassertions` 技能規範。
+- 紅線：每輪優化前先讀 `OPTIMIZATION_LOG.md`，改完必須通過 `dotnet test` 與 Godot C# 建置才可宣告完成。
+
+---
+
 ## 8. 近期重構優先序（階段一清單）
 
 1. **確定性種子子流**：新增純確定性 `DeterministicSeed` helper，拆開 `AdvanceDecade` 內的委託／招募／奇遇／活世界 RNG 子流。
