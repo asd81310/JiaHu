@@ -365,8 +365,8 @@ public class EquipmentProgressionFeedbackTests(ITestOutputHelper output)
         state.Sect.Tier = SectTier.SecondRate;
         state.Sect.Resources.Silver = 2000;
 
-        var f1 = state.World.Factions.First(f => f.Id != CampaignEngine.CrimsonAllianceFactionId);
-        var f2 = state.World.Factions.First(f => f.Id != CampaignEngine.CrimsonAllianceFactionId && f.Id != f1.Id);
+        var f1 = state.World.Factions.First(f => f.Id != engine.CrisisFactionId);
+        var f2 = state.World.Factions.First(f => f.Id != engine.CrisisFactionId && f.Id != f1.Id);
         f1.Relation = 25;
         f2.Relation = 5;
 

@@ -114,7 +114,8 @@ public class StageOneArchitectureTests
         var tang = worldCat.GetFaction("fac_tang_clan");
         tang.SignatureManualIds.Should().NotBeEmpty();
         engine.GetFactionManualPool("fac_tang_clan").Should().BeEquivalentTo(tang.SignatureManualIds);
-        worldCat.EndgameCrisis.FactionId.Should().Be(CampaignEngine.CrimsonAllianceFactionId);
+        engine.CrisisFactionId.Should().Be(worldCat.EndgameCrisis.FactionId);
+        engine.CrisisFactionId.Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]

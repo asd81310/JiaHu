@@ -6,7 +6,8 @@ namespace JiaHu.Core.Campaign;
 
 /// <summary>
 /// Backwards-compatible Facade delegating campaign logic to cohesive domain services:
-/// MountainConstructionService, EconomyCraftingService, WorldDiplomacyService,
+/// MountainConstructionService, SectHallScheduleService, SectManagementService,
+/// EquipmentCraftingService, AlchemyAndManualService, WorldDiplomacyService,
 /// QiyuEventService, and CampaignTurnOrchestrator.
 /// </summary>
 public sealed class CampaignEngine
@@ -15,14 +16,18 @@ public sealed class CampaignEngine
     public const int MaxSelectedTalents = 2;
     public const int StarterDraftPoolSize = 8;
     public const int StarterDraftPickCount = 5;
-    public const string CrimsonAllianceFactionId = "fac_crimson_alliance";
 
     private readonly CampaignSharedContext _ctx;
     private readonly MountainConstructionService _mountain;
-    private readonly EconomyCraftingService _economy;
+    private readonly SectHallScheduleService _schedule;
+    private readonly SectManagementService _management;
+    private readonly EquipmentCraftingService _crafting;
+    private readonly AlchemyAndManualService _alchemy;
     private readonly WorldDiplomacyService _diplomacy;
     private readonly QiyuEventService _qiyu;
     private readonly CampaignTurnOrchestrator _turns;
+
+    public string CrisisFactionId => _ctx.CrisisFactionId;
 
     public CampaignEngine(
         GameCatalog battleCatalog,
@@ -33,13 +38,19 @@ public sealed class CampaignEngine
     {
         _ctx = new CampaignSharedContext(battleCatalog, progCatalog, worldCatalog, progService, battleAdapter);
         _mountain = new MountainConstructionService(_ctx);
-        _economy = new EconomyCraftingService(_ctx);
+        _schedule = new SectHallScheduleService(_ctx);
+        _management = new SectManagementService(_ctx);
+        _crafting = new EquipmentCraftingService(_ctx);
+        _alchemy = new AlchemyAndManualService(_ctx);
         _diplomacy = new WorldDiplomacyService(_ctx);
         _qiyu = new QiyuEventService(_ctx);
         _turns = new CampaignTurnOrchestrator(_ctx);
 
         _ctx.Mountain = _mountain;
-        _ctx.Economy = _economy;
+        _ctx.Schedule = _schedule;
+        _ctx.Management = _management;
+        _ctx.Crafting = _crafting;
+        _ctx.Alchemy = _alchemy;
         _ctx.Diplomacy = _diplomacy;
         _ctx.Qiyu = _qiyu;
         _ctx.Turns = _turns;
@@ -78,40 +89,40 @@ public sealed class CampaignEngine
     public IReadOnlyList<SynergyPreviewLink> PreviewBestTileSynergyLinks(GameState state, int x, int y) => _mountain.PreviewBestTileSynergyLinks(state, x, y);
 
     // Economy, Halls, Scheduling, Coaching, Recruiting, Crafting & Skill Fusion
-    public int GetRefinePillHerbCost(GameState state) => _economy.GetRefinePillHerbCost(state);
-    public (int SilverCost, int OreCost) GetEquipmentCraftCost(GameState state, ItemRarity rarity) => _economy.GetEquipmentCraftCost(state, rarity);
-    public DecadeYieldPreview PreviewNextDecadeYield(GameState state) => _economy.PreviewNextDecadeYield(state);
-    public int CountReadyBreakthroughs(GameState state) => _economy.CountReadyBreakthroughs(state);
-    public CampaignActionResult ApplySmartSchedule(GameState state) => _economy.ApplySmartSchedule(state);
-    public (int SilverGain, int OreGain, int HerbGain, int ReputationGain) ComputeHallDutyContribution(GameState state, DiscipleState disc) => _economy.ComputeHallDutyContribution(state, disc);
-    public string GetHallHeadEffectSummary(GameState state, string hallId) => _economy.GetHallHeadEffectSummary(state, hallId);
-    public DiscipleSchedulePreview PreviewDiscipleDecadeOutcome(GameState state, DiscipleState disc) => _economy.PreviewDiscipleDecadeOutcome(state, disc);
-    public void RestoreCustomSkillsToCatalog(GameState state) => _economy.RestoreCustomSkillsToCatalog(state);
-    public int GetMaxCoreDisciples(GameState state) => _economy.GetMaxCoreDisciples(state);
-    public CampaignActionResult UpgradeHall(GameState state, string hallId) => _economy.UpgradeHall(state, hallId);
-    public string GetBuildingUpgradeEffectPreview(string buildingDefId, int currentLevel, int nextLevel) => _economy.GetBuildingUpgradeEffectPreview(buildingDefId, currentLevel, nextLevel);
-    public CampaignActionResult AssignHallHead(GameState state, string hallId, string? discipleId) => _economy.AssignHallHead(state, hallId, discipleId);
-    public string GetHallHeadCandidateLabel(string hallId, DiscipleState disc) => _economy.GetHallHeadCandidateLabel(hallId, disc);
-    public CampaignActionResult AutoAssignHallHeads(GameState state) => _economy.AutoAssignHallHeads(state);
-    public CampaignActionResult SetDiscipleSchedule(GameState state, string discipleId, DiscipleActivity activity, string? skillId = null) => _economy.SetDiscipleSchedule(state, discipleId, activity, skillId);
-    public CampaignActionResult CoachDiscipleRealm(GameState state, string discipleId) => _economy.CoachDiscipleRealm(state, discipleId);
-    public CampaignActionResult CoachDiscipleSkill(GameState state, string discipleId, string skillId) => _economy.CoachDiscipleSkill(state, discipleId, skillId);
-    public CampaignActionResult HireRecruit(GameState state, string candidateId) => _economy.HireRecruit(state, candidateId);
-    public static (int SilverCost, int OreCost) GetEquipmentCraftCost(ItemRarity rarity) => EconomyCraftingService.GetEquipmentCraftCost(rarity);
-    public (int SilverCost, int OreCost) GetEnhanceCost(GameState state, EquipmentItemState item) => _economy.GetEnhanceCost(state, item);
+    public int GetRefinePillHerbCost(GameState state) => _alchemy.GetRefinePillHerbCost(state);
+    public (int SilverCost, int OreCost) GetEquipmentCraftCost(GameState state, ItemRarity rarity) => _crafting.GetEquipmentCraftCost(state, rarity);
+    public DecadeYieldPreview PreviewNextDecadeYield(GameState state) => _schedule.PreviewNextDecadeYield(state);
+    public int CountReadyBreakthroughs(GameState state) => _schedule.CountReadyBreakthroughs(state);
+    public CampaignActionResult ApplySmartSchedule(GameState state) => _schedule.ApplySmartSchedule(state);
+    public (int SilverGain, int OreGain, int HerbGain, int ReputationGain) ComputeHallDutyContribution(GameState state, DiscipleState disc) => _schedule.ComputeHallDutyContribution(state, disc);
+    public string GetHallHeadEffectSummary(GameState state, string hallId) => _schedule.GetHallHeadEffectSummary(state, hallId);
+    public DiscipleSchedulePreview PreviewDiscipleDecadeOutcome(GameState state, DiscipleState disc) => _schedule.PreviewDiscipleDecadeOutcome(state, disc);
+    public void RestoreCustomSkillsToCatalog(GameState state) => _alchemy.RestoreCustomSkillsToCatalog(state);
+    public int GetMaxCoreDisciples(GameState state) => _schedule.GetMaxCoreDisciples(state);
+    public CampaignActionResult UpgradeHall(GameState state, string hallId) => _management.UpgradeHall(state, hallId);
+    public string GetBuildingUpgradeEffectPreview(string buildingDefId, int currentLevel, int nextLevel) => _management.GetBuildingUpgradeEffectPreview(buildingDefId, currentLevel, nextLevel);
+    public CampaignActionResult AssignHallHead(GameState state, string hallId, string? discipleId) => _management.AssignHallHead(state, hallId, discipleId);
+    public string GetHallHeadCandidateLabel(string hallId, DiscipleState disc) => _management.GetHallHeadCandidateLabel(hallId, disc);
+    public CampaignActionResult AutoAssignHallHeads(GameState state) => _management.AutoAssignHallHeads(state);
+    public CampaignActionResult SetDiscipleSchedule(GameState state, string discipleId, DiscipleActivity activity, string? skillId = null) => _schedule.SetDiscipleSchedule(state, discipleId, activity, skillId);
+    public CampaignActionResult CoachDiscipleRealm(GameState state, string discipleId) => _management.CoachDiscipleRealm(state, discipleId);
+    public CampaignActionResult CoachDiscipleSkill(GameState state, string discipleId, string skillId) => _management.CoachDiscipleSkill(state, discipleId, skillId);
+    public CampaignActionResult HireRecruit(GameState state, string candidateId) => _management.HireRecruit(state, candidateId);
+    public static (int SilverCost, int OreCost) GetEquipmentCraftCost(ItemRarity rarity) => EquipmentCraftingService.GetEquipmentCraftCost(rarity);
+    public (int SilverCost, int OreCost) GetEnhanceCost(GameState state, EquipmentItemState item) => _crafting.GetEnhanceCost(state, item);
     public (int SilverCost, int OreCost) GetEnhanceCost(int currentEnhanceLevel) => EquipmentScoringHelper.GetEnhanceCost(currentEnhanceLevel, _ctx.EquipmentExpansion);
-    public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null) => _economy.CraftEquipment(state, equipDefId, seedOverride);
-    public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId) => _economy.EnhanceEquipment(state, itemInstanceId);
-    public CampaignActionResult ReforgeEquipmentAffixes(GameState state, string itemInstanceId, int? seedOverride = null) => _economy.ReforgeEquipmentAffixes(state, itemInstanceId, seedOverride);
-    public CampaignActionResult ForgeLegendaryEquipment(GameState state, string legendaryDefId) => _economy.ForgeLegendaryEquipment(state, legendaryDefId);
-    public CampaignActionResult RefineBreakthroughPill(GameState state) => _economy.RefineBreakthroughPill(state);
-    public CampaignActionResult UnlockManualFromScrolls(GameState state) => _economy.UnlockManualFromScrolls(state);
-    public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId) => _economy.TreatInjuryWithHerbs(state, discipleId);
-    public CampaignActionResult AttemptAllReadyBreakthroughs(GameState state) => _economy.AttemptAllReadyBreakthroughs(state);
+    public CampaignActionResult CraftEquipment(GameState state, string equipDefId, int? seedOverride = null) => _crafting.CraftEquipment(state, equipDefId, seedOverride);
+    public CampaignActionResult EnhanceEquipment(GameState state, string itemInstanceId) => _crafting.EnhanceEquipment(state, itemInstanceId);
+    public CampaignActionResult ReforgeEquipmentAffixes(GameState state, string itemInstanceId, int? seedOverride = null) => _crafting.ReforgeEquipmentAffixes(state, itemInstanceId, seedOverride);
+    public CampaignActionResult ForgeLegendaryEquipment(GameState state, string legendaryDefId) => _crafting.ForgeLegendaryEquipment(state, legendaryDefId);
+    public CampaignActionResult RefineBreakthroughPill(GameState state) => _alchemy.RefineBreakthroughPill(state);
+    public CampaignActionResult UnlockManualFromScrolls(GameState state) => _alchemy.UnlockManualFromScrolls(state);
+    public CampaignActionResult TreatInjuryWithHerbs(GameState state, string discipleId) => _alchemy.TreatInjuryWithHerbs(state, discipleId);
+    public CampaignActionResult AttemptAllReadyBreakthroughs(GameState state) => _schedule.AttemptAllReadyBreakthroughs(state);
     public int GetMonthlySalaryBase(GameState state) => EconomyBalanceHelper.ComputeMonthlySalaryBase(state, _ctx.WorldCatalog.EconomyRules);
-    public CampaignActionResult PaySalaryArrears(GameState state) => _economy.PaySalaryArrears(state);
-    public string PreviewCustomSkillFusion(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId) => _economy.PreviewCustomSkillFusion(state, discipleId, primaryActiveSkillId, secondarySkillId);
-    public CampaignActionResult FuseCustomSkill(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId, string customName) => _economy.FuseCustomSkill(state, discipleId, primaryActiveSkillId, secondarySkillId, customName);
+    public CampaignActionResult PaySalaryArrears(GameState state) => _schedule.PaySalaryArrears(state);
+    public string PreviewCustomSkillFusion(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId) => _alchemy.PreviewCustomSkillFusion(state, discipleId, primaryActiveSkillId, secondarySkillId);
+    public CampaignActionResult FuseCustomSkill(GameState state, string discipleId, string primaryActiveSkillId, string secondarySkillId, string customName) => _alchemy.FuseCustomSkill(state, discipleId, primaryActiveSkillId, secondarySkillId, customName);
 
     // World & Diplomacy
     public int GetFactionManualExchangeCost(GameState state, int relation) => _diplomacy.GetFactionManualExchangeCost(state, relation);

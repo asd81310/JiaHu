@@ -600,9 +600,7 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
             result = new BattleSimulation(ctx.BattleCatalog, setup).RunToCompletion();
         }
 
-        var crisisFactionId = string.IsNullOrEmpty(ctx.WorldCatalog.EndgameCrisis.FactionId)
-            ? CampaignEngine.CrimsonAllianceFactionId
-            : ctx.WorldCatalog.EndgameCrisis.FactionId;
+        var crisisFactionId = ctx.CrisisFactionId;
         var outcome = ctx.BattleAdapter.ApplyOutcome(state, picks, result, waveDef.Reward, crisisFactionId, waveDef.IsLethal, new Random(seed), recommendedPower: waveDef.RecommendedPower);
         if (outcome.Victory)
         {
@@ -637,8 +635,8 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
 
         var mBonus = ctx.Mountain.EvaluateMountainBonuses(state);
         var tMods = ctx.GetActiveTalentModifiers(state);
-        var realmExpBase = ctx.Economy.ComputeRealmExpBase(state);
-        var skillExpBase = ctx.Economy.ComputeSkillExpBase(state);
+        var realmExpBase = ctx.Schedule.ComputeRealmExpBase(state);
+        var skillExpBase = ctx.Schedule.ComputeSkillExpBase(state);
 
         // Disciple scheduled actions & injury ticking
         foreach (var disc in state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead))
@@ -672,8 +670,8 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
         }
 
         // Hall income per decade (scaled by construction state + feng-shui synergies + hall duty)
-        var (dutySilver, dutyOre, dutyHerb, dutyRep, dutyCount) = ctx.Economy.ComputeHallDutyTotals(state);
-        var (silverGain, oreGain, herbGain) = ctx.Economy.ComputeDecadeIncome(state, mBonus);
+        var (dutySilver, dutyOre, dutyHerb, dutyRep, dutyCount) = ctx.Schedule.ComputeHallDutyTotals(state);
+        var (silverGain, oreGain, herbGain) = ctx.Schedule.ComputeDecadeIncome(state, mBonus);
         state.Sect.Resources.Silver += silverGain;
         state.Sect.Resources.Ore += oreGain;
         state.Sect.Resources.Herb += herbGain;
@@ -744,7 +742,7 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
                 logs.Add($"【開山天賦】聚靈福地，本月額外聲望 +{tMods.ExtraReputationMonthly}。");
             }
 
-            var mainHallRep = ctx.Economy.ComputeMainHallMonthlyReputationBonus(state);
+            var mainHallRep = ctx.Schedule.ComputeMainHallMonthlyReputationBonus(state);
             if (mainHallRep > 0)
             {
                 state.Sect.Resources.Reputation += mainHallRep;
@@ -829,7 +827,7 @@ internal sealed class CampaignTurnOrchestrator(CampaignSharedContext ctx)
             SilverGained: silverGain,
             OreGained: oreGain,
             HerbGained: herbGain,
-            ReadyBreakthroughCount: ctx.Economy.CountReadyBreakthroughs(state),
+            ReadyBreakthroughCount: ctx.Schedule.CountReadyBreakthroughs(state),
             TriggeredQiyuTitle: triggeredQiyuTitle);
     }
 

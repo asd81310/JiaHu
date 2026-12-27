@@ -24,10 +24,15 @@ internal sealed class CampaignSharedContext(
     public NarrativeCatalog? NarrativeCatalog { get; set; }
 
     public MountainConstructionService Mountain { get; set; } = null!;
-    public EconomyCraftingService Economy { get; set; } = null!;
+    public SectHallScheduleService Schedule { get; set; } = null!;
+    public SectManagementService Management { get; set; } = null!;
+    public EquipmentCraftingService Crafting { get; set; } = null!;
+    public AlchemyAndManualService Alchemy { get; set; } = null!;
     public WorldDiplomacyService Diplomacy { get; set; } = null!;
     public QiyuEventService Qiyu { get; set; } = null!;
     public CampaignTurnOrchestrator Turns { get; set; } = null!;
+
+    public string CrisisFactionId => WorldCatalog.EndgameCrisis.FactionId;
 
     public SectTalentModifiers GetActiveTalentModifiers(GameState state)
     {

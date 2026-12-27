@@ -15,7 +15,7 @@ internal static class GameStateReconciler
         var warnings = new List<string>();
         state.Normalize(warnings);
 
-        ctx.Economy.RestoreCustomSkillsToCatalog(state);
+        ctx.Alchemy.RestoreCustomSkillsToCatalog(state);
         ctx.Mountain.SyncHallsFromGrid(state);
 
         ReconcileMountainTiles(ctx, state, warnings);

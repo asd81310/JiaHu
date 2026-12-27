@@ -369,9 +369,9 @@ public class NarrativeAndPolishTests
     {
         var (_, _, _, _, engine) = CreateFixture();
         var state = engine.CreateNewCampaign(505);
-        var crimson = state.World.Factions.First(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+        var crimson = state.World.Factions.First(f => f.Id == engine.CrisisFactionId);
 
-        engine.GetFactionManualPool(CampaignEngine.CrimsonAllianceFactionId).Should().BeEmpty();
+        engine.GetFactionManualPool(engine.CrisisFactionId).Should().BeEmpty();
         engine.GetFactionManualPool("fac_unknown_nonexistent").Should().BeEmpty();
 
         state.Sect.Resources.Silver = 1000;
@@ -379,16 +379,16 @@ public class NarrativeAndPolishTests
         state.Sect.Halls["LibraryHall"].Level = 1;
         crimson.Relation = 60;
 
-        engine.CanGiftFaction(state, CampaignEngine.CrimsonAllianceFactionId, out var giftReason).Should().BeFalse();
+        engine.CanGiftFaction(state, engine.CrisisFactionId, out var giftReason).Should().BeFalse();
         giftReason.Should().Contain("武林公敵");
-        engine.GiftFaction(state, CampaignEngine.CrimsonAllianceFactionId).Success.Should().BeFalse();
+        engine.GiftFaction(state, engine.CrisisFactionId).Success.Should().BeFalse();
 
-        var exStatus = engine.GetFactionManualExchangeStatus(state, CampaignEngine.CrimsonAllianceFactionId);
+        var exStatus = engine.GetFactionManualExchangeStatus(state, engine.CrisisFactionId);
         exStatus.CanExchange.Should().BeFalse();
         exStatus.DisabledReason.Should().Contain("魔道魁首");
-        engine.ExchangeManualWithFaction(state, CampaignEngine.CrimsonAllianceFactionId).Success.Should().BeFalse();
+        engine.ExchangeManualWithFaction(state, engine.CrisisFactionId).Success.Should().BeFalse();
 
-        var brRes = engine.EstablishBranch(state, CampaignEngine.CrimsonAllianceFactionId);
+        var brRes = engine.EstablishBranch(state, engine.CrisisFactionId);
         brRes.Success.Should().BeFalse();
         brRes.Message.Should().Contain("未平定前無法設立分舵");
     }
@@ -410,7 +410,7 @@ public class NarrativeAndPolishTests
     {
         var (_, _, _, narrCat, engine) = CreateFixture();
         var state = engine.CreateNewCampaign(606);
-        var crimson = state.World.Factions.First(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+        var crimson = state.World.Factions.First(f => f.Id == engine.CrisisFactionId);
         var initialCrimsonPower = crimson.Power;
 
         DecadeResolutionReport? monthEndReport = null;

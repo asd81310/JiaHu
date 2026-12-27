@@ -331,7 +331,7 @@ public partial class WorldFactionsView : Control
             var branchLine = summary.BranchCount > 0
                 ? $"分舵月貢（{summary.BranchCount}/{maxBranches} 處）：+{summary.TotalBranchMonthlySilver} 銀 / +{summary.TotalBranchMonthlyRep} 聲望  ·  {string.Join("、", _state.World.Branches.Select(b => b.Name.Replace("·分舵", "")))}"
                 : $"分舵月貢（0/{maxBranches}）：尚未設立（達【二流門派】且關係≥10，或擊破該派後花費 {nextBranchCost} 銀設立）";
-            var crimson = _state.World.Factions.FirstOrDefault(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+            var crimson = _state.World.Factions.FirstOrDefault(f => f.Id == _engine.CrisisFactionId);
             var threatLine = crimson is not null
                 ? $"\n赤血教威脅：勢力 {crimson.Power}"
                 : "";
@@ -361,7 +361,7 @@ public partial class WorldFactionsView : Control
         _nodeStanceBadge.AddThemeColorOverride("font_color", Color.FromHtml(tier.ColorHex));
         _nodeStanceBadge.Visible = true;
         var missionHint = _engine.GetFactionMissionHint(_state, fac.Id);
-        var manualLine = fac.Id == CampaignEngine.CrimsonAllianceFactionId
+        var manualLine = fac.Id == _engine.CrisisFactionId
             ? "招牌秘籍：魔道魁首（不開放換藝）"
             : $"招牌秘籍：{manualStatus.UnlockedCount}/{manualStatus.TotalCount} 門（{nextManualHint}）";
         var branchStatusText = brStatus.HasBranch

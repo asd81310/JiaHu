@@ -22,7 +22,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
             disabledReason = "找不到指定門派。";
             return false;
         }
-        if (fac.Id == CampaignEngine.CrimsonAllianceFactionId)
+        if (fac.Id == ctx.CrisisFactionId)
         {
             disabledReason = "【赤血教總壇】乃武林公敵，不接受贈禮交好！";
             return false;
@@ -253,7 +253,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         if (nextManualId is not null && ctx.ProgService.TryGetSkillInfo(nextManualId, out var resolvedName, out _))
             nextManualName = resolvedName;
 
-        if (fac.Id == CampaignEngine.CrimsonAllianceFactionId)
+        if (fac.Id == ctx.CrisisFactionId)
             return new FactionManualExchangeStatus(unlockedCount, totalCount, nextManualId, nextManualName, false, "【赤血教總壇】乃魔道魁首，不開放門派換藝。", silverCost);
 
         if (fac.Defeated)
@@ -278,7 +278,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
     {
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
-        if (fac.Id == CampaignEngine.CrimsonAllianceFactionId)
+        if (fac.Id == ctx.CrisisFactionId)
             return CampaignActionResult.Fail("【赤血教總壇】乃魔道魁首，不開放門派換藝。");
         if (fac.Defeated)
             return CampaignActionResult.Fail($"【{fac.Name}】已遭重創，無法再行換藝。");
@@ -340,7 +340,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         };
         var (expSilver, expRep, expTag) = EconomyBalanceHelper.ComputeBranchMonthlyNet(state, previewBranch, rules);
 
-        if (factionId == CampaignEngine.CrimsonAllianceFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
+        if (factionId == ctx.CrisisFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
             return new BranchEstablishStatus(false, false, silverCost, curCount, maxCount, expSilver, expRep, rules.BranchMonthlyUpkeepSilver, expTag,
                 "赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。");
 
@@ -368,7 +368,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         var rules = ctx.WorldCatalog.EconomyRules;
         var fac = state.World.Factions.FirstOrDefault(f => f.Id == factionId);
         if (fac is null) return CampaignActionResult.Fail("找不到指定門派。");
-        if (factionId == CampaignEngine.CrimsonAllianceFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
+        if (factionId == ctx.CrisisFactionId && state.World.Crisis is not { Resolved: true, Victory: true })
             return CampaignActionResult.Fail("赤血教總壇尚在蓄謀大劫，未平定前無法設立分舵。");
         if (state.World.Branches.Any(b => b.FactionId == factionId))
             return CampaignActionResult.Fail($"已在【{fac.Name}】地界設有分舵。");
@@ -490,7 +490,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
         // 1. Crimson threat escalation
         if (state.World.Crisis is not { Resolved: true })
         {
-            var crimson = state.World.Factions.FirstOrDefault(f => f.Id == CampaignEngine.CrimsonAllianceFactionId);
+            var crimson = state.World.Factions.FirstOrDefault(f => f.Id == ctx.CrisisFactionId);
             if (crimson is not null)
             {
                 crimson.Power = Math.Clamp(crimson.Power + rng.Next(80, 160), 1000, 9999);
@@ -503,7 +503,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
 
         // 2. Living rival power drift
         var rivals = state.World.Factions
-            .Where(f => !f.Defeated && f.Id != CampaignEngine.CrimsonAllianceFactionId)
+            .Where(f => !f.Defeated && f.Id != ctx.CrisisFactionId)
             .ToList();
         if (rivals.Count > 0)
         {
@@ -529,7 +529,7 @@ internal sealed class WorldDiplomacyService(CampaignSharedContext ctx)
                 }
 
                 var evilCandidates = state.World.Factions
-                    .Where(f => !f.Defeated && f.Alignment == "魔道" && f.Id != CampaignEngine.CrimsonAllianceFactionId && f.Relation > -100)
+                    .Where(f => !f.Defeated && f.Alignment == "魔道" && f.Id != ctx.CrisisFactionId && f.Relation > -100)
                     .ToList();
                 if (evilCandidates.Count > 0)
                 {
