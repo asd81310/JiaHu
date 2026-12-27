@@ -467,4 +467,95 @@ public class SectConstructionTests
         engine.GetTerrainAffinityHint(TileTerrain.Boulders).Should().NotBeNullOrWhiteSpace();
         engine.GetTerrainAffinityHint(TileTerrain.Plain).Should().BeNull();
     }
+
+    [Fact]
+    public void HallHeadTraitBonus_OnlyAppliesToMatchingPreferredTrait()
+    {
+        var (engine, _, state) = CreateFixture();
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 50;
+
+        var merchant = state.Disciples.First(d => d.TraitIds.Contains("trt_merchant"));
+        var artisan = state.Disciples.First(d => d.TraitIds.Contains("trt_artisan"));
+        var scholar = state.Disciples.First(d => d.TraitIds.Contains("trt_scholar"));
+        var unrelated = state.Disciples.First(d => !d.TraitIds.Contains("trt_scholar") && !d.TraitIds.Contains("trt_merchant"));
+
+        // Merchant gets +35% with star in CommerceHall, only +10% (no star) in WorkshopHall and InfirmaryHall
+        var merchantCommerce = engine.GetHallHeadCandidateLabel("CommerceHall", merchant);
+        merchantCommerce.Should().Contain("★精打細算");
+        merchantCommerce.Should().Contain("+35%");
+
+        var merchantWorkshop = engine.GetHallHeadCandidateLabel("WorkshopHall", merchant);
+        merchantWorkshop.Should().NotContain("★");
+        merchantWorkshop.Should().Contain("+10%");
+
+        var merchantInfirmary = engine.GetHallHeadCandidateLabel("InfirmaryHall", merchant);
+        merchantInfirmary.Should().NotContain("★");
+        merchantInfirmary.Should().Contain("+10%");
+
+        // Artisan gets +30% with star in WorkshopHall, only +10% (no star) in CommerceHall
+        var artisanWorkshop = engine.GetHallHeadCandidateLabel("WorkshopHall", artisan);
+        artisanWorkshop.Should().Contain("★巧手神匠");
+        artisanWorkshop.Should().Contain("+30%");
+
+        var artisanCommerce = engine.GetHallHeadCandidateLabel("CommerceHall", artisan);
+        artisanCommerce.Should().NotContain("★");
+        artisanCommerce.Should().Contain("+10%");
+
+        // Scholar gets +30% with star in LibraryHall and boosts TrainSkill XP more than unrelated disciple
+        var scholarLibrary = engine.GetHallHeadCandidateLabel("LibraryHall", scholar);
+        scholarLibrary.Should().Contain("★過目不忘");
+        scholarLibrary.Should().Contain("+30%");
+
+        engine.BuildStructureOnTile(state, 2, 2, "LibraryHall").Success.Should().BeTrue();
+        var trainee = state.Disciples.First(d => d.Id != scholar.Id && d.Id != unrelated.Id);
+        var skillId = trainee.Loadout.ActiveSkillId;
+        engine.SetDiscipleSchedule(state, trainee.Id, DiscipleActivity.TrainSkill, skillId);
+
+        engine.AssignHallHead(state, "LibraryHall", unrelated.Id).Success.Should().BeTrue();
+        var previewUnrelated = engine.PreviewDiscipleDecadeOutcome(state, trainee);
+        var gainUnrelated = int.Parse(System.Text.RegularExpressions.Regex.Match(previewUnrelated.Summary, @"\+(\d+)/旬").Groups[1].Value);
+
+        engine.AssignHallHead(state, "LibraryHall", scholar.Id).Success.Should().BeTrue();
+        var previewScholar = engine.PreviewDiscipleDecadeOutcome(state, trainee);
+        var gainScholar = int.Parse(System.Text.RegularExpressions.Regex.Match(previewScholar.Summary, @"\+(\d+)/旬").Groups[1].Value);
+
+        gainScholar.Should().BeGreaterThan(gainUnrelated);
+    }
+
+    [Fact]
+    public void AutoAssignHallHeads_AssignsSpecialistsToMatchingHallsAndFillsBuiltHalls()
+    {
+        var (engine, _, state) = CreateFixture();
+        state.Sect.Resources.Silver = 2000;
+        state.Sect.Resources.Ore = 50;
+
+        engine.BuildStructureOnTile(state, 1, 1, "CommerceHall").Success.Should().BeTrue();
+        engine.BuildStructureOnTile(state, 1, 0, "WorkshopHall").Success.Should().BeTrue();
+        engine.BuildStructureOnTile(state, 2, 2, "LibraryHall").Success.Should().BeTrue();
+
+        var merchant = state.Disciples.First(d => d.TraitIds.Contains("trt_merchant"));
+        var artisan = state.Disciples.First(d => d.TraitIds.Contains("trt_artisan"));
+        var scholar = state.Disciples.First(d => d.TraitIds.Contains("trt_scholar"));
+
+        var res = engine.AutoAssignHallHeads(state);
+        res.Success.Should().BeTrue();
+        res.Message.Should().Contain("已一鍵指派堂主");
+
+        state.Sect.Halls["CommerceHall"].HeadDiscipleId.Should().Be(merchant.Id);
+        state.Sect.Halls["WorkshopHall"].HeadDiscipleId.Should().Be(artisan.Id);
+        state.Sect.Halls["LibraryHall"].HeadDiscipleId.Should().Be(scholar.Id);
+
+        // No disciple assigned to two halls simultaneously, and all built halls staffed (5 alive, 5 built halls)
+        var builtHalls = state.Sect.Halls.Values.Where(h => h.Level > 0).ToList();
+        builtHalls.Should().HaveCount(5);
+        builtHalls.Select(h => h.HeadDiscipleId).Should().NotContainNulls();
+        builtHalls.Select(h => h.HeadDiscipleId).Distinct().Should().HaveCount(builtHalls.Count);
+
+        foreach (var h in builtHalls)
+        {
+            var head = state.Disciples.First(d => d.Id == h.HeadDiscipleId);
+            head.AssignedHallId.Should().Be(h.HallId);
+        }
+    }
 }

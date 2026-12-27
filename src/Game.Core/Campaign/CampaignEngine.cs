@@ -1440,16 +1440,91 @@ public sealed class CampaignEngine(
     public string GetHallHeadCandidateLabel(string hallId, DiscipleState disc)
     {
         var hallDef = worldCatalog.GetHall(hallId);
-        var traitBonus = disc.TraitIds.Sum(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate);
+        var traitBonus = GetMatchingHallHeadTraitBonus(hallId, disc);
         var pct = (int)Math.Round((0.10 + traitBonus) * 100);
-        var preferred = disc.TraitIds.FirstOrDefault(tid => tid == hallDef.PreferredTraitId)
-                        ?? disc.TraitIds.FirstOrDefault(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate > 0);
-        if (preferred is not null)
+        if (traitBonus > 0 && !string.IsNullOrEmpty(hallDef.PreferredTraitId))
         {
-            var tName = progCatalog.GetTrait(preferred).Name;
+            var tName = progCatalog.GetTrait(hallDef.PreferredTraitId).Name;
             return $"{disc.Name} ★{tName} (+{pct}%)";
         }
         return $"{disc.Name} (+{pct}%)";
+    }
+
+    public CampaignActionResult AutoAssignHallHeads(GameState state)
+    {
+        var builtHalls = state.Sect.Halls.Values.Where(h => h.Level > 0).ToList();
+        if (builtHalls.Count == 0)
+            return CampaignActionResult.Fail("目前尚無已建造的核心堂口。");
+
+        var alive = state.Disciples.Where(d => d.InjuryStatus != InjuryStatus.Dead).ToList();
+        if (alive.Count == 0)
+            return CampaignActionResult.Fail("目前無在世弟子可供指派。");
+
+        var previous = builtHalls.ToDictionary(h => h.HallId, h => h.HeadDiscipleId);
+        var builtIds = builtHalls.Select(h => h.HallId).ToHashSet();
+
+        string[] phaseAOrder = ["CommerceHall", "WorkshopHall", "InfirmaryHall", "LibraryHall", "TrainingHall", "MainHall"];
+        string[] phaseBOrder = ["CommerceHall", "TrainingHall", "LibraryHall", "WorkshopHall", "InfirmaryHall", "MainHall"];
+
+        var orderedPhaseA = phaseAOrder.Where(builtIds.Contains)
+            .Concat(builtHalls.Select(h => h.HallId).Where(id => !phaseAOrder.Contains(id)))
+            .ToList();
+        var orderedPhaseB = phaseBOrder.Where(builtIds.Contains)
+            .Concat(builtHalls.Select(h => h.HallId).Where(id => !phaseBOrder.Contains(id)))
+            .ToList();
+
+        var assignments = new Dictionary<string, string>();
+        var usedDisciples = new HashSet<string>();
+        var matchedCount = 0;
+
+        // Phase A: assign specialists whose PreferredTraitId matches each built hall
+        foreach (var hallId in orderedPhaseA)
+        {
+            var best = alive
+                .Select((d, idx) => (Disc: d, Index: idx, Bonus: GetMatchingHallHeadTraitBonus(hallId, d)))
+                .Where(x => !usedDisciples.Contains(x.Disc.Id) && x.Bonus > 0)
+                .OrderByDescending(x => x.Bonus)
+                .ThenBy(x => x.Index)
+                .FirstOrDefault();
+            if (best.Disc is not null)
+            {
+                assignments[hallId] = best.Disc.Id;
+                usedDisciples.Add(best.Disc.Id);
+                matchedCount++;
+            }
+        }
+
+        // Phase B: fill remaining built halls with unassigned alive disciples
+        foreach (var hallId in orderedPhaseB)
+        {
+            if (assignments.ContainsKey(hallId)) continue;
+            var fallback = alive.FirstOrDefault(d => !usedDisciples.Contains(d.Id));
+            if (fallback is null) break;
+            assignments[hallId] = fallback.Id;
+            usedDisciples.Add(fallback.Id);
+        }
+
+        // Synchronize hall.HeadDiscipleId and disc.AssignedHallId strictly for built halls
+        foreach (var hall in builtHalls)
+        {
+            hall.HeadDiscipleId = assignments.GetValueOrDefault(hall.HallId);
+        }
+        foreach (var disc in state.Disciples)
+        {
+            if (disc.AssignedHallId is not null && builtIds.Contains(disc.AssignedHallId))
+                disc.AssignedHallId = null;
+        }
+        foreach (var (hallId, discId) in assignments)
+        {
+            var disc = state.Disciples.FirstOrDefault(d => d.Id == discId);
+            if (disc is not null) disc.AssignedHallId = hallId;
+        }
+
+        var changed = builtHalls.Any(h => previous[h.HallId] != h.HeadDiscipleId);
+        var msg = $"已一鍵指派堂主：{assignments.Count} 座堂口（其中 {matchedCount} 位特質契合）";
+        if (changed)
+            AddChronicle(state, msg);
+        return CampaignActionResult.Ok(msg, msg);
     }
 
     public CampaignActionResult SetDiscipleSchedule(GameState state, string discipleId, DiscipleActivity activity, string? skillId = null)
@@ -2761,14 +2836,26 @@ public sealed class CampaignEngine(
         }
     }
 
+    private double GetMatchingHallHeadTraitBonus(string hallId, DiscipleState head)
+    {
+        var hallDef = worldCatalog.GetHall(hallId);
+        if (string.IsNullOrEmpty(hallDef.PreferredTraitId) || !head.TraitIds.Contains(hallDef.PreferredTraitId))
+            return 0.0;
+
+        var trait = progCatalog.GetTrait(hallDef.PreferredTraitId);
+        return trait.ProgressionMod.HallOutputBonusRate > 0
+            ? trait.ProgressionMod.HallOutputBonusRate
+            : 0.20;
+    }
+
     private double GetHallHeadBonusMultiplier(GameState state, string hallId)
     {
         var headId = state.Sect.Halls.GetValueOrDefault(hallId)?.HeadDiscipleId;
         if (headId is null) return 1.0;
         var head = state.Disciples.FirstOrDefault(d => d.Id == headId);
         if (head is null || head.InjuryStatus == InjuryStatus.Dead) return 1.0;
-        var bonus = head.TraitIds.Sum(tid => progCatalog.GetTrait(tid).ProgressionMod.HallOutputBonusRate);
-        return 1.0 + 0.1 + bonus; // +10% base head bonus + trait bonuses
+        var bonus = GetMatchingHallHeadTraitBonus(hallId, head);
+        return 1.0 + 0.1 + bonus; // +10% base head bonus + matching preferred trait bonus
     }
 
     private bool HasHallHeadWithTrait(GameState state, string hallId, string traitId)

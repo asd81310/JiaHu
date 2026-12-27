@@ -37,6 +37,7 @@ public partial class SectDashboardView : Control
     private readonly List<string> _fusionPrimaryIds = [];
     private readonly List<string> _fusionSecondaryIds = [];
     private Label _statusBanner = null!;
+    private Button _autoAssignHallHeadsBtn = null!;
     private Button _advanceBtn = null!;
     private Button _craftBtn = null!;
     private Button _legBtn = null!;
@@ -125,10 +126,16 @@ public partial class SectDashboardView : Control
         var hallVBox = new VBoxContainer();
         hallVBox.AddThemeConstantOverride("separation", 6);
         hallPanel.AddChild(hallVBox);
-        var hallTitle = new Label { Text = "六大核心堂口（可升級 / 指派堂主）" };
+        var hallHeaderRow = new HBoxContainer();
+        hallHeaderRow.AddThemeConstantOverride("separation", 8);
+        hallVBox.AddChild(hallHeaderRow);
+        var hallTitle = new Label { Text = "六大核心堂口（可升級 / 指派堂主）", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         hallTitle.AddThemeFontSizeOverride("font_size", 16);
         hallTitle.AddThemeColorOverride("font_color", ThemeHelper.GoldAccent);
-        hallVBox.AddChild(hallTitle);
+        hallHeaderRow.AddChild(hallTitle);
+        _autoAssignHallHeadsBtn = ThemeHelper.CreateAccentButton("一鍵指派堂主", ThemeHelper.GoldAccent, Color.FromHtml("#3C311D"), 12);
+        _autoAssignHallHeadsBtn.Pressed += () => Notify(_engine.AutoAssignHallHeads(_state));
+        hallHeaderRow.AddChild(_autoAssignHallHeadsBtn);
         var hallScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         hallVBox.AddChild(hallScroll);
         _hallsList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -318,6 +325,9 @@ public partial class SectDashboardView : Control
         var res = _state.Sect.Resources;
         var aliveCount = _state.Disciples.Count(x => x.InjuryStatus != InjuryStatus.Dead);
         var maxCount = _engine.GetMaxCoreDisciples(_state);
+        var builtHallCount = _state.Sect.Halls.Values.Count(h => h.Level > 0);
+        if (_autoAssignHallHeadsBtn is not null)
+            _autoAssignHallHeadsBtn.Disabled = builtHallCount == 0 || aliveCount == 0;
 
         RefreshCraftOptions();
 
