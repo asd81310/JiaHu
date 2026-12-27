@@ -37,6 +37,9 @@ public sealed class EquipmentExpansionCatalog
 
     public EquipmentAffixDef GetAffix(string id) => (_affixMap ??= Affixes.ToDictionary(x => x.Id))[id];
 
+    public EquipmentAffixDef? TryGetAffix(string id) =>
+        (_affixMap ??= Affixes.ToDictionary(x => x.Id)).GetValueOrDefault(id);
+
     public void RebuildIndexes()
     {
         _affixMap = Affixes.ToDictionary(x => x.Id);

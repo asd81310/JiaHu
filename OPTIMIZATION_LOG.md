@@ -15,6 +15,7 @@
 | S4 | 2026-12-27 | `sakurai`、`rpg`、`fluentassertions` | 經濟與風險回報：新增 `EconomyRulesDef` 與 `EconomyBalanceHelper`；修正月底花光銀兩免付俸祿漏洞（導入 `SalaryArrears` 欠薪累計、月結聲望 -6 與修煉效率 -25%，可主動補發清償）；修正分舵過快回本與無條件設舵（階梯建造成本 480+120n、月維持費 15、回本約 8.7 月、品級上限、關係門檻 ≥10、交惡減半／盟友 +25% 進貢） | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 | S5 | 2026-12-27 | `game-feel`、`sakurai`、`godot-csharp` | 戰鬥表現層與即時介入回饋：新增 `BattleAudioSynth` 程序化優先序音效池與 `BattleEventPresenter` 分層事件演出；強化破韌碎盾、重創、引爆（閃光→爆炎→墨煙）、前排援護護盾與掌門絕學演出；新增 5 階傷害跳字、WCAG 限流畫面閃光、真實時間微縮放與團隊姿態光框／橫幅／快捷鍵（Q/W/E/R/F）；全面修復 VFX/浮字/Tween 擁有權與每幀 StyleBox 分配，並通過連戰零殘留檢查 | `dotnet test` 172/172 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA + 連戰衛生檢查通過 |
 | S6 | 2026-12-27 | `game-ui-ux`、`godot-ui-control`、`sakurai`、`fluentassertions` | UI/UX 資訊層級、減點擊與 Godot Control 體檢：支援已穿戴裝備直接強化／洗詞條（免先卸下）；新增頂部雙列 `TopCampaignBar`（全域快捷推進旬結算、資源膠囊與欠薪補發）；升級 `DecadeSummaryModal` 一鍵全體破境／補發／前往療傷；重構 `SectMountainView` KPI 與精簡建造卡、抽出 `SectWorkshopPanel` 與 `DiscipleEquipmentPanel`、升級 `DiscipleCultivationView` 優先度名冊卡；新增 `BattlePrepBriefBar` 戰前摘要條、置頂 `PrepInspectorPanel` 破綻警告、強化 `ResultBreakdownPanel` 敗因診斷主卡與戰敗直達養成；統一 `ThemeHelper` Focus/Disabled/Tooltip/OptionButton 主題與 `ApplyFullRect` | `dotnet test` 175/175 通過；Godot C# 建置 0 警告 / 0 錯誤；Headless smoke 0 錯誤；Visual QA 16 張 1920x1080 截圖 + 連戰衛生檢查通過 |
+| S7 | 2026-12-27 | `save-systems`、`fluentassertions` | 存檔系統健壯性升級：`CoreInfo.SchemaVersion` 升至 `2`，實作 `GameStateMigrationPipeline`（`v1→v2` 逐步遷移管線與 `UnsupportedSchemaVersionException` 未來版本拒絕）；強化 `GameStateModels.Normalize` 與 `GameStateReconciler`（缺欄位預設、雙向堂主關聯修復、舊檔無 `MountainGrid` 重建與未知建築／武學／詞綴／裝備優雅降級）；升級 `SaveFileStore`（唯一同目錄 `.tmp` + `Flush(true)` 原子取代、3 層 `.bak/.bak.1/.bak.2` 輪替備份且絕不以毀檔覆寫健康備份、`SaveLoadResult` 與 `TryLoadOrDegrade`）；客戶端 `CampaignSaveManager`／`Main.cs` 串接結構化載入提示 | `dotnet test` 194/194 通過；Godot C# 建置 0 警告 / 0 錯誤 |
 
 ---
 
@@ -162,3 +163,27 @@
 - `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。
 - Godot 4.8 headless smoke（`--quit-after 150`）：**exit 0，0 `SCRIPT ERROR` / `ERROR:` / `WARNING:`**。
 - Godot 4.8 Vulkan `--visual-qa`：**16 張 1920x1080 截圖 `err=Ok`**，`Multi-battle hygiene check PASSED (after B1: fx=0, labels=0; after B2: fx=0, labels=0)`，並已透過 `read_file` 實機檢視 `00_title_screen.png`、`02_opening_guided_start.png`、`02b_sect_mountain_built.png`、`03_sect_dashboard.png`、`03b_decade_summary_modal.png`、`04_disciple_cultivation.png`、`05_world_map.png`、`05b_qiyu_result_modal.png`、`06_campaign_battle_prep.png`、`08_result_breakdown.png`（含二次微調後的 `04` 與 `08` 複驗），確認無文字重疊、裁切或留白失衡。
+
+---
+
+## Round S7 詳細檢核（2026-12-27）
+
+- **1. `SchemaVersion` 遷移管線（`save-systems`）**：
+  - `src/Game.Core/CoreInfo.cs`：新增 `MinSupportedSchemaVersion = 1`，將 `SchemaVersion` 升至 `2`。
+  - 新增 `src/Game.Core/Data/GameStateMigrationPipeline.cs`：實作可擴充的 `vN → vN+1` 逐步遷移管線（含連續性驗證、大小寫不敏感讀寫與正規化 `SchemaVersion` 避免重複鍵），提供 `v1→v2` 遷移步驟補齊 `SalaryArrears`、`MountainGrid`、`SelectedTalentIds`、`CustomActiveSkills`、`ForgedLegendaryIds`、`AffixIds`、`EnhanceLevel`、`SeenQiyuEventIds` 與弟子基礎屬性預設值，絕不覆寫既有有效數值。
+  - 新增 `UnsupportedSchemaVersionException`（透過 `ToInvalidDataException()` 以 `InvalidDataException` 包裝拋出，100% 相容既有測試與未來版本拒絕判定）。
+  - 升級 `src/Game.Core/Data/GameStateSerializer.cs`：支援尾逗號／註解／忽略未知未來欄位（`UnmappedMemberHandling.Skip`），提供 `DeserializeWithReport` 與 `TryDeserialize`，並保持 `Serialize` 純函式不變異輸入狀態。
+- **2. 缺欄位防禦與跨目錄容錯（Content Evolution）**：
+  - 強化 `src/Game.Core/Progression/GameStateModels.cs`：補齊弟子與招募候選者合理非零預設值，並為 `GameState` 與各子狀態新增 `Normalize`（防負數、防 `NaN`/`Infinity`、剔除陣列內 `null`、修復 `HallState.HeadDiscipleId` ↔ `DiscipleState.AssignedHallId` 雙向關聯）。
+  - 為 `ConstructionCatalog`、`EquipmentExpansionCatalog`、`ProgressionCatalog`、`GameCatalog` 補上不拋例外的 `TryGet*` 查詢方法；`EquipmentScoringHelper`、`DiscipleProgressionService` 與 `MountainConstructionService` 改用 `TryGet*`，並在 `SyncHallsFromGrid` 支援舊版無 `MountainGrid` 存檔依既有堂口等級重建山門網格。
+  - 新增 `src/Game.Core/Campaign/GameStateReconciler.cs` 並於 `CampaignEngine` 暴露 `ReconcileLoadedState`：載入時清理已移除建築／裝備／詞綴／特質／天賦，保留仍有效的詞綴與強化等級，並以資料驅動的 `MartialTier.Basic` 動態替補失效配招。
+- **3. 原子寫入、輪替備份環與損壞降級**：
+  - 升級 `src/Game.Core/Data/SaveFileStore.cs`：改用同目錄唯一暫存檔（`{path}.{guid}.tmp`）+ `Flush(flushToDisk: true)` + `File.Move(..., overwrite: true)` 原子替換，失敗時自動清理 `.tmp`；導入 3 層輪替備份（`.bak`、`.bak.1`、`.bak.2`），且寫入前驗證主存檔有效才輪替備份，絕不以毀檔覆寫健康備份。
+  - 新增 `SaveLoadStatus`、`SaveLoadResult`、`LoadWithReport`、`TryLoadOrDegrade` 與 `SaveGameStateAtomic`；未來版本主存檔明確回傳 `FutureVersionRejected` 拒絕回退至舊備份，全部損壞時回傳 `AllCorrupted` 並支援安全降級。
+  - 升級 `client/Game.Client/scripts/CampaignSaveManager.cs` 與 `client/Game.Client/scripts/Main.cs`：串接結構化載入報告與 `ReconcileLoadedState`，於 UI 明確提示「備份還原」、「舊版存檔遷移完成」、「未來版本拒絕」與「全檔損壞」。
+- **4. FluentAssertions 單元測試（`fluentassertions`）**：
+  - 新增 `tests/Game.Tests/SaveSystemRobustnessTests.cs`（15 個測試方法／19 個測試案例），涵蓋 `v1→v2` 遷移不歸零、缺 `SchemaVersion` 遷移警告、camelCase 去重複鍵、多步遷移順序與缺口檢核、無效與未來版本例外（`[Theory]` 5 例）、稀疏缺欄位與雙向堂主修復、舊檔無 `MountainGrid` 重建、未知建築／武學／詞綴／裝備優雅降級、3 層輪替備份與零 `.tmp` 殘留、主檔＋第一備份雙毀串接還原、主檔遺失備份還原、毀檔不覆寫健康備份、未來版本不回退舊備份、全毀降級與畸形 JSON `TryDeserialize` 處理。
+
+### 驗證結果
+- `dotnet test "D:\Game\JiaHu\JiaHu.sln" --nologo -v minimal`：**194 / 194 通過**（777 ms）。
+- `dotnet build "D:\Game\JiaHu\client\Game.Client\Game.Client.csproj" --nologo -v minimal`：**0 警告 / 0 錯誤**。

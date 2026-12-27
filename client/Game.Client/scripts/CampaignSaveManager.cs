@@ -6,6 +6,13 @@ using JiaHu.Core.Progression;
 
 namespace JiaHu.Client;
 
+public sealed record CampaignLoadOutcome(
+    SaveLoadResult Report,
+    GameState? State,
+    string? Path,
+    bool IsAutosave,
+    IReadOnlyList<string> ReconcileWarnings);
+
 public static class CampaignSaveManager
 {
     private static string ResolveDataPath(string fileName)
@@ -36,30 +43,92 @@ public static class CampaignSaveManager
     public static string GetSavePath() =>
         Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "saves", "campaign_slot1.json"));
 
-    public static bool HasSaveFile() => File.Exists(GetSavePath());
+    public static string GetAutosavePath() =>
+        Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "..", "saves", "campaign_autosave.json"));
+
+    public static bool HasSaveFile() =>
+        HasSlotOrBackup(GetSavePath()) || HasSlotOrBackup(GetAutosavePath());
+
+    private static bool HasSlotOrBackup(string path) =>
+        File.Exists(path) || SaveFileStore.GetBackupPaths(path).Any(File.Exists);
+
+    private static DateTime GetLatestTimestampUtc(string path)
+    {
+        var latest = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        foreach (var bak in SaveFileStore.GetBackupPaths(path))
+        {
+            if (!File.Exists(bak)) continue;
+            var t = File.GetLastWriteTimeUtc(bak);
+            if (t > latest) latest = t;
+        }
+        return latest;
+    }
+
+    private static (string Path, bool IsAutosave)[] GetOrderedSlots()
+    {
+        var manual = GetSavePath();
+        var auto = GetAutosavePath();
+        var manualTime = GetLatestTimestampUtc(manual);
+        var autoTime = GetLatestTimestampUtc(auto);
+        return autoTime > manualTime
+            ? [(auto, true), (manual, false)]
+            : [(manual, false), (auto, true)];
+    }
 
     public static string? TryGetSaveSummary()
     {
-        var path = GetSavePath();
-        return File.Exists(path) ? GameStateSerializer.TryReadSummary(File.ReadAllText(path)) : null;
+        foreach (var (path, isAutosave) in GetOrderedSlots())
+        {
+            var summary = SaveFileStore.TryReadSummaryWithBackup(path, out var fromBackup);
+            if (summary is null) continue;
+            var slotTag = isAutosave ? "【自動存檔】" : "【手動存檔】";
+            var backupTag = fromBackup ? "（備份還原）" : "";
+            return $"{slotTag}{summary}{backupTag}";
+        }
+        return null;
     }
 
-    public static string Save(GameState state)
+    public static string Save(GameState state, bool isAutosave = false)
     {
-        var path = GetSavePath();
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, GameStateSerializer.Serialize(state));
+        var path = isAutosave ? GetAutosavePath() : GetSavePath();
+        SaveFileStore.SaveGameStateAtomic(path, state);
         return path;
     }
 
-    public static (GameState State, string Path)? Load(CampaignEngine campaignEngine)
+    public static CampaignLoadOutcome Load(CampaignEngine campaignEngine)
     {
-        var path = GetSavePath();
-        if (!File.Exists(path)) return null;
-        var state = GameStateSerializer.Deserialize(File.ReadAllText(path));
-        campaignEngine.RestoreCustomSkillsToCatalog(state);
-        campaignEngine.SyncHallsFromGrid(state);
-        campaignEngine.SyncSectTalentCombatBonuses(state);
-        return (state, path);
+        SaveLoadResult? firstCorrupted = null;
+
+        foreach (var (path, isAutosave) in GetOrderedSlots())
+        {
+            var report = SaveFileStore.LoadWithReport(path);
+            if (report.Status == SaveLoadStatus.FutureVersionRejected)
+            {
+                return new CampaignLoadOutcome(report, null, path, isAutosave, []);
+            }
+
+            if (report.Success && report.State is not null)
+            {
+                var reconcileWarnings = campaignEngine.ReconcileLoadedState(report.State);
+                return new CampaignLoadOutcome(report, report.State, report.SourcePath ?? path, isAutosave, reconcileWarnings);
+            }
+
+            if (report.Status == SaveLoadStatus.AllCorrupted && firstCorrupted is null)
+            {
+                firstCorrupted = report;
+            }
+        }
+
+        var fallbackReport = firstCorrupted ?? new SaveLoadResult(
+            SaveLoadStatus.NotFound,
+            null,
+            null,
+            0,
+            0,
+            false,
+            false,
+            null,
+            []);
+        return new CampaignLoadOutcome(fallbackReport, null, null, false, []);
     }
 }

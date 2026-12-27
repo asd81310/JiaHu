@@ -55,6 +55,9 @@ public sealed class CampaignEngine
     public void AttachConstructionCatalog(ConstructionCatalog catalog) => _ctx.ConstructionCatalog = catalog;
     public void AttachNarrativeCatalog(NarrativeCatalog catalog) => _ctx.NarrativeCatalog = catalog;
 
+    // Save Reconciliation
+    public IReadOnlyList<string> ReconcileLoadedState(GameState state) => GameStateReconciler.Reconcile(_ctx, state);
+
     // Shared Talent Modifiers
     public SectTalentModifiers GetActiveTalentModifiers(GameState state) => _ctx.GetActiveTalentModifiers(state);
     public void SyncSectTalentCombatBonuses(GameState state) => _ctx.SyncSectTalentCombatBonuses(state);

@@ -67,6 +67,9 @@ public sealed class ConstructionCatalog
 
     public BuildingDef GetBuilding(string id) => (_buildingMap ??= Buildings.ToDictionary(x => x.Id))[id];
 
+    public BuildingDef? TryGetBuilding(string id) =>
+        (_buildingMap ??= Buildings.ToDictionary(x => x.Id)).GetValueOrDefault(id);
+
     public void RebuildIndexes()
     {
         _buildingMap = Buildings.ToDictionary(x => x.Id);

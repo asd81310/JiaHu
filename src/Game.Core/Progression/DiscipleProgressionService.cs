@@ -527,7 +527,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
         {
             foreach (var affId in item.AffixIds)
             {
-                var aff = _equipmentExpansion.GetAffix(affId);
+                var aff = _equipmentExpansion.TryGetAffix(affId);
+                if (aff is null) continue;
                 var text = !string.IsNullOrWhiteSpace(aff.Description)
                     ? aff.Description
                     : aff.CombatRule?.Description;
@@ -645,7 +646,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             {
                 foreach (var affId in item.AffixIds)
                 {
-                    var aff = _equipmentExpansion.GetAffix(affId);
+                    var aff = _equipmentExpansion.TryGetAffix(affId);
+                    if (aff is null) continue;
                     AddSource(aff.Tags);
                     AddSource(aff.CombatRule?.Tags);
                 }
@@ -795,7 +797,8 @@ public sealed class DiscipleProgressionService(GameCatalog battleCatalog, Progre
             {
                 foreach (var affId in item.AffixIds)
                 {
-                    var aff = _equipmentExpansion.GetAffix(affId);
+                    var aff = _equipmentExpansion.TryGetAffix(affId);
+                    if (aff is null) continue;
                     foreach (var t in aff.Tags) buildTags.Add(t);
                     var rule = aff.CombatRule;
                     if (rule is not null)

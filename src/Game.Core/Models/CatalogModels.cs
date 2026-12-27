@@ -97,14 +97,26 @@ public sealed class GameCatalog
     public ActiveSkillDef GetActiveSkill(string id) =>
         (_activeMap ??= ActiveSkills.ToDictionary(x => x.Id))[id];
 
+    public ActiveSkillDef? TryGetActiveSkill(string id) =>
+        (_activeMap ??= ActiveSkills.ToDictionary(x => x.Id)).GetValueOrDefault(id);
+
     public InternalArtDef GetInternalArt(string id) =>
         (_internalMap ??= InternalArts.ToDictionary(x => x.Id))[id];
+
+    public InternalArtDef? TryGetInternalArt(string id) =>
+        (_internalMap ??= InternalArts.ToDictionary(x => x.Id)).GetValueOrDefault(id);
 
     public PassiveRuleDef GetPassiveRule(string id) =>
         (_passiveMap ??= PassiveRules.ToDictionary(x => x.Id))[id];
 
+    public PassiveRuleDef? TryGetPassiveRule(string id) =>
+        (_passiveMap ??= PassiveRules.ToDictionary(x => x.Id)).GetValueOrDefault(id);
+
     public FormationDef GetFormation(string id) =>
         (_formationMap ??= Formations.ToDictionary(x => x.Id))[id];
+
+    public FormationDef? TryGetFormation(string id) =>
+        (_formationMap ??= Formations.ToDictionary(x => x.Id)).GetValueOrDefault(id);
 
     public DiscipleTemplateDef GetDisciple(string id) =>
         (_discipleMap ??= Disciples.ToDictionary(x => x.Id))[id];

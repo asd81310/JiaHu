@@ -82,7 +82,8 @@ public static class EquipmentScoringHelper
         {
             foreach (var affId in item.AffixIds)
             {
-                var aff = expansion.GetAffix(affId);
+                var aff = expansion.TryGetAffix(affId);
+                if (aff is null) continue;
                 hp += aff.HpBonus * affixMult;
                 atk += aff.AtkBonus * affixMult;
                 defVal += aff.DefBonus * affixMult;

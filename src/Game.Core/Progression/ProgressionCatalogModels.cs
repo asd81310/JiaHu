@@ -136,9 +136,12 @@ public sealed class ProgressionCatalog
     private Dictionary<string, EquipmentDef>? _equipmentMap;
 
     public RealmDef GetRealm(string id) => (_realmMap ??= Realms.ToDictionary(x => x.Id))[id];
+    public RealmDef? TryGetRealm(string id) => (_realmMap ??= Realms.ToDictionary(x => x.Id)).GetValueOrDefault(id);
     public TraitDef GetTrait(string id) => (_traitMap ??= Traits.ToDictionary(x => x.Id))[id];
+    public TraitDef? TryGetTrait(string id) => (_traitMap ??= Traits.ToDictionary(x => x.Id)).GetValueOrDefault(id);
     public MasteryTierDef GetMasteryTier(int level) => (_tierMap ??= MasteryTiers.ToDictionary(x => x.Level))[level];
     public EquipmentDef GetEquipment(string id) => (_equipmentMap ??= EquipmentDefs.ToDictionary(x => x.Id))[id];
+    public EquipmentDef? TryGetEquipment(string id) => (_equipmentMap ??= EquipmentDefs.ToDictionary(x => x.Id)).GetValueOrDefault(id);
 
     public SkillTierBonusDef? TryGetSkillTierBonus(string skillId)
     {

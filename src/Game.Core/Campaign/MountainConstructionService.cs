@@ -33,7 +33,50 @@ internal sealed class MountainConstructionService(CampaignSharedContext ctx)
 
     public void SyncHallsFromGrid(GameState state)
     {
-        if (ctx.ConstructionCatalog is null || state.Sect.MountainGrid.Tiles.Count == 0) return;
+        if (ctx.ConstructionCatalog is null) return;
+
+        if (state.Sect.MountainGrid.Tiles.Count == 0)
+        {
+            var legacyHalls = state.Sect.Halls
+                .Where(kv => kv.Value is not null)
+                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+
+            state.Sect.MountainGrid = new SectGridState
+            {
+                Width = ctx.ConstructionCatalog.GridWidth,
+                Height = ctx.ConstructionCatalog.GridHeight,
+                Tiles = ctx.ConstructionCatalog.StarterLayout.Select(t => new SectTileState
+                {
+                    X = t.X,
+                    Y = t.Y,
+                    Terrain = t.Terrain,
+                    Cleared = t.Terrain != TileTerrain.Boulders,
+                    BuildingDefId = t.BuildingDefId,
+                    Level = t.Level
+                }).ToList()
+            };
+
+            foreach (var (hallId, legacy) in legacyHalls)
+            {
+                if (legacy.Level <= 0) continue;
+                if (ctx.ConstructionCatalog.TryGetBuilding(hallId) is null) continue;
+
+                var existingTile = state.Sect.MountainGrid.Tiles.FirstOrDefault(t => t.BuildingDefId == hallId);
+                if (existingTile is not null)
+                {
+                    existingTile.Level = Math.Max(existingTile.Level, legacy.Level);
+                    continue;
+                }
+
+                var emptyTile = state.Sect.MountainGrid.Tiles.FirstOrDefault(t => t.Cleared && t.BuildingDefId is null);
+                if (emptyTile is not null)
+                {
+                    emptyTile.BuildingDefId = hallId;
+                    emptyTile.Level = legacy.Level;
+                }
+            }
+        }
+
         foreach (var hallDef in ctx.ConstructionCatalog.Buildings.Where(b => b.IsCoreHall))
         {
             if (!state.Sect.Halls.TryGetValue(hallDef.Id, out var hs))
@@ -166,7 +209,8 @@ internal sealed class MountainConstructionService(CampaignSharedContext ctx)
         foreach (var t in state.Sect.MountainGrid.Tiles)
         {
             if (t.BuildingDefId is null) continue;
-            var def = ctx.ConstructionCatalog.GetBuilding(t.BuildingDefId);
+            var def = ctx.ConstructionCatalog.TryGetBuilding(t.BuildingDefId);
+            if (def is null) continue;
             var lvScale = t.Level;
             if (!def.IsCoreHall)
             {

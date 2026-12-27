@@ -579,20 +579,40 @@ public partial class Main : Control
 
     private void LoadCampaign()
     {
-        var loaded = CampaignSaveManager.Load(_campaignEngine);
-        if (loaded is null) return;
+        var outcome = CampaignSaveManager.Load(_campaignEngine);
+        switch (outcome.Report.Status)
+        {
+            case JiaHu.Core.Data.SaveLoadStatus.NotFound:
+                ShowToast("尚未找到存檔。", ThemeHelper.TextMuted);
+                return;
+            case JiaHu.Core.Data.SaveLoadStatus.FutureVersionRejected:
+                ShowToast(outcome.Report.ErrorMessage ?? "存檔來自較新版本，無法讀取。", ThemeHelper.BleedRed);
+                return;
+            case JiaHu.Core.Data.SaveLoadStatus.AllCorrupted:
+                ShowToast(outcome.Report.ErrorMessage ?? "存檔與備份檔均已損壞，無法讀取。", ThemeHelper.BleedRed);
+                return;
+        }
+
+        if (outcome.State is null) return;
+
         _endingShown = false;
-        _gameState = loaded.Value.State;
+        _gameState = outcome.State;
         BindStateToAllViews();
         RefreshCampaignHeader();
-        GD.Print($"Campaign loaded from {loaded.Value.Path} (backup={loaded.Value.RecoveredFromBackup}, autosave={loaded.Value.IsAutosave})");
-        if (loaded.Value.RecoveredFromBackup)
+        GD.Print($"Campaign loaded from {outcome.Path} (backup={outcome.Report.RecoveredFromBackup}, autosave={outcome.IsAutosave}, schema=v{outcome.Report.OriginalSchemaVersion}->v{outcome.Report.FinalSchemaVersion}, warnings={outcome.Report.Warnings.Count + outcome.ReconcileWarnings.Count})");
+
+        if (outcome.Report.RecoveredFromBackup)
         {
             ShowToast("主存檔異常，已從備份檔自動還原！", ThemeHelper.GoldAccent);
         }
+        else if (outcome.Report.WasMigrated)
+        {
+            var slotName = outcome.IsAutosave ? "自動存檔" : "手動存檔";
+            ShowToast($"已讀取{slotName}（舊版存檔 v{outcome.Report.OriginalSchemaVersion} → v{outcome.Report.FinalSchemaVersion} 遷移完成）！", ThemeHelper.SuccessGreen);
+        }
         else
         {
-            var slotName = loaded.Value.IsAutosave ? "自動存檔" : "手動存檔";
+            var slotName = outcome.IsAutosave ? "自動存檔" : "手動存檔";
             ShowToast($"已讀取{slotName}！", ThemeHelper.QiCyan);
         }
     }
