@@ -169,7 +169,7 @@ internal sealed class QiyuEventService(CampaignSharedContext ctx)
         }
 
         ctx.Diplomacy.UpdateSectTier(state);
-        ctx.Turns.CheckCrisisTrigger(state);
+        ctx.BattleGuide.CheckCrisisTrigger(state);
         var logMsg = $"【奇遇 · {ev.Title}】{o.ResultText}";
         CampaignSharedContext.AddChronicle(state, logMsg);
         return CampaignActionResult.Ok(o.ResultText, logMsg);

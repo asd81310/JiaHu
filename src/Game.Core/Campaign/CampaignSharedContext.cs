@@ -30,6 +30,8 @@ internal sealed class CampaignSharedContext(
     public AlchemyAndManualService Alchemy { get; set; } = null!;
     public WorldDiplomacyService Diplomacy { get; set; } = null!;
     public QiyuEventService Qiyu { get; set; } = null!;
+    public CampaignCreationService Creation { get; set; } = null!;
+    public CampaignBattleAndGuideService BattleGuide { get; set; } = null!;
     public CampaignTurnOrchestrator Turns { get; set; } = null!;
 
     public string CrisisFactionId => WorldCatalog.EndgameCrisis.FactionId;

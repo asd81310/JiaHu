@@ -25,6 +25,8 @@ public sealed class CampaignEngine
     private readonly AlchemyAndManualService _alchemy;
     private readonly WorldDiplomacyService _diplomacy;
     private readonly QiyuEventService _qiyu;
+    private readonly CampaignCreationService _creation;
+    private readonly CampaignBattleAndGuideService _battleGuide;
     private readonly CampaignTurnOrchestrator _turns;
 
     public string CrisisFactionId => _ctx.CrisisFactionId;
@@ -44,6 +46,8 @@ public sealed class CampaignEngine
         _alchemy = new AlchemyAndManualService(_ctx);
         _diplomacy = new WorldDiplomacyService(_ctx);
         _qiyu = new QiyuEventService(_ctx);
+        _creation = new CampaignCreationService(_ctx);
+        _battleGuide = new CampaignBattleAndGuideService(_ctx);
         _turns = new CampaignTurnOrchestrator(_ctx);
 
         _ctx.Mountain = _mountain;
@@ -53,6 +57,8 @@ public sealed class CampaignEngine
         _ctx.Alchemy = _alchemy;
         _ctx.Diplomacy = _diplomacy;
         _ctx.Qiyu = _qiyu;
+        _ctx.Creation = _creation;
+        _ctx.BattleGuide = _battleGuide;
         _ctx.Turns = _turns;
     }
 
@@ -157,23 +163,25 @@ public sealed class CampaignEngine
     public CampaignActionResult ResolveQiyuChoice(GameState state, NarrativeCatalog narrativeCatalog, string eventId, int choiceIndex) => _qiyu.ResolveQiyuChoice(state, narrativeCatalog, eventId, choiceIndex);
 
     // Creation, Turns, Battles, Crisis & Guide
-    public GameState CreateNewCampaign(int? seedOverride = null) => _turns.CreateNewCampaign(seedOverride);
+    public GameState CreateNewCampaign(int? seedOverride = null) => _creation.CreateNewCampaign(seedOverride);
     public GameState CreateNewCampaignWithOrigin(NarrativeCatalog narrativeCatalog, string sectName, string originId, int? seedOverride = null, IReadOnlyList<string>? selectedTalentIds = null)
-        => _turns.CreateNewCampaignWithOrigin(narrativeCatalog, sectName, originId, seedOverride, selectedTalentIds);
+        => _creation.CreateNewCampaignWithOrigin(narrativeCatalog, sectName, originId, seedOverride, selectedTalentIds);
     public IReadOnlyList<DiscipleState> GenerateStarterDisciplePool(int seed, int count = StarterDraftPoolSize)
-        => _turns.GenerateStarterDisciplePool(seed, count);
+        => _creation.GenerateStarterDisciplePool(seed, count);
     public GameState CreateNewCampaignCustom(NarrativeCatalog narrativeCatalog, string sectName, string originId, IReadOnlyList<string>? selectedTalentIds, IReadOnlyList<DiscipleState>? selectedDisciples, int? seedOverride = null)
-        => _turns.CreateNewCampaignCustom(narrativeCatalog, sectName, originId, selectedTalentIds, selectedDisciples, seedOverride);
+        => _creation.CreateNewCampaignCustom(narrativeCatalog, sectName, originId, selectedTalentIds, selectedDisciples, seedOverride);
     public BattleCampaignOutcome AutoResolveMission(GameState state, string offerId, string playerFormationId, IReadOnlyList<BattleSlotPick> picks, int? seedOverride = null)
-        => _turns.AutoResolveMission(state, offerId, playerFormationId, picks, seedOverride);
+        => _battleGuide.AutoResolveMission(state, offerId, playerFormationId, picks, seedOverride);
     public BattleCampaignOutcome CompleteLiveMissionBattle(GameState state, MissionOfferState offer, IReadOnlyList<BattleSlotPick> picks, BattleResult result)
-        => _turns.CompleteLiveMissionBattle(state, offer, picks, result);
-    public GuideObjective GetCurrentObjective(GameState state) => _turns.GetCurrentObjective(state);
-    public CampaignActionResult TriggerCrisisNow(GameState state) => _turns.TriggerCrisisNow(state);
+        => _battleGuide.CompleteLiveMissionBattle(state, offer, picks, result);
+    public GuideObjective GetCurrentObjective(GameState state) => _battleGuide.GetCurrentObjective(state);
+    public CampaignActionResult TriggerCrisisNow(GameState state) => _battleGuide.TriggerCrisisNow(state);
     public BattleCampaignOutcome ResolveCrisisWaveBattle(GameState state, string playerFormationId, IReadOnlyList<BattleSlotPick> picks, BattleResult? liveResult = null, int? seedOverride = null)
-        => _turns.ResolveCrisisWaveBattle(state, playerFormationId, picks, liveResult, seedOverride);
+        => _battleGuide.ResolveCrisisWaveBattle(state, playerFormationId, picks, liveResult, seedOverride);
     public DecadeResolutionReport AdvanceDecade(GameState state, NarrativeCatalog? narrativeCatalog = null)
         => _turns.AdvanceDecade(state, narrativeCatalog);
+    public string GetSkillDisplayName(string skillId)
+        => _ctx.ProgService.TryGetSkillInfo(skillId, out var name, out _) ? name : skillId;
 
     // Display Helpers
     public static string GetRoleDisplayName(RoleTemplate role) => role switch
